@@ -286,7 +286,8 @@ def log_step(engine: sa.Engine, component: str, step: int, title: str, status: s
 # what a database says when another process made the same table or row a moment earlier (several instances or
 # workers starting together on a new or older database); SQLite says "locked" while the other one writes
 _CONCURRENT = re.compile(r"already exists|already an object|duplicate|unique constraint|unique key|ORA-00955|ORA-00001|"
-                         r"database is locked|deadlock|lock wait timeout|could not serialize", re.I)
+                         r"database is locked|deadlock|lock wait timeout|could not serialize|"
+                         r"table definition has changed|concurrent ddl|\(1412|\(1684", re.I)   # MySQL: DDL of another session
 
 
 class _OtherProcess(Exception):
@@ -301,14 +302,21 @@ def apply_migrations(engine: sa.Engine, component: str, steps: list[tuple[int, s
     behind but not its version, so the next start runs the whole step again. rs_upgrade_log shows which step failed.
 
     Several processes may start at once (instances, uvicorn --workers): when one of them makes a table or the version
-    row first, the others see "already exists" / "duplicate"; they wait a moment and look again (up to 8 times)."""
+    row first, the others see "already exists" / "duplicate" (on MySQL also "table definition has changed" or a
+    deadlock, anywhere in the attempt: reading the version, the upgrade log); they wait a moment and look again (up to 8
+    times)."""
     for attempt in range(8):
         try:
             return _apply_once(engine, component, steps)
         except _OtherProcess as exc:
-            if attempt == 7:
-                raise exc.__cause__ or exc from None
-            time.sleep(0.2 * (attempt + 1) + random.random() * 0.3)
+            cause: BaseException = exc.__cause__ or exc
+        except sa.exc.DBAPIError as exc:
+            if not _CONCURRENT.search(str(exc)):
+                raise
+            cause = exc
+        if attempt == 7:
+            raise cause from None
+        time.sleep(0.2 * (attempt + 1) + random.random() * 0.3)
     raise AssertionError("not reached")
 
 
@@ -336,8 +344,11 @@ def _apply_once(engine: sa.Engine, component: str, steps: list[tuple[int, str, A
                     connection.execute(schema_version.update().where(schema_version.c.component == component).values(**values))
         except Exception as exc:
             if isinstance(exc, sa.exc.DBAPIError) and _CONCURRENT.search(str(exc)):
-                log_step(engine, component, version, title, "retried", row_id=row_id,
-                         error=f"another process was doing the same step: {type(exc).__name__}")
+                try:
+                    log_step(engine, component, version, title, "retried", row_id=row_id,
+                             error=f"another process was doing the same step: {type(exc).__name__}")
+                except sa.exc.DBAPIError:
+                    pass                                    # only a note; the step is tried again either way
                 raise _OtherProcess() from exc
             log_step(engine, component, version, title, "failed", row_id=row_id, error=f"{type(exc).__name__}: {exc}")
             from backend.app.logs import LOG  # noqa: PLC0415

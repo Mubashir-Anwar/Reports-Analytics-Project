@@ -137,3 +137,30 @@ def test_several_processes_starting_together_make_the_schema_once(backend):  # n
     for engine in engines:
         engine.dispose()
     _forget()
+
+
+def test_a_clash_with_another_process_anywhere_in_an_attempt_is_tried_again(tmp_path, monkeypatch):
+    """MySQL answers "Table definition has changed" (1412) or a deadlock when another session makes a table at that
+    moment, also while the version or the upgrade log is read: the whole attempt is tried again, not failed."""
+    import pytest
+    import sqlalchemy as sa
+
+    from backend.app.db import sql
+    engine = sa.create_engine(f"sqlite:///{tmp_path / 'clash.db'}")
+    real, clashes = sql.log_step, []
+
+    def log_step(*args, **kwargs):
+        if not clashes:
+            clashes.append(1)
+            raise sa.exc.OperationalError("INSERT", {}, Exception("(1412, 'Table definition has changed, please retry transaction')"))
+        return real(*args, **kwargs)
+    monkeypatch.setattr(sql, "log_step", log_step)
+    monkeypatch.setattr(sql.time, "sleep", lambda _s: None)
+    assert sql.apply_migrations(engine, "records", sql.MIGRATIONS) == sql.MIGRATIONS[-1][0] and clashes == [1]
+
+    def broken(*_args, **_kwargs):
+        raise sa.exc.OperationalError("INSERT", {}, Exception("(2013, 'Lost connection to server')"))
+    monkeypatch.setattr(sql, "log_step", broken)
+    with pytest.raises(sa.exc.OperationalError, match="Lost connection"):   # anything else is not retried
+        sql.apply_migrations(sa.create_engine(f"sqlite:///{tmp_path / 'other.db'}"), "records", sql.MIGRATIONS)
+    engine.dispose()
