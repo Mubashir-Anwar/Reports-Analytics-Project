@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:browser": "node --test --test-reporter=spec \"tests/browser/*.test.mjs\""
   },
   "dependencies": {
     "echarts": "6.1.0",

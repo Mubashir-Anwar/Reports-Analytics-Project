@@ -2,14 +2,18 @@
 
 Every table starts with rs_ so it can live next to other tables. Columns use types every database has
 (NVARCHAR/VARCHAR2 with lengths, large text for JSON, millisecond timestamps in UTC without a time zone).
-Schema changes are numbered steps in MIGRATIONS; rs_schema_version remembers the last one applied.
+Schema changes are numbered steps in MIGRATIONS; rs_schema_version remembers the last one applied and
+rs_upgrade_log records every step that was started, finished or failed (db/recovery.py: backup, restore, status).
 """
 from __future__ import annotations
 
 import hashlib
 import json
+import random
 import re
 import threading
+import time
+import uuid
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -42,6 +46,24 @@ schema_version = sa.Table(
     sa.Column("component", sa.Unicode(32), primary_key=True),
     sa.Column("version", sa.Integer, nullable=False),
     sa.Column("applied_at", TIME, nullable=False),
+)
+
+# One row per schema step (component records / entities / documents) and per start of a new service version
+# (component "service"): running -> done | failed. A "running" row left by a stopped process is how the next start
+# knows that an upgrade was cut off; the steps are safe to run again, so it simply continues.
+upgrade_log = sa.Table(
+    "rs_upgrade_log", metadata,
+    sa.Column("id", sa.Unicode(36), primary_key=True),
+    sa.Column("started_at", TIME, nullable=False),
+    sa.Column("finished_at", TIME),
+    sa.Column("service_version", sa.Unicode(32), nullable=False),
+    sa.Column("component", sa.Unicode(32), nullable=False),
+    sa.Column("step", sa.Integer, nullable=False),
+    sa.Column("title", sa.Unicode(300), nullable=False),
+    sa.Column("status", sa.Unicode(16), nullable=False),
+    sa.Column("error", TEXT),
+    sa.Column("backup", sa.Unicode(400)),
+    sa.Index("ix_rs_upgrade_log_started", "started_at"),
 )
 
 
@@ -235,22 +257,106 @@ def engine_for(url: str) -> sa.Engine:
         return _ENGINES[key]
 
 
+def log_step(engine: sa.Engine, component: str, step: int, title: str, status: str, *, row_id: str = "",
+             error: str = "", backup: str = "") -> str:
+    """Add (no row_id) or finish (row_id) one row of rs_upgrade_log; returns its id. Never raises: the log must not
+    be the reason an upgrade stops."""
+    from backend.app.constants import SERVICE_VERSION  # noqa: PLC0415
+    now = _db_time(model.now())
+    try:
+        with engine.begin() as connection:
+            if row_id:
+                values: dict[str, Any] = {"status": status, "finished_at": now}
+                if error:
+                    values["error"] = error[:4000]
+                connection.execute(upgrade_log.update().where(upgrade_log.c.id == row_id).values(**values))
+                return row_id
+            row_id = uuid.uuid4().hex
+            connection.execute(upgrade_log.insert().values(
+                id=row_id, started_at=now, finished_at=None if status == "running" else now, service_version=SERVICE_VERSION,
+                component=component, step=step, title=title[:300], status=status, error=error[:4000] or None,
+                backup=backup[:400] or None))
+            return row_id
+    except sa.exc.SQLAlchemyError:
+        from backend.app.logs import LOG  # noqa: PLC0415
+        LOG.warning("Could not write the upgrade log (%s step %s %s)", component, step, status)
+        return row_id
+
+
+# what a database says when another process made the same table or row a moment earlier (several instances or
+# workers starting together on a new or older database); SQLite says "locked" while the other one writes
+_CONCURRENT = re.compile(r"already exists|already an object|duplicate|unique constraint|unique key|ORA-00955|ORA-00001|"
+                         r"database is locked|deadlock|lock wait timeout|could not serialize|"
+                         r"table definition has changed|concurrent ddl|\(1412|\(1684", re.I)   # MySQL: DDL of another session
+
+
+class _OtherProcess(Exception):
+    """Another process is upgrading the same database at this moment."""
+
+
 def apply_migrations(engine: sa.Engine, component: str, steps: list[tuple[int, str, Any]]) -> int:
-    """Run the steps newer than the stored version, each with its version update in one transaction."""
-    metadata.create_all(engine, tables=[schema_version], checkfirst=True)
+    """Run the steps newer than the stored version, each with its version update in one transaction.
+
+    Every step can run again: tables are made only when missing and rows are copied only into an empty table. On
+    databases where CREATE TABLE commits by itself (MySQL, Oracle) a step that failed half-way leaves its new tables
+    behind but not its version, so the next start runs the whole step again. rs_upgrade_log shows which step failed.
+
+    Several processes may start at once (instances, uvicorn --workers): when one of them makes a table or the version
+    row first, the others see "already exists" / "duplicate" (on MySQL also "table definition has changed" or a
+    deadlock, anywhere in the attempt: reading the version, the upgrade log); they wait a moment and look again (up to 8
+    times)."""
+    for attempt in range(8):
+        try:
+            return _apply_once(engine, component, steps)
+        except _OtherProcess as exc:
+            cause: BaseException = exc.__cause__ or exc
+        except sa.exc.DBAPIError as exc:
+            if not _CONCURRENT.search(str(exc)):
+                raise
+            cause = exc
+        if attempt == 7:
+            raise cause from None
+        time.sleep(0.2 * (attempt + 1) + random.random() * 0.3)
+    raise AssertionError("not reached")
+
+
+def _apply_once(engine: sa.Engine, component: str, steps: list[tuple[int, str, Any]]) -> int:
+    try:
+        metadata.create_all(engine, tables=[schema_version, upgrade_log], checkfirst=True)
+    except sa.exc.DBAPIError as exc:
+        if _CONCURRENT.search(str(exc)):
+            raise _OtherProcess() from exc
+        raise
     with engine.begin() as connection:
         row = connection.execute(sa.select(schema_version.c.version).where(schema_version.c.component == component)).first()
     current = row[0] if row else 0
-    for version, _title, step in steps:
+    for version, title, step in steps:
         if version <= current:
             continue
-        with engine.begin() as connection:
-            step(connection)
-            values = {"version": version, "applied_at": _db_time(model.now())}
-            if current == 0:
-                connection.execute(schema_version.insert().values(component=component, **values))
-            else:
-                connection.execute(schema_version.update().where(schema_version.c.component == component).values(**values))
+        row_id = log_step(engine, component, version, title, "running")
+        try:
+            with engine.begin() as connection:
+                step(connection)
+                values = {"version": version, "applied_at": _db_time(model.now())}
+                if current == 0:
+                    connection.execute(schema_version.insert().values(component=component, **values))
+                else:
+                    connection.execute(schema_version.update().where(schema_version.c.component == component).values(**values))
+        except Exception as exc:
+            if isinstance(exc, sa.exc.DBAPIError) and _CONCURRENT.search(str(exc)):
+                try:
+                    log_step(engine, component, version, title, "retried", row_id=row_id,
+                             error=f"another process was doing the same step: {type(exc).__name__}")
+                except sa.exc.DBAPIError:
+                    pass                                    # only a note; the step is tried again either way
+                raise _OtherProcess() from exc
+            log_step(engine, component, version, title, "failed", row_id=row_id, error=f"{type(exc).__name__}: {exc}")
+            from backend.app.logs import LOG  # noqa: PLC0415
+            LOG.error("Schema step %s %s (%s) failed; the database stays at step %s. Fix the cause and start again (the step "
+                      "runs again), or restore the backup taken before the upgrade: python -m backend.app.db.recovery list",
+                      component, version, title, current)
+            raise
+        log_step(engine, component, version, title, "done", row_id=row_id)
         current = version
     return current
 

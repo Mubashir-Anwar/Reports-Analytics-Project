@@ -25,7 +25,7 @@ from backend.app.storage.store import get_store
 
 PREFIX = "requests/"
 SKIP_PREFIXES = ("/assets/", "/favicon")
-SKIP_EXACT = {"/health", "/ready", "/api/deliveries", "/api/team/heartbeat"}  # polled every few seconds
+SKIP_EXACT = {"/health", "/ready", "/metrics", "/api/deliveries", "/api/team/heartbeat"}  # polled every few seconds
 _DELIVERY = re.compile(r"^/api/deliveries/[^/]+")
 
 

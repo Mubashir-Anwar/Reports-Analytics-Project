@@ -28,6 +28,7 @@ from backend.app.routers import (
     generate,
     home,
     jobs,
+    monitoring,
     pages,
     public_api,
     query_workspace,
@@ -152,6 +153,7 @@ def make_app() -> FastAPI:
     public_api.register(app, ctx)
     embed.register(app, ctx)
     admin_tools.register(app, ctx)
+    monitoring.register(app, ctx)
     analytics.register(app, ctx)
     deliveries.register(app, ctx)
     server_logs.register(app, ctx)

@@ -3,6 +3,7 @@
 // so nothing is kept between the steps.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Notice } from '../portal/Shell.jsx';
+import { FileFeatures, SupportedList } from '../shared/SupportedImports.jsx';
 import { bi } from './api.js';
 
 const MONGO_QUERY = '[\n  { "$match": {} }\n]';
@@ -76,6 +77,11 @@ export default function PowerBiImport({ file, content, parts, info, datasets, on
           <p className="muted">{file.name} · {info.pages.length} page{info.pages.length === 1 ? '' : 's'} · {info.tables.length} table{info.tables.length === 1 ? '' : 's'} used{info.relationships ? ` · ${info.relationships} relationship${info.relationships === 1 ? '' : 's'}` : ''}</p>
         </header>
         <div className="pbi-body">
+          <section>
+            <h3>What this file has <small className="muted">what converts, partly converts or is left out</small></h3>
+            <FileFeatures features={info.features} />
+            <SupportedList title="Full list: what a .pbit / .pbix import converts" load={bi.supportedPowerBi} />
+          </section>
           {pbix && (
             <p className="pbi-note">Only the report pages were read from this .pbix — its data model is in a closed format, so
               {' '}<b>measures, column types and relationships are not in it</b>. Visuals built on measures are left out; relate the
@@ -149,7 +155,7 @@ export default function PowerBiImport({ file, content, parts, info, datasets, on
             <h3>3. Folder</h3>
             <label className="field"><span>Save the dashboards in</span><input value={folder} onChange={(e) => setFolder(e.target.value)} maxLength={200} /></label>
           </section>
-          <p className="muted small">Not converted: other formula measures, query (data shaping) steps, page and report filters, formatting, text boxes and images. New datasets are imported from their data adapter right after.</p>
+          <p className="muted small">New datasets are imported from their data adapter right after.</p>
           {error && <Notice message={{ text: error, kind: 'error' }} />}
         </div>
         <footer>
@@ -159,6 +165,29 @@ export default function PowerBiImport({ file, content, parts, info, datasets, on
           </button>
         </footer>
       </form>
+    </div>
+  );
+}
+
+/** File → What a .pbit / .pbix import converts: the whole list, before a file is chosen. */
+export function SupportedDashboardDialog({ onClose }) {
+  useEffect(() => {
+    const close = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [onClose]);
+  return (
+    <div className="pbi-back" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="pbi-dialog" role="dialog" aria-modal="true" aria-labelledby="pbi-supported-title">
+        <header>
+          <h2 id="pbi-supported-title">What a .pbit / .pbix import converts</h2>
+          <p className="muted">Open a file with File → Open file: before it is imported you see what that file has.</p>
+        </header>
+        <div className="pbi-body">
+          <SupportedList title="Visuals, model and what is left out" load={bi.supportedPowerBi} startOpen />
+        </div>
+        <footer><button type="button" className="btn primary" onClick={onClose}>OK</button></footer>
+      </div>
     </div>
   );
 }

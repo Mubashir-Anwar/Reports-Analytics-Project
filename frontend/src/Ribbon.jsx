@@ -169,7 +169,7 @@ function readPrefs() {
  */
 export default function Ribbon({
   state, dispatch, actions, zoom, setZoom, prefs, setPrefs, view, setView, drawer, setDrawer, panels, setPanels, hasClipboard,
-  onNew, onOpenFile, onImportDesign, onSave, onSaveFile, onSaveJrxml, onPublish, onDemo, onTemplates, onQuery, onAdapters, onResetLayout, panelSide, onEditExpression, onGo,
+  onNew, onOpenFile, onImportDesign, onSave, onSaveFile, onSaveJrxml, onSupported, onPublish, onDemo, onTemplates, onQuery, onAdapters, onResetLayout, panelSide, onEditExpression, onGo,
 }) {
   const [ui, setUi] = useState(readPrefs);
   const [dialog, setDialog] = useState(null);
@@ -636,6 +636,7 @@ export default function Ribbon({
       <label className="rb-menuitem" role="menuitem" title="Open a .mrd report file, or import a .jrxml report — choose its PNG/JPEG pictures together with it (Ctrl+click)"><RIcon name="open" /><span>Open file (.mrd, .jrxml)</span>
         <input type="file" accept={MRD_WITH_IMAGES_ACCEPT} multiple hidden onChange={(e) => { const files = Array.from(e.target.files || []); e.target.value = ''; setMenu(null); onOpenFile(files); }} />
       </label>
+      {onSupported && <button type="button" role="menuitem" onClick={() => { setMenu(null); onSupported(); }} title="Which .jrxml elements, bands, variables and expressions convert, partly convert or are left out"><RIcon name="open" /><span>What a .jrxml import converts</span></button>}
       <button type="button" role="menuitem" onClick={() => { setMenu(null); onSave(); }} title="Save in your designer workspace. The server is not changed."><RIcon name="save" /><span>Save</span><kbd>Ctrl S</kbd></button>
       <button type="button" role="menuitem" onClick={() => { setMenu(null); onSaveFile(); }} title="Download this report as one .mrd file (query, parameters, adapter, design, images)"><RIcon name="download" /><span>Save as file (.mrd)</span></button>
       <button type="button" role="menuitem" onClick={() => { setMenu(null); onSaveJrxml?.(); }} title="Download this report as a .jrxml file, to open in another report designer"><RIcon name="download" /><span>Save as JRXML</span></button>

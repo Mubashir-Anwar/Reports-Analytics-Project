@@ -49,12 +49,14 @@ def create_context() -> SimpleNamespace:
     """Start-up work and the state shared by every endpoint: settings, the repository cache, connection
     clients, and the helper functions the routers call (each router unpacks the ones it needs)."""
     settings = Settings.from_env()
-    initialize_data_directory()
     log_path = configure_file_logging()
     LOG.info("Reporting service %s starting; data directory %s; log file %s", SERVICE_VERSION, data_directory(), log_path or "off")
-    ensure_admin_token()
+    from backend.app.db.recovery import upgrade_guard  # noqa: PLC0415
     from backend.app.db.upgrade import upgrade_storage  # noqa: PLC0415
-    upgrade_storage()          # older JSON documents (users, keys, permissions, versions, history) -> typed tables
+    with upgrade_guard():      # a new version: backup first, then every step in the upgrade log (db/recovery.py)
+        initialize_data_directory()
+        ensure_admin_token()
+        upgrade_storage()      # older JSON documents (users, keys, permissions, versions, history) -> typed tables
     designer_token = os.getenv("REPORTING_DESIGNER_TOKEN", "").strip()
     if designer_token and len(designer_token) < ROLE_TOKEN_MIN_LENGTH:
         LOG.warning("REPORTING_DESIGNER_TOKEN is ignored: it must be at least %d characters", ROLE_TOKEN_MIN_LENGTH)
@@ -71,7 +73,9 @@ def create_context() -> SimpleNamespace:
         set_worker_threads()
         ctx.analytics_refresher.recover()  # imports cut off by a restart
         ctx.job_runner.start()  # scheduled reports and background runs (its loop also starts due dataset refreshes)
+        ctx.monitor.start()     # system database check and alert rules (monitoring.py)
         yield
+        ctx.monitor.stop()
         ctx.job_runner.stop()
         ctx.analytics_refresher.stop()
         for client in state["clients"].values():
@@ -93,6 +97,8 @@ def create_context() -> SimpleNamespace:
     ctx.job_runner = JobRunner(ctx)
     from backend.app.analytics.refresher import Refresher  # noqa: PLC0415
     ctx.analytics_refresher = Refresher(ctx)
+    from backend.app.monitoring import Monitor  # noqa: PLC0415
+    ctx.monitor = Monitor(ctx)
     from backend.app.limits import LiveSettings  # noqa: PLC0415
     from backend.app.services.capacity import RunGate  # noqa: PLC0415
     ctx.settings = LiveSettings(settings)        # Admin → Limits wins over the environment, without a restart

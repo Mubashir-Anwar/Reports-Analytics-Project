@@ -38,6 +38,7 @@ services:
     volumes:
       - analytics:/data/analytics
       - exports:/data/exports                # files of background runs: every instance can send them
+      - backups:/data/backups                # the backup taken before each upgrade (db/recovery.py)
     environment: &app-env
       REPORTING_STORAGE: postgresql
       REPORTING_STORAGE_URL: postgresql://reporting:${STORAGE_DB_PASSWORD}@storage-db:5432/reporting
@@ -57,6 +58,10 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM: ${SMTP_FROM:-}
+      REPORTING_INSTANCE_NAME: app-1
+      REPORTING_ALERT_EMAIL: ${REPORTING_ALERT_EMAIL:-}
+      REPORTING_ALERT_WEBHOOK_URL: ${REPORTING_ALERT_WEBHOOK_URL:-}
+      REPORTING_METRICS_TOKEN: ${REPORTING_METRICS_TOKEN:-}
 
   app-2:
     <<: *app
@@ -66,6 +71,7 @@ services:
     environment:
       <<: *app-env
       REPORTING_SCHEDULER: "off"
+      REPORTING_INSTANCE_NAME: app-2
 
   proxy:
     image: nginx:1.28-alpine
@@ -84,3 +90,4 @@ volumes:
   storage-db:
   analytics:
   exports:
+  backups:

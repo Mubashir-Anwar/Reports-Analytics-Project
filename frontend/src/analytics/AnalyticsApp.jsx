@@ -17,7 +17,7 @@ import DataSourcesPanel from '../shared/DataSourcesPanel.jsx';
 import EmbedGuide from './EmbedGuide.jsx';
 import MlLab from './MlLab.jsx';
 import ModelView from './ModelView.jsx';
-import PowerBiImport, { readBase64 } from './PowerBiImport.jsx';
+import PowerBiImport, { SupportedDashboardDialog, readBase64 } from './PowerBiImport.jsx';
 import PythonLab from './PythonLab.jsx';
 import PipelineEditor from './PipelineEditor.jsx';
 import { readPbixReport } from './pbix.js';
@@ -104,6 +104,7 @@ export default function AnalyticsApp() {
 
   // a dashboard file (.mdash) from another server or folder: its datasets, relationships and the dashboard
   const picker = useRef(null);
+  const [supportedOpen, setSupportedOpen] = useState(false);
   const [powerBi, setPowerBi] = useState(null);       // {file, content | parts, info} while the Power BI dialog is open
   const importFile = async (file) => {
     if (!file) return;
@@ -185,7 +186,7 @@ Type the ID of the data adapter to use: ${info.adapters.map((a) => a.id).join(',
   return (
     <>
       <Topbar current="/analytics" />
-      <AnalyticsRibbon info={info} view={view} go={go} onNewDashboard={newDashboard} onImport={() => picker.current?.click()}
+      <AnalyticsRibbon info={info} view={view} go={go} onNewDashboard={newDashboard} onImport={() => picker.current?.click()} onSupported={() => setSupportedOpen(true)}
         dashName={view.kind === 'dash' ? dashboards.find((d) => d.id === view.id)?.name : ''}
         onDownload={(withData) => { const entry = dashboards.find((d) => d.id === view.id); if (entry) downloadDashboard(entry, withData); }}
         datasets={datasets} onRefreshAll={refreshAll} onReload={reload} readyCount={datasets.filter((d) => d.status === 'ready').length} />
@@ -273,6 +274,7 @@ Type the ID of the data adapter to use: ${info.adapters.map((a) => a.id).join(',
               folders={[...new Set(['Analytics', ...datasets.map((d) => d.folder), ...dashboards.map((d) => d.folder)].filter(Boolean))].sort()}
               onSaved={(newId) => { reload(); if (newId) go(`ds/${newId}`); }} onDeleted={() => { reload(); go(''); }} />
           )}
+          {supportedOpen && <SupportedDashboardDialog onClose={() => setSupportedOpen(false)} />}
           {powerBi && <PowerBiImport {...powerBi} datasets={datasets} onDone={powerBiDone} onCancel={() => setPowerBi(null)} />}
           {view.kind === 'q' && (
             <QueryEditor key={view.id || 'new'} queryId={view.id || 'new'} datasets={datasets} adapters={info.adapters || []} mayModel={info.mayModel} notify={notify} folders={folderList} onFolders={reload}

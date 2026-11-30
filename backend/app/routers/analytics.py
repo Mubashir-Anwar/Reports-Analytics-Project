@@ -22,6 +22,7 @@ Who may do what (accounts need the Analytics right for all of it):
     POST   /api/analytics/powerbi/inspect               a Power BI template (.pbit, base64 "content") or the report part of a
                                                         .pbix ("parts": {name: base64}): its pages, visuals and tables
     POST   /api/analytics/powerbi/import                {content | parts, name, pages, tables: {table: choice}, folder}
+    GET    /api/analytics/powerbi/supported             what a .pbit / .pbix import converts (importers/supported.py)
     GET    /api/analytics/folders                       the folders this user sees (the server's folders and the Analytics ones)
     POST   /api/analytics/folders                       {path} a new folder (Manage on the parent)
     POST   /api/analytics/folders/rename                {path, newPath} datasets, dashboards, queries and subfolders go with it
@@ -78,6 +79,7 @@ from backend.app.analytics import (
 from backend.app.analytics.refresher import next_refresh
 from backend.app.connectors.errors import ConnectorQueryError, MongoReadAccessError
 from backend.app.connectors.profiles import profiles_in
+from backend.app.importers import supported
 from backend.app.logs import LOG
 from backend.app.security import api_keys, permissions
 from backend.app.security.access import client_address, enabled_areas
@@ -336,6 +338,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
 
     @app.put("/api/analytics/datasets/{dataset_id}")
     async def update_dataset(request: Request, dataset_id: str) -> dict[str, Any]:
+        user(request)                      # signed in first: a stranger must not learn which dataset IDs exist
         current = find_dataset(dataset_id)
         payload = await body(request)
         session = may_change_dataset(request, current, payload if isinstance(payload, dict) else {})
@@ -359,6 +362,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
     @app.delete("/api/analytics/datasets/{dataset_id}")
     async def delete_dataset(request: Request, dataset_id: str, force: bool = False) -> dict[str, Any]:
         ctx.require_json_request(request)
+        user(request)
         item = find_dataset(dataset_id)
         session = may_change_dataset(request, item)
         # a dataset counts as used wherever a dashboard names it: a visual's own dataset, its group-by / values /
@@ -378,8 +382,9 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
     @app.post("/api/analytics/datasets/{dataset_id}/refresh")
     async def refresh_dataset(request: Request, dataset_id: str) -> JSONResponse:
         ctx.require_json_request(request)
+        signed_in = user(request)
         current = find_dataset(dataset_id)
-        if may_model(user(request)):
+        if may_model(signed_in):
             session = modeller(request)
         elif is_python(current):
             session = python_user(request)
@@ -588,7 +593,14 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         payload = await body(request)
         template = powerbi_template(payload)
         return {"name": report_name(payload), **powerbi.inspect(template, store.datasets(), adapters()),
-                "adapters": [{"id": key, "type": kind} for key, kind in adapters().items()]}
+                "adapters": [{"id": key, "type": kind} for key, kind in adapters().items()],
+                "features": supported.scan_dashboard(template)}
+
+    @app.get("/api/analytics/powerbi/supported")
+    def powerbi_supported(request: Request) -> dict[str, Any]:
+        """What a .pbit / .pbix import converts, partly converts and leaves out (shown before a file is chosen)."""
+        modeller(request)
+        return supported.catalog()["dashboard"]
 
     @app.post("/api/analytics/powerbi/import")
     async def powerbi_import(request: Request) -> JSONResponse:
@@ -765,6 +777,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
     @app.post("/api/analytics/folders/rename")
     async def analytics_rename_folder(request: Request) -> dict[str, Any]:
         """Rename or move a folder: its datasets, dashboards, saved queries, subfolders and permissions go with it."""
+        user(request)                      # signed in before the body is read
         payload = await body(request)
         folder = folder_path(payload.get("path"))
         session = folder_manager(request, folder)
@@ -803,6 +816,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
     async def analytics_delete_folder(request: Request) -> dict[str, Any]:
         """Delete a folder. moveTo (a folder) first moves its datasets, dashboards and queries there; without it the
         folder must be empty of them."""
+        user(request)                      # signed in before the body is read
         payload = await body(request)
         folder = folder_path(payload.get("path"))
         session = folder_manager(request, folder)

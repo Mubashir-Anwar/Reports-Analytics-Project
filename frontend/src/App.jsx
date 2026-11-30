@@ -30,6 +30,7 @@ import ComponentWizard from './ComponentWizard.jsx';
 import PublishDialog from './PublishDialog.jsx';
 import { buildMrd, downloadText, fileKind, parseMrd, splitReportFiles } from './mrd.js';
 import { takeInto } from './shared/TakeAdapter.jsx';
+import { FileFeatures, SupportedList } from './shared/SupportedImports.jsx';
 import { takeHandoff } from './query/handoff.js';
 import { blankReport, initialState, reducer, reportPayload } from './store.js';
 import { readClipboard } from './arrange.js';
@@ -345,11 +346,19 @@ export default function App() {
     notify('New report with the query from the Query workspace — give it a name, then read the fields', 'ok');
   }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps -- only once, right after connecting
 
+  /** A .jrxml is converted on the server (nothing saved), then shown: what it has and what converts. Import applies it. */
+  const [jrxmlCheck, setJrxmlCheck] = useState(null);
+  const [supportedOpen, setSupportedOpen] = useState(false);
   const importJrxml = async (text, name, images = {}) => {
     if (state.dirty && !window.confirm('You have unsaved changes. Importing a JRXML will discard them. Continue?')) return;
+    try {
+      setJrxmlCheck({ name, result: await api.importJrxml(text, images) });
+    } catch (error) { notify(`JRXML import failed: ${error.message}`, 'error'); }
+  };
+  const applyJrxml = async ({ name, result }) => {
+    setJrxmlCheck(null);
     const file = { name };
     try {
-      const result = await api.importJrxml(text, images);
       const fitted = await fitAdapters({ report: { ...blankReport(), ...result.report, extra: {} }, design: result.design }).catch(() => null);
       dispatch({ type: 'LOAD', report: fitted?.state.report || { ...blankReport(), ...result.report, extra: {} }, design: result.design });
       dispatch({ type: 'REPORT', patch: {} });
@@ -677,7 +686,7 @@ export default function App() {
         state={state} dispatch={dispatch} actions={actions} zoom={zoom} setZoom={setZoom} prefs={canvasPrefs} setPrefs={setCanvasPrefs}
         view={tab} setView={setTab} drawer={drawer} setDrawer={setDrawer} panels={panels} setPanels={setPanels}
         hasClipboard={Boolean(readClipboard()?.items?.length)}
-        onNew={() => newReport(state.report.folder)} onOpenFile={openFile} onSave={save} onSaveFile={saveFile} onSaveJrxml={saveJrxml} onPublish={startPublish}
+        onNew={() => newReport(state.report.folder)} onOpenFile={openFile} onSave={save} onSaveFile={saveFile} onSaveJrxml={saveJrxml} onSupported={() => setSupportedOpen(true)} onPublish={startPublish}
         onDemo={loadDemo} onTemplates={() => setTemplates(true)} onImportDesign={() => setImporting(true)} onQuery={(which) => setQueryTab(which || 'query')}
         onAdapters={() => { setLeftTab('adapters'); setPanels((p) => ({ ...p, explorer: true })); setDrawer('left'); }}
         onResetLayout={() => { dock.reset(); setDesignPanels({ explorer: true, outline: true, palette: true, properties: true }); setStepPanels({ explorer: false, outline: false, palette: false, properties: false }); }}
@@ -789,6 +798,8 @@ export default function App() {
         </div>
       )}
       {exportInfo && <ExportDialog info={exportInfo} onClose={() => setExportInfo(null)} />}
+      {jrxmlCheck && <JrxmlCheckDialog check={jrxmlCheck} onImport={() => applyJrxml(jrxmlCheck)} onCancel={() => setJrxmlCheck(null)} />}
+      {supportedOpen && <SupportedDialog onClose={() => setSupportedOpen(false)} />}
       {importInfo && <ImportDialog info={importInfo} onGo={(focus) => { setImportInfo(null); goToProblem(focus); }} onClose={() => setImportInfo(null)} />}
     </div>
   );
@@ -830,6 +841,44 @@ function ExportDialog({ info, onClose }) {
         ) : <p className="ok">Everything carried over.</p>}
         <p className="muted">It reopens here too with “Open file…”. Keep the .mrd as the full copy.</p>
         <button className="btn primary" onClick={onClose}>OK</button>
+      </div>
+    </div>
+  );
+}
+
+/** Before a .jrxml is applied: what the file has and what converts, partly converts or is left out. */
+function JrxmlCheckDialog({ check, onImport, onCancel }) {
+  const { name, result } = check;
+  const notes = result.warnings?.length || 0;
+  const left = result.features?.summary?.no || 0;
+  return (
+    <div className="modal-back" onClick={onCancel}>
+      <div className="modal import-dialog" role="dialog" aria-modal="true" aria-labelledby="jrxml-check-title" onClick={(e) => e.stopPropagation()}>
+        <h3 id="jrxml-check-title">Before you import</h3>
+        <p><b>{name}</b> — {result.report.parameters.length} parameters, {result.report.columns.length} fields.
+          {left ? ` ${left} part${left === 1 ? ' is' : 's are'} not converted.` : ' Everything in it can be converted.'}</p>
+        <FileFeatures features={result.features} />
+        {notes > 0 && <p className="muted">{notes} note{notes === 1 ? '' : 's'} will be listed after the import, each with a Go there button.</p>}
+        <SupportedList title="Full list: what a .jrxml import converts" load={api.jrxmlSupported} />
+        <p className="muted">Nothing changes until you choose Import, and nothing is saved until Save.</p>
+        <div className="sup-actions">
+          <button type="button" className="btn" onClick={onCancel}>Cancel</button>
+          <button type="button" className="btn primary" onClick={onImport} autoFocus>Import</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** File → What a .jrxml import converts: the whole list, before a file is chosen. */
+function SupportedDialog({ onClose }) {
+  return (
+    <div className="modal-back" onClick={onClose}>
+      <div className="modal import-dialog" role="dialog" aria-modal="true" aria-labelledby="supported-title" onClick={(e) => e.stopPropagation()}>
+        <h3 id="supported-title">What a .jrxml import converts</h3>
+        <p className="muted">Open a .jrxml with File → Open file: before it is applied you see what that file has.</p>
+        <SupportedList title="Elements, bands, data, variables, expressions" load={api.jrxmlSupported} startOpen />
+        <button type="button" className="btn primary" onClick={onClose}>OK</button>
       </div>
     </div>
   );

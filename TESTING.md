@@ -136,6 +136,30 @@ fields (or paste a URL) → **Test connection** → **Use …**. The current dat
 folders, drafts, adapters, schedules, versions, run log, audit trail); `.env` is updated and the old one is kept as
 `.env.before-storage-<time>`. Restart the service. The old database is not changed, so you can switch back the same way.
 
+## 10a. Upgrade rehearsal (backup, failure, restore)
+
+On a **test** copy only (a scratch data folder or a test database):
+
+1. `python -m backend.app.db.recovery status`: every part shows its schema version, `Steps still to run: none`.
+2. `python -m backend.app.db.recovery backup` → a `.zip` in `data/backups`; `verify <file>` says `OK`.
+3. Change something in the service (publish a report), stop it, then
+   `python -m backend.app.db.recovery restore <file>` → it asks for `--yes`; with `--yes` the report is gone again
+   and `before-restore-….zip` holds the state before.
+4. Start a new version on the copy: the log says `Upgrading the system database…` and `data/backups` gets
+   `upgrade-….zip`; a second start takes no backup.
+5. Automatic: `pytest tests/test_migration_recovery.py` (files and SQLite always; the other databases with their
+   `*_TEST_URL`).
+
+## 10b. Monitoring and alerts
+
+1. Admin → **Monitoring**: *All clear*, System database *answering*, memory with its limit.
+2. Run a report a few times (Report Server) → **Check now**: *Report runs in the last 15 minutes* shows it with times.
+3. Set `REPORTING_ALERT_EMAIL` (and SMTP) or `REPORTING_ALERT_WEBHOOK_URL`, restart → **Send test alert** → it arrives.
+4. Stop the system database (test copy) for two minutes → alert *system_db_down*, then *resolved* when it is back;
+   both are in Logs → Audit trail.
+5. `curl -H "Authorization: Bearer $REPORTING_METRICS_TOKEN" http://localhost:8000/metrics` → `reporting_…` lines.
+6. Automatic: `pytest tests/test_monitoring.py`.
+
 ## 11. Analytics (dashboards)
 
 Needs the **Analytics** right; making datasets and relationships also needs **Designer** or **Admin**.
@@ -173,6 +197,42 @@ dashboard. In view mode the values are links; a dashboard link opens the other d
    browser's network tab the request carries only `parts` (`Report/…`), never the data.
 11. With an API key whose folders include the dataset's folder: `GET /api/v1/analytics/datasets` lists it and
    `POST /api/v1/analytics/query` returns rows; a dataset in another folder answers 404.
+
+## 11a. Automatic regression and browser tests
+
+These run by themselves in CI (every pull request) and in **Release checks** (`.github/workflows/release.yml`: on a
+version tag `v…` or by hand under Actions). Run them yourself before a release:
+
+1. **Regression scenarios** (`pytest tests/test_regression_*.py`):
+   * `test_regression_access.py` — every route of the service called without a sign-in is refused, apart from a short
+     list of public ones (a new route that forgets its check fails here); an account with one right opens only its part.
+   * `test_regression_scheduler.py` — a service down for days runs a missed schedule once; an owner who lost a right or
+     a report taken off the server gives a failed run and a *schedule_failed* alert; an e-mail server that does not
+     answer keeps the file and raises the alert; one-time schedules, pause / resume, two ticks at once, a restart.
+   * `test_regression_upgrade.py` — the service started on a version 1 system database: backup, upgrade, sign-in,
+     rights, publishing, report runs and the scheduler on the upgraded tables, and a second start that changes nothing
+     (files and SQLite always; the other databases with their test URLs).
+2. **Browser tests** (`cd frontend && npm run build && npm run test:browser`): headless Chrome (or Edge, or
+   `CHROME_PATH`) on a throwaway service started by `tests/browser/serve.py` (its own temporary data folder, random
+   passwords, a made-up data source; never your data or your `.env`). They sign in and out, choose an own password at
+   the first sign-in, check what each right shows on the home page and that other parts say *No access*, open every
+   part without JavaScript or server errors, run a report as a PDF on the Report Server, check Admin → Users and
+   Monitoring, and choose a `.jrxml` in the Designer: the *Before you import* dialog lists what converts and what not,
+   Cancel changes nothing and Import applies it (`imports.test.mjs`). Nothing is installed: Node's own test runner and the browser's DevTools protocol
+   (`tests/browser/chrome.mjs`). Set `PYTHON` when the project's Python is not in `.venv`. A failed test saves a
+   screenshot in `frontend/tests/browser/output/` (in CI: the run's *browser-test-screenshots*).
+
+3. **What an import converts** (`pytest tests/test_supported_imports.py`): the list follows the importers' own tables,
+   what a scan of a file calls *not converted* the import really leaves out (and warns about), the routes need their
+   right, and no other product is named in the list.
+
+## 11b. Performance baselines (`tools/perf_baseline.py`)
+
+`python tools/perf_baseline.py` (about 3 minutes; `--profile full`: 1 000 000 records and up to 64 callers, about 10
+minutes) starts its own throwaway service with a generated SQLite data source and measures big exports, reports made
+while the caller waits, and many callers at once. It prints a table, writes `perf-results/perf-<profile>.json` and
+`.md`, and fails when a target of `tools/perf_targets.json` is missed. Release checks runs the quick profile; the
+table is on the run page. What the numbers mean and what to change: DEPLOYMENT.md, 4b.
 
 ## 12. Sanity, load and security test (`tools/sanity_test.py`)
 

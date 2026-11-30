@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 
+from backend.app import monitoring
 from backend.app.connectors.errors import MongoReadAccessError
 from backend.app.connectors.mongo_fallback import _row_value
 from backend.app.definitions import AmbiguousReport, validate_parameters
@@ -214,11 +215,16 @@ class JobRunner:
             if run.get("spooled") and run.get("size", 0) <= MAIL_ATTACH_MAX:
                 body = spool.export_path(run["file"]).read_bytes()
             run["email"] = self._mail(job, run, body)
+            if run["email"].startswith("not sent"):
+                monitoring.note("schedule_email", f"{run['reportId']}: {run['email']}")
         if job and job.get("deliver"):                      # SFTP / an API / a network folder
             source: Any = None
             if run["status"] == "success":
                 source = spool.export_path(run["file"]) if run.get("spooled") else (body or store.read_output(run))
             run["delivered"] = delivery.deliver_run(job, run, source)
+            for result in run["delivered"]:
+                if not result.get("ok") and not result.get("skipped"):
+                    monitoring.note("schedule_delivery", f"{run['reportId']} → {result.get('label')}: {result.get('result')}")
         store.save_run(run, keep_for_job=job.get("keep", 10) if job else None)
         if job:
             self._record_last_run(job["id"], run)

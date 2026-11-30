@@ -35,6 +35,7 @@ export const bi = {
   importDashboard: (body) => request('/api/analytics/dashboards/import', { method: 'POST', body }),
   inspectPowerBi: (body) => request('/api/analytics/powerbi/inspect', { method: 'POST', body }),
   importPowerBi: (body) => request('/api/analytics/powerbi/import', { method: 'POST', body }),
+  supportedPowerBi: () => request('/api/analytics/powerbi/supported'),
   query: (visual) => request('/api/analytics/query', { method: 'POST', body: visual }),
   /** try a Python script on datasets: {script, inputs, datasetId?} → first rows, printed output or the error */
   runPython: (body) => request('/api/analytics/python/run', { method: 'POST', body }),

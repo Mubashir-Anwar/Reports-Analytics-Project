@@ -1,0 +1,21 @@
+{
+  "_about": "Targets of tools/perf_baseline.py (one process, files storage, SQLite data source). Set from runs on a 16-CPU Windows PC on 2026-11-30, where the same code took between 1x and 7x the best time from run to run; the time limits catch a real slow-down (5-10x), not that noise. Memory growth and errors are strict: exports are streamed, so memory must stay flat however many records, and nothing may fail. Change a limit only together with the reason (DEPLOYMENT.md, 4b).",
+  "quick": {
+    "exportSeconds": {"csv:200000": 20, "xlsx:50000": 45},
+    "exportMemoryGrowthMb": {"csv:200000": 120, "xlsx:50000": 200},
+    "runMedianSeconds": {"csv:10000": 2.0, "xlsx:10000": 6.0, "pdf:2000": 15.0},
+    "atOnceP95Seconds": {"1": 1.0, "4": 2.0, "8": 3.0, "16": 6.0},
+    "atOnceMinRunsPerSecond": {"1": 5, "16": 2},
+    "atOnceMaxErrorPercent": 0,
+    "lightP95Seconds": 1.0
+  },
+  "full": {
+    "exportSeconds": {"csv:1000000": 60, "xlsx:200000": 120, "csv:200000": 20},
+    "exportMemoryGrowthMb": {"csv:1000000": 200, "xlsx:200000": 250, "csv:200000": 120},
+    "runMedianSeconds": {"csv:10000": 2.0, "xlsx:10000": 6.0, "pdf:2000": 15.0},
+    "atOnceP95Seconds": {"1": 1.0, "8": 3.0, "16": 6.0, "32": 10.0, "64": 16.0},
+    "atOnceMinRunsPerSecond": {"1": 4, "64": 2},
+    "atOnceMaxErrorPercent": 0,
+    "lightP95Seconds": 1.5
+  }
+}

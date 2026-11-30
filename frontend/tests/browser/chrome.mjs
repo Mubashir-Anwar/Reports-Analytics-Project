@@ -1,0 +1,191 @@
+// A small headless Chrome driver over the DevTools protocol: no packages, only Node (22+: WebSocket is built in).
+// launch() starts Chrome; browser.page() opens a page in its own context (own cookies); a page can goto, wait for a
+// condition, click and type like a person (real mouse and keyboard events), and collects the page's JavaScript errors.
+import { spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export function findChrome() {
+  if (process.env.CHROME_PATH) return process.env.CHROME_PATH;
+  const fixed = [
+    'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
+    'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  ];
+  const onPath = ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'microsoft-edge']
+    .flatMap((name) => (process.env.PATH || '').split(delimiter).map((dir) => join(dir, name)));
+  const found = [...fixed, ...onPath].find((file) => existsSync(file));
+  if (!found) throw new Error('No Chrome or Edge found: set CHROME_PATH');
+  return found;
+}
+
+export async function launch() {
+  const profile = mkdtempSync(join(tmpdir(), 'rs-chrome-'));
+  const args = ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-extensions',
+    '--disable-background-networking', '--disable-sync', '--password-store=basic', '--remote-debugging-port=0',
+    `--user-data-dir=${profile}`, '--window-size=1366,900', ...(process.platform === 'linux' ? ['--no-sandbox'] : []), 'about:blank'];
+  const proc = spawn(findChrome(), args, { stdio: 'ignore' });
+  const portFile = join(profile, 'DevToolsActivePort');
+  for (let i = 0; i < 300 && !existsSync(portFile); i += 1) await sleep(50);
+  if (!existsSync(portFile)) { proc.kill(); throw new Error('Chrome did not start'); }
+  let lines = [];
+  for (let i = 0; i < 50 && lines.length < 2; i += 1) { lines = readFileSync(portFile, 'utf8').trim().split('\n'); if (lines.length < 2) await sleep(50); }
+  const socket = new WebSocket(`ws://127.0.0.1:${lines[0]}${lines[1]}`);
+  await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = () => reject(new Error('DevTools did not answer')); });
+  return new Browser(socket, proc, profile);
+}
+
+class Browser {
+  constructor(socket, proc, profile) {
+    Object.assign(this, { socket, proc, profile, next: 1, waiting: new Map(), listeners: new Set() });
+    socket.onmessage = (event) => {
+      const message = JSON.parse(event.data);
+      if (message.id && this.waiting.has(message.id)) {
+        const { resolve, reject, method } = this.waiting.get(message.id);
+        this.waiting.delete(message.id);
+        if (message.error) reject(new Error(`${method}: ${message.error.message}`)); else resolve(message.result);
+      } else if (message.method) {
+        for (const listener of this.listeners) listener(message);
+      }
+    };
+  }
+
+  send(method, params = {}, sessionId = undefined) {
+    const id = this.next++;
+    this.socket.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+    return new Promise((resolve, reject) => this.waiting.set(id, { resolve, reject, method }));
+  }
+
+  /** A new page in a context of its own: its own cookies and storage, like a new private window. */
+  async page() {
+    const { browserContextId } = await this.send('Target.createBrowserContext', { disposeOnDetach: true });
+    const { targetId } = await this.send('Target.createTarget', { url: 'about:blank', browserContextId });
+    const { sessionId } = await this.send('Target.attachToTarget', { targetId, flatten: true });
+    const page = new Page(this, sessionId, targetId, browserContextId);
+    await Promise.all(['Page.enable', 'Runtime.enable', 'Network.enable'].map((m) => page.send(m)));
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 1366, height: 900, deviceScaleFactor: 1, mobile: false });
+    return page;
+  }
+
+  async close() {
+    try { await Promise.race([this.send('Browser.close'), sleep(3000)]); } catch { /* already gone */ }
+    this.proc.kill();
+    for (let i = 0; i < 20; i += 1) {          // Windows keeps the profile locked for a moment
+      try { rmSync(this.profile, { recursive: true, force: true }); break; } catch { await sleep(200); }
+    }
+  }
+}
+
+export class Page {
+  constructor(browser, sessionId, targetId, contextId) {
+    Object.assign(this, { browser, sessionId, targetId, contextId, errors: [], failedRequests: [], loads: 0 });
+    browser.listeners.add((message) => {
+      if (message.sessionId !== sessionId) return;
+      const { method, params } = message;
+      if (method === 'Page.loadEventFired') this.loads += 1;
+      if (method === 'Runtime.exceptionThrown') {
+        const d = params.exceptionDetails;
+        this.errors.push(`${d.exception?.description || d.text} (${d.url || ''}:${d.lineNumber})`);
+      }
+      if (method === 'Runtime.consoleAPICalled' && params.type === 'error') {
+        this.errors.push(`console.error: ${params.args.map((a) => a.value ?? a.description ?? '').join(' ')}`);
+      }
+      if (method === 'Network.responseReceived' && params.response.status >= 500) {
+        this.failedRequests.push(`${params.response.status} ${params.response.url}`);
+      }
+    });
+  }
+
+  send(method, params = {}) { return this.browser.send(method, params, this.sessionId); }
+
+  async goto(url) {
+    const before = this.loads;
+    const { errorText } = await this.send('Page.navigate', { url });
+    if (errorText) throw new Error(`${url}: ${errorText}`);
+    await this.waitFor(() => this.loads > before, { what: `load of ${url}`, local: true });
+  }
+
+  /** Runs an expression in the page and returns its (JSON) value. */
+  async eval(expression) {
+    const { result, exceptionDetails } = await this.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (exceptionDetails) throw new Error(`${expression}: ${exceptionDetails.exception?.description || exceptionDetails.text}`);
+    return result.value;
+  }
+
+  /** Waits until `condition` (an expression in the page, or a local function with local: true) is truthy. */
+  async waitFor(condition, { timeout = 15000, what = String(condition), local = false } = {}) {
+    const end = Date.now() + timeout;
+    let last;
+    while (Date.now() < end) {
+      try { last = local ? await condition() : await this.eval(condition); } catch { last = undefined; }
+      if (last) return last;
+      await sleep(100);
+    }
+    const text = local ? '' : await this.text().catch(() => '');
+    throw new Error(`Timed out waiting for ${what}\nPage: ${await this.url().catch(() => '?')}\n${text.slice(0, 600)}`);
+  }
+
+  url() { return this.eval('location.href'); }
+
+  text(selector = 'body') { return this.eval(`(document.querySelector(${JSON.stringify(selector)})?.innerText || '')`); }
+
+  waitForText(text, options = {}) {
+    return this.waitFor(`document.body && document.body.innerText.includes(${JSON.stringify(text)})`, { what: `the text "${text}"`, ...options });
+  }
+
+  /** The visible elements matching `selector` whose text contains `text` (all of them when text is empty). */
+  count(selector, text = '') {
+    return this.eval(`[...document.querySelectorAll(${JSON.stringify(selector)})].filter((e) => e.offsetParent !== null && e.innerText.includes(${JSON.stringify(text)})).length`);
+  }
+
+  /** Clicks the first visible element matching `selector` (and containing `text`) with a real mouse click. */
+  async click(selector, text = '') {
+    const box = await this.waitFor(`(() => {
+      const el = [...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.offsetParent !== null && !e.disabled && e.innerText.includes(${JSON.stringify(text)}));
+      if (!el) return null;
+      el.scrollIntoView({ block: 'center', inline: 'center' });
+      const r = el.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    })()`, { what: `${selector} "${text}" to click` });
+    for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
+      await this.send('Input.dispatchMouseEvent', { type, x: box.x, y: box.y, button: 'left', clickCount: 1 });
+    }
+  }
+
+  /** Types into a field like a person: focus it, select what is there, insert the text. */
+  async type(selector, value) {
+    await this.waitFor(`!!document.querySelector(${JSON.stringify(selector)})`, { what: `${selector} to type into` });
+    await this.eval(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); el.focus(); el.select?.(); })()`);
+    await this.send('Input.insertText', { text: value });
+  }
+
+  /** Chooses an option of a <select> (the first visible one matching `selector` that has this option). */
+  async select(selector, value) {
+    await this.waitFor(`(() => {
+      const el = [...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.offsetParent !== null && [...e.options].some((o) => o.value === ${JSON.stringify(value)}));
+      if (!el) return false;
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(el, ${JSON.stringify(value)});
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    })()`, { what: `${selector} with the option ${value}` });
+  }
+
+  async press(key) {
+    const codes = { Enter: 13, Escape: 27, Tab: 9 };
+    for (const type of ['keyDown', 'keyUp']) {
+      await this.send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: codes[key], ...(key === 'Enter' && type === 'keyDown' ? { text: '\r' } : {}) });
+    }
+  }
+
+  async screenshot(file) {
+    const { data } = await this.send('Page.captureScreenshot', { format: 'png' });
+    writeFileSync(file, Buffer.from(data, 'base64'));
+  }
+
+  async close() {
+    try { await this.browser.send('Target.disposeBrowserContext', { browserContextId: this.contextId }); } catch { /* gone */ }
+  }
+}

@@ -51,6 +51,8 @@ def log_run(ctx: SimpleNamespace, *, channel: str, actor: str, actor_type: str, 
         "clientIp": client_address(request) if request is not None else "", "requestPath": request.url.path if request is not None else "",
         "onBehalfOf": on_behalf_of,
     }
+    from backend.app.monitoring import observe_run  # noqa: PLC0415
+    observe_run(record)                       # counted even when the database below is down
     try:
         if run_id:
             stored = get_records().put_run({**record, "id": run_id})
