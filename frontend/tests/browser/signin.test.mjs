@@ -58,8 +58,13 @@ describe('sign-in', () => {
 
   it('signing out ends the session',() => withPage(browser, 'sign-out', async (page) => {
     await signIn(page, service, service.accounts.sam);
-    assert.equal(await page.eval(`fetch('/api/server/me').then((r) => r.status)`), 200);
-    await page.eval(`fetch('/api/server/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then((r) => r.status)`);
+    // the page may still move on after signing in (or leave once the session ends): look again until it answers
+    await page.waitFor(`fetch('/api/server/me').then((r) => r.status === 200)`, { what: 'the session' });
+    try {
+      await page.eval(`fetch('/api/server/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then((r) => r.status)`);
+    } catch (error) {
+      if (!/navigated or closed/.test(error.message)) throw error;    // the page left after the request was sent
+    }
     await page.goto(`${service.url}/server`);
     await page.waitFor(`!!document.querySelector('input[name="password"]')`, { what: 'the sign-in form' });
     await page.goto(`${service.url}/admin`);
