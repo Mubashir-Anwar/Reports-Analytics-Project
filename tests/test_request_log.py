@@ -50,3 +50,29 @@ def test_old_days_are_removed(tmp_path, monkeypatch):
     store.append_line(request_log.hour_key(day, 5), '{"at": "x"}')
     assert request_log.RequestLog.cleanup() == 1
     assert list(store.lines(request_log.hour_key(day, 5))) == []
+
+
+def test_the_queue_keeps_a_small_record_not_the_request(client):
+    """A waiting record holds the caller's name and session cookie only: never the request (nor a body it read)."""
+    import pickle
+    import threading
+
+    recorder = client.app.state.ctx.request_log
+    recorder.inline = False
+    recorder._thread = threading.current_thread()          # keep the writer from taking the items
+    make_user(client, "rosa", ["admin", "server"])
+    sign_in(client, "rosa")
+    while not recorder.queue.empty():
+        recorder.queue.get_nowait()
+    big = "x" * 200_000
+    client.post("/api/server/schedules", json={"label": big})              # a big body, read for the audit
+    client.get("/api/server/repository")
+    items = list(recorder.queue.queue)
+    assert len(items) == 2 and all("_request" not in item for item in items)
+    assert max(len(pickle.dumps(item)) for item in items) < 2_000          # no body, no request
+    recorder._thread = None
+    recorder.inline = True
+    recorder._write(items)
+    found = client.get("/api/server/logs/requests").json()["records"]
+    mine = [r for r in found if r["path"] in ("/api/server/schedules", "/api/server/repository")]
+    assert mine and all(r["actor"] == "rosa" and r["actorType"] == "user" for r in mine)

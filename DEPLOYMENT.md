@@ -663,6 +663,23 @@ REPORTING_DATA_DIR=./data python -m backend.app.storage.migrate --url postgresql
 | `REPORTING_TRUSTED_PROXIES` | — | Proxies whose `X-Forwarded-For` / `X-Forwarded-Proto` are believed |
 | `REPORTING_SECURE_COOKIES` | `false` | Session cookie only over HTTPS (set `true` behind an HTTPS proxy) |
 
+### Folders every instance must share
+
+The storage database holds the definitions; three kinds of **files** live on disk. With several instances each of these
+folders must be **one folder they all see** (a Docker volume on one host, as in `deploy/docker-compose.yml`, or a
+network share / NFS / cloud file share when the instances run on different hosts):
+
+| Setting | Default | What is in it | What goes wrong when each server has its own |
+|---|---|---|---|
+| `REPORTING_ANALYTICS_DIR` | `<data>/analytics` | The imported records of every Analytics dataset (Parquet) | A dataset refreshed on server A is listed everywhere (the database), but dashboards on server B say *"The data file of the dataset … is not on this server"* |
+| `REPORTING_EXPORT_DIR` | `<data>/exports` | Files of background runs (large exports, deliver later) | *Download* answers 404 when the load balancer sends it to another server than the one that made the file |
+| `REPORTING_BACKUP_DIR` | `<data>/backups` | The backup taken before each schema upgrade (`db/recovery.py`) | The backup exists only on the instance that ran the upgrade; restore it from there |
+
+The rest of `<data>` (logs, temporary files) may stay per instance. A refresh writes a new file and switches the
+dataset to it only when the file is complete, so a dashboard on another instance never reads half a file; the shared
+folder needs ordinary file locking and renames (NFS v4, SMB, cloud file shares do; object storage such as a bucket
+mounted as a folder does not).
+
 What every instance shares through the storage: reports, drafts, folders, data adapters and their secrets, users,
 history, versions, schedules, run outputs, the audit log, sign-outs and the sign-in limit. Each instance notices a
 publish or delete made by another within about three seconds. Service logs stay per container.
@@ -802,8 +819,9 @@ Python scripts right too and run like Python scripts. `ANALYTICS_PIPELINE_TIMEOU
 every step may have at most `ANALYTICS_IMPORT_MAX_ROWS` rows. Runs are in the audit trail (`analytics.pipeline.run`).
 
 Size the server for it: the Parquet file is usually 5–20× smaller than the source data (20 000 orders ≈ 250 KB), and
-a query reads only the columns it uses. Several servers behind a load balancer need `REPORTING_ANALYTICS_DIR` on a
-shared disk; imports run on whichever server received the request or the schedule.
+a query reads only the columns it uses. Several servers behind a load balancer **must** have `REPORTING_ANALYTICS_DIR` on
+one shared folder (see "Folders every instance must share"); imports run on whichever server received the request or
+the schedule.
 
 ## Large reports and many users
 

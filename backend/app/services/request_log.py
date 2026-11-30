@@ -17,8 +17,10 @@ import queue
 import re
 import threading
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from typing import Any, Callable
 
+from backend.app.constants import SESSION_COOKIE
 from backend.app.db import get_records
 from backend.app.logs import LOG
 from backend.app.storage.store import get_store
@@ -70,6 +72,18 @@ def _row(item: dict[str, Any]) -> dict[str, Any]:
             "callerType": item.get("actorType") or None, "clientIp": item.get("client") or None, "userAgent": item.get("agent") or None}
 
 
+def caller_of(request: Any) -> SimpleNamespace:
+    """What finding the caller needs, and nothing else: the name the request was checked as and the session cookie.
+
+    The queue keeps this instead of the request itself: a request holds its body once it was read (the audit reads
+    POST / PUT / DELETE bodies), so a queue of 20,000 waiting requests could hold their bodies too. Who signed in is
+    still looked up on the writer thread (it may read the user store), never on the event loop."""
+    state = getattr(request, "state", None)
+    cookie = request.cookies.get(SESSION_COOKIE, "") if hasattr(request, "cookies") else ""
+    return SimpleNamespace(state=SimpleNamespace(actor=str(getattr(state, "actor", "") or "")),
+                           cookies={SESSION_COOKIE: cookie} if cookie else {})
+
+
 def _item(row: dict[str, Any]) -> dict[str, Any]:
     """A request_log row in the shape the Logs screen reads."""
     return {"at": row["requestedAt"], "method": row["method"], "path": row["path"], "query": row.get("queryParamNames") or [],
@@ -102,7 +116,7 @@ class RequestLog:
                 "path": _DELIVERY.sub("/api/deliveries/…", path)[:300],
                 "query": sorted({key for key in request.query_params.keys()})[:20],
                 "status": int(status), "durationMs": int(duration_ms), "bytes": size, "client": client,
-                "agent": (request.headers.get("user-agent") or "")[:160], "_request": request}
+                "agent": (request.headers.get("user-agent") or "")[:160], "_caller": caller_of(request)}
         if self.inline:
             self._write([item])
             return
@@ -131,9 +145,9 @@ class RequestLog:
     def _write(self, batch: list[dict[str, Any]]) -> None:
         rows = []
         for item in batch:
-            request = item.pop("_request", None)
+            caller = item.pop("_caller", None)
             try:
-                item["actor"], item["actorType"] = self.identify(request) if request is not None else ("", "")
+                item["actor"], item["actorType"] = self.identify(caller) if caller is not None else ("", "")
             except Exception:  # noqa: BLE001
                 item["actor"], item["actorType"] = "?", "unknown"
             rows.append(_row(item))

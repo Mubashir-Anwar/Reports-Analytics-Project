@@ -549,3 +549,17 @@ def test_dashboard_file_with_data_opens_without_the_database(bi):
     broken = {**content, "datasets": [{**content["datasets"][0], "id": "ds_222222222222", "data": {"parquet": "bm90IHBhcnF1ZXQ="}}]}
     refused = bi.post("/api/server/dashboards/upload", json={"content": broken, "folder": "Broken"})
     assert refused.status_code == 422 and "Parquet" in refused.json()["detail"]
+
+
+def test_a_dataset_whose_file_is_not_on_this_server(bi):
+    """Several servers without one shared REPORTING_ANALYTICS_DIR: the dataset is in the database, its file only on the
+    server that refreshed it. The answer says so instead of "refresh it first"."""
+    from backend.app.analytics import importer, store
+    made = make_dataset(bi, "Far away", "orders")
+    record = store.dataset(made["id"])
+    assert record["file"] and importer.file_path(record["file"]).exists()
+    importer.file_path(record["file"]).unlink()                          # as on another server
+    answer = bi.post("/api/analytics/query", json={"dataset": made["id"], "values": [{"agg": "countrows"}]})
+    assert answer.status_code == 422 and "not on this server" in answer.json()["detail"]
+    assert "REPORTING_ANALYTICS_DIR" in answer.json()["detail"]
+    assert "no data yet" in importer.no_data({"name": "New"})            # never imported: the old message
