@@ -93,6 +93,16 @@ def quote_path(path: Path) -> str:
     return "'" + str(path).replace("\\", "/").replace("'", "''") + "'"
 
 
+def no_data(dataset: dict[str, Any]) -> str:
+    """Why a dataset's records cannot be read here. A dataset that was imported (it names its file) but whose file is
+    not in this server's folder is the sign of several servers that do not share REPORTING_ANALYTICS_DIR."""
+    name = dataset.get("name") or dataset.get("id") or "?"
+    if dataset.get("file"):
+        return (f"The data file of the dataset '{name}' is not on this server. With several servers, "
+                "REPORTING_ANALYTICS_DIR must be one folder they all share; refresh the dataset to make the file again")
+    return f"The dataset '{name}' has no data yet: refresh it first"
+
+
 def write_parquet(rows: Iterable[dict[str, Any]], target: Path, limit: int) -> int:
     """Write the records to `target` (Parquet). Returns how many; 0 records = no file."""
     temp = target.with_suffix(".ndjson.part")

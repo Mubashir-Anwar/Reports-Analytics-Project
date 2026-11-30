@@ -103,7 +103,7 @@ class Plan:
             target = self.datasets[b]
             path = importer.file_path(target.get("file", ""))
             if path is None or not path.exists():
-                raise QueryError(f"The dataset '{target['name']}' has no data yet: refresh it first")
+                raise QueryError(importer.no_data(target))
             self.alias[b] = f"t{len(self.alias)}"
             self.joins.append(f"LEFT JOIN read_parquet({importer.quote_path(path)}) AS {self.alias[b]} "
                               f"ON {self.alias[a]}.{ident(ac)} = {self.alias[b]}.{ident(bc)}")
@@ -191,7 +191,7 @@ def compile_query(visual: dict[str, Any], extra_filters: list[dict[str, Any]] | 
         raise QueryError(f"Unknown dataset '{visual['dataset']}'")
     base_path = importer.file_path(base.get("file", ""))
     if base_path is None or not base_path.exists():
-        raise QueryError(f"The dataset '{base['name']}' has no data yet: refresh it first")
+        raise QueryError(importer.no_data(base))
     plan = Plan(base, every, store.relationships())
     params: list[Any] = []
     select, group, out_columns = [], [], []

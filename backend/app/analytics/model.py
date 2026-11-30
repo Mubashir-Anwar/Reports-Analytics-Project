@@ -22,7 +22,7 @@ MAX_CANDIDATES = 20
 def _file(item: dict[str, Any]) -> str:
     path = importer.file_path(item.get("file") or "") if item.get("file") else None
     if item.get("status") != "ready" or path is None or not path.exists():
-        raise QueryError(f"The dataset '{item.get('name')}' has no data yet: refresh it first")
+        raise QueryError(importer.no_data(item if item.get("status") == "ready" else {**item, "file": ""}))
     return importer.quote_path(path)
 
 
