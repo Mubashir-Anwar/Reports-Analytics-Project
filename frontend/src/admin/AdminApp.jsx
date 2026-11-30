@@ -10,12 +10,13 @@ import SystemDbTab from './SystemDbTab.jsx';
 import BrandingTab from './BrandingTab.jsx';
 import LimitsTab from './LimitsTab.jsx';
 import LogsTab from './LogsTab.jsx';
+import MonitoringTab from './MonitoringTab.jsx';
 import OverviewTab from './OverviewTab.jsx';
 import UsersTab from './UsersTab.jsx';
 import { SetupAdminBanner } from '../shared/SetupAdmin.jsx';
 import { signOut, useMe } from '../shared/session.js';
 
-const TABS = [['overview', 'Overview'], ['users', 'Users & rights'], ['keys', 'API keys'], ['developer', 'API & Postman'], ['sources', 'Data sources'], ['analytics', 'Analytics'], ['systemdb', 'System database'], ['limits', 'Limits'], ['branding', 'Name & look'], ['logs', 'Logs']];
+const TABS = [['overview', 'Overview'], ['users', 'Users & rights'], ['keys', 'API keys'], ['developer', 'API & Postman'], ['sources', 'Data sources'], ['analytics', 'Analytics'], ['systemdb', 'System database'], ['limits', 'Limits'], ['monitoring', 'Monitoring'], ['branding', 'Name & look'], ['logs', 'Logs']];
 /** Side navigation of the new look: icon (SVG path), colour tint and the group a tab sits in. */
 export const TAB_LOOK = {
   overview: { tint: 'b', group: '', path: 'M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-4H4zM14 7h6V4h-6z' },
@@ -26,6 +27,7 @@ export const TAB_LOOK = {
   analytics: { tint: 'c', group: 'Data', path: 'M4 20V10M10 20V4M16 20v-7M22 20H2' },
   systemdb: { tint: 'c', group: 'Service', path: 'M3 5h18v6H3zM3 13h18v6H3zM7 8h.01M7 16h.01' },
   limits: { tint: 'v', group: 'Service', path: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6' },
+  monitoring: { tint: 'g', group: 'Service', path: 'M3 12h4l3-8 4 16 3-8h4' },
   branding: { tint: 'a', group: 'Service', path: 'M12 3a9 9 0 1 0 0 18c1 0 1.5-.8 1.5-1.6 0-.9-.7-1.4-.7-2.2 0-.9.7-1.7 1.7-1.7H17a4 4 0 0 0 4-4c0-4.7-4-8.5-9-8.5zM7.5 11h.01M10 7h.01M15 7.5h.01' },
   logs: { tint: 'a', group: 'Service', path: 'M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h7' },
 };
@@ -107,6 +109,7 @@ export default function AdminApp() {
               {tab === 'systemdb' && <SystemDbTab notify={notify} />}
               {tab === 'limits' && <LimitsTab notify={notify} />}
               {tab === 'branding' && <BrandingTab who={who} notify={notify} />}
+              {tab === 'monitoring' && <MonitoringTab notify={notify} />}
               {tab === 'logs' && <LogsTab />}
             </div>
           </div>

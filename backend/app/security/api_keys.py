@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
 import re
 import secrets
 import threading
@@ -19,6 +20,8 @@ from datetime import datetime, timezone
 from typing import Any
 
 from backend.app.security.access import _in_networks, _parse_networks
+
+LOG = logging.getLogger("mongo_reporting_service")
 
 KEY = "api-keys.json"          # the older document; moved into rs_api_keys at start-up
 TOKEN_PATTERN = re.compile(r"^mrk_([a-f0-9]{12})_([A-Za-z0-9_-]{30,64})$")
@@ -86,7 +89,10 @@ def _touch(item: dict[str, Any]) -> None:
         return
     _last_touch[item["id"]] = time.monotonic()
     from backend.app.db.people import touch_key  # noqa: PLC0415
-    touch_key(item["id"], _now())
+    try:
+        touch_key(item["id"], _now())
+    except Exception as exc:  # noqa: BLE001 - "last used" is bookkeeping: the caller's request goes on
+        LOG.warning("Could not note the last use of API key %s: %s", item["id"], exc)
 
 
 def key_from_token(token: str, client_ip: str) -> dict[str, Any] | None:

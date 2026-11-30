@@ -1,0 +1,24 @@
+/* What an import converts (SupportedImports.jsx): flat chips and lists, theme colours only. */
+.sup-tag { display: inline-block; min-width: 92px; text-align: center; font-size: 10.5px; font-weight: 700; text-transform: uppercase;
+  letter-spacing: .03em; padding: 1px 6px; border-radius: 999px; }
+.sup-tag.yes { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
+.sup-tag.partly { background: color-mix(in srgb, var(--warn) 20%, transparent); color: var(--warn); }
+.sup-tag.no { background: color-mix(in srgb, var(--danger) 16%, transparent); color: var(--danger); }
+.sup-file { margin: 8px 0 12px; }
+.sup-totals { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+.sup-total { border: 1px solid var(--line); border-left-width: 4px; border-radius: 6px; padding: 3px 9px; font-size: 13px; }
+.sup-total.yes { border-left-color: var(--ok); }
+.sup-total.partly { border-left-color: var(--warn); }
+.sup-total.no { border-left-color: var(--danger); }
+.sup-group, .sup-list { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin: 6px 0; }
+.sup-group > summary, .sup-list > summary { cursor: pointer; font-weight: 600; }
+.sup-items { list-style: none; margin: 6px 0 2px; padding: 0; display: grid; gap: 4px; }
+.sup-items > li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; line-height: 1.4; }
+.sup-name { font-weight: 500; }
+.sup-count { color: var(--muted); font-variant-numeric: tabular-nums; }
+.sup-note { flex-basis: 100%; color: var(--muted); font-size: 12.5px; padding-left: 2px; }
+.sup-list .sup-items .sup-note { padding-left: 100px; }
+.sup-section h4 { margin: 10px 0 2px; font-size: 13px; }
+.sup-error { color: var(--danger); }
+@media (max-width: 600px) { .sup-list .sup-items .sup-note { padding-left: 2px; } }
+.sup-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }

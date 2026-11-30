@@ -159,9 +159,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.check:
             get_store().read_json("connections.json")
         else:
-            initialize_data_directory()
+            from backend.app.db.recovery import upgrade_guard  # noqa: PLC0415
             from backend.app.db.upgrade import upgrade_storage  # noqa: PLC0415
-            upgrade_storage()
+            with upgrade_guard():
+                initialize_data_directory()
+                upgrade_storage()
     except Exception as exc:  # noqa: BLE001 - told to the person who runs the command
         print(f"   NO  System database: {where}: {type(exc).__name__}", file=sys.stderr)
         return 1

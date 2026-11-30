@@ -30,3 +30,8 @@ data/*
 deploy/.env
 deploy/certs/
 .env.before-storage-*
+
+# screenshots of failed browser tests (frontend/tests/browser)
+frontend/tests/browser/output/
+# results of tools/perf_baseline.py
+perf-results/

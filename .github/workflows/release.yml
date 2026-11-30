@@ -1,0 +1,82 @@
+name: Release checks
+
+# Before a release: every check of ci.yml (lint, all tests on PostgreSQL, MySQL, MongoDB, SQL Server and Oracle,
+# the browser tests and the Docker image), then the regression scenarios once more on their own so their result is
+# its own line on the run page, and the performance baselines against tools/perf_targets.json. Starts on a version tag (v0.4.0) or by hand (Actions → Release checks → Run).
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  regression:
+    name: Regression scenarios (access, scheduler, upgrade, recovery, monitoring)
+    runs-on: ubuntu-latest
+    services:
+      mongodb:
+        image: mongo:8.0
+        ports: ["27017:27017"]
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ping:1}).ok'" --health-interval 5s --health-timeout 5s --health-retries 20
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: reporting_test
+          POSTGRES_PASSWORD: reporting_test
+          POSTGRES_DB: reporting_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U reporting_test" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      MONGO_TEST_URL: mongodb://127.0.0.1:27017
+      PG_TEST_URL: postgresql://reporting_test:reporting_test@127.0.0.1:5432/reporting_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements-dev.txt
+            constraints.txt
+      - run: pip install -r requirements-dev.txt -c constraints.txt
+      - name: Regression scenarios
+        shell: bash
+        run: |
+          set +e
+          pytest -q -rfE tests/test_regression_access.py tests/test_regression_scheduler.py tests/test_regression_upgrade.py             tests/test_migration_recovery.py tests/test_monitoring.py tests/test_access_rights.py tests/test_jobs.py 2>&1 | tee pytest.log
+          status=${PIPESTATUS[0]}
+          grep -E "^(FAILED|ERROR) " pytest.log | head -30 | sed 's/^/::error title=regression::/'
+          exit $status
+
+  performance:
+    name: Performance baselines (big exports, runs at once)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements-dev.txt
+            constraints.txt
+      - run: pip install -r requirements-dev.txt -c constraints.txt
+      # its own throwaway service and data; a missed target in tools/perf_targets.json fails the job
+      - name: Measure (profile quick)
+        run: python tools/perf_baseline.py --profile quick --out perf-results
+      - name: Results on the run page
+        if: always()
+        run: cat perf-results/perf-quick.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: performance-baseline
+          path: perf-results/
+          if-no-files-found: ignore

@@ -27,7 +27,7 @@ const Group = ({ label, children }) => (
 );
 const Stack = ({ children }) => <div className="rb-stack">{children}</div>;
 
-export default function AnalyticsRibbon({ info, view, go, onNewDashboard, onImport, onRefreshAll, onReload, readyCount, dashName, onDownload, datasets = [] }) {
+export default function AnalyticsRibbon({ info, view, go, onNewDashboard, onImport, onSupported, onRefreshAll, onReload, readyCount, dashName, onDownload, datasets = [] }) {
   // the File menu on the Analytics button (like the Designer's): new, open, save, download, publish
   const [menu, setMenu] = useState(false);
   const menuBox = useRef(null);
@@ -227,6 +227,7 @@ export default function AnalyticsRibbon({ info, view, go, onNewDashboard, onImpo
               {info.mayPipelines && <button type="button" role="menuitem" onClick={() => go('etl/new')} title="ETL / ELT steps into a new dataset"><RIcon name="datasets" /><span>New pipeline (ETL)</span></button>}
               {info.mayPython && <button type="button" role="menuitem" onClick={() => go('py/new')} title="Clean or model datasets with pandas, scikit-learn and scipy"><RIcon name="code" /><span>New Python script</span></button>}
               {model && <button type="button" role="menuitem" onClick={onImport} title="Open a dashboard file (.mdash), a report file (.pbix) or template (.pbit)"><RIcon name="open" /><span>Open file (.mdash, .pbix, .pbit)</span></button>}
+              {model && onSupported && <button type="button" role="menuitem" onClick={onSupported} title="Which .pbit / .pbix visuals and model parts convert, partly convert or are left out"><RIcon name="open" /><span>What a .pbit / .pbix import converts</span></button>}
               <hr />
               <button type="button" role="menuitem" disabled={!onDash || !dash.editing} onClick={() => send('bi-command', { cmd: 'save' })} title="Save the changes to this dashboard"><RIcon name="save" /><span>Save</span><kbd>Ctrl S</kbd></button>
               <button type="button" role="menuitem" disabled={!onDash || dash.editing || !dash.mayChange} onClick={() => send('bi-command', { cmd: 'edit' })} title="Add, move and change visuals"><RIcon name="canvas" /><span>Edit dashboard</span></button>

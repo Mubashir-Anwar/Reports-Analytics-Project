@@ -29,6 +29,9 @@ OPTIONAL = {
     "SMTP_USER": "",
     "SMTP_PASSWORD": "",
     "SMTP_FROM": "",
+    "REPORTING_ALERT_EMAIL": "Who gets alerts (failed schedules, database down, memory…), comma separated; needs SMTP_HOST",
+    "REPORTING_ALERT_WEBHOOK_URL": "An https:// address that gets each alert as JSON (chat tools' incoming webhooks work)",
+    "REPORTING_METRICS_TOKEN": "Bearer token a metrics collector sends to /metrics of each instance",
 }
 HEAD = "# Settings of docker compose (made by deploy/make_env.py). Never commit or share this file."
 

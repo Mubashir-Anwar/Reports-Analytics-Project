@@ -105,10 +105,18 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
             xml_text = payload.get("xml") if isinstance(payload, dict) else None
             if not isinstance(xml_text, str) or not xml_text.strip():
                 raise ValueError("Send the jrxml text as 'xml' in the JSON body")
-            from backend.app.importers import jrxml as jrxml_import
-            return jrxml_import.import_jrxml(xml_text, payload.get("resources"))   # + its image files
+            from backend.app.importers import jrxml as jrxml_import, supported
+            result = jrxml_import.import_jrxml(xml_text, payload.get("resources"))   # + its image files
+            return {**result, "features": supported.scan_jrxml(xml_text)}          # what this file has, and what converts
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from None
+
+    @app.get("/api/admin/jrxml/supported")
+    def admin_jrxml_supported(request: Request) -> dict[str, Any]:
+        """What a .jrxml import converts, partly converts and leaves out (the list shown before a file is chosen)."""
+        require_admin(request, "designer")
+        from backend.app.importers import supported
+        return supported.catalog()["jrxml"]
 
     @app.post("/api/admin/jrxml/export")
     async def admin_export_jrxml(request: Request) -> dict[str, Any]:

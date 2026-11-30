@@ -106,7 +106,9 @@ def move_documents(store: Any, entities: ent.EntityBackend) -> dict[str, int]:
 
 def upgrade_storage() -> dict[str, int]:
     """Called once at start-up: tables exist, older documents are moved."""
+    from backend.app.db import get_records  # noqa: PLC0415
     from backend.app.storage.store import get_store  # noqa: PLC0415
+    get_records()          # the run log / audit trail steps now, inside the upgrade guard (backup + upgrade log), not on first use
     store = get_store()
     counts = move_documents(store, ent.get_entities())
     counts.update(store.upgrade_v2())

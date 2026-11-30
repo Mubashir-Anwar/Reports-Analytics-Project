@@ -60,10 +60,12 @@ frontend/                  React source (Vite, several pages) — see §4
   folders, adapters)
 ui/                        What the service serves: app/ (built React pages), index.html + runner.* (/ui, plain JS),
                            embed/ (embed SDK and viewer), brand/ (logo, favicon, theme)
+frontend/tests/browser/    browser tests: chrome.mjs (DevTools protocol driver), harness.mjs, serve.py, *.test.mjs
 tests/                     pytest suite (≈430 tests), JRXML fixture, service_names.py (every module's names in one
                            namespace, for the older tests)
 postman/                   Collection + environment for every endpoint (Admin → Tools offers them for download)
-tools/                     postman/ (collection builder, demo data), embed/ (example page), theme/ (runner dark CSS)
+tools/                     postman/ (collection builder, demo data), embed/ (example page), theme/ (runner dark CSS),
+                           perf_baseline.py + perf_targets.json (performance baselines, DEPLOYMENT.md 4b)
 deploy/                    docker-compose.yml (PostgreSQL + 2 instances + nginx HTTPS), nginx.conf
 data/                      Runtime data — never in git or in the Docker image (see §6)
 .github/workflows/ci.yml   CI: ruff + pytest (with PostgreSQL, MySQL, MongoDB, SQL Server, Oracle), frontend build,
@@ -137,6 +139,7 @@ backend/app/
     outputs.py             Simple table outputs and render_report_output() (band design or simple table)
   expressions/jexpr.py     Safe interpreter for the Java-like report expressions ($F{}, $P{}, $V{})
   importers/jrxml.py       .jrxml report files → report definition + design
+  importers/supported.py   what a .jrxml or .pbit / .pbix import converts (the list, and a scan of one file)
   analytics/               settings.py (ANALYTICS_* limits, data/analytics folder) · store.py
                            (validation and CRUD of datasets, relationships, dashboards, import history) ·
                            importer.py (run the dataset query, flatten records, write Parquet with DuckDB, read
@@ -210,6 +213,13 @@ Python `eval`; unknown methods are errors. Used for text fields, Print When, fil
 Reads a `.jrxml` (bands, static/text fields, lines, rectangles, images, groups, variables, parameters,
 MongoDB query) and returns our report + design plus a list of warnings for what could not be converted.
 
+`importers/supported.py` keeps the list of what an import converts (*yes*, *partly* with a note, *no*), built from the
+importers' own tables (`jrxml.ELEMENTS`, `jrxml.BANDS`, `jrxml.CALC_MAP`, `powerbi.VISUAL_TYPES`, `powerbi.DECORATIVE`,
+`powerbi.DAX_AGG`), so changing an importer changes the list. `scan_jrxml` / `scan_dashboard` count what one file has;
+`/api/admin/jrxml/import` and `/api/analytics/powerbi/inspect` return that as `features`, and the Designer and
+Analytics show it before the import is applied (`frontend/src/shared/SupportedImports.jsx`). The whole lists:
+`GET /api/admin/jrxml/supported` (Designer) and `GET /api/analytics/powerbi/supported` (Analytics, with Designer or Admin).
+
 ### 3.5 HTTP API (the routers)
 
 | Group | Paths | Who |
@@ -217,7 +227,7 @@ MongoDB query) and returns our report + design plus a list of warnings for what 
 | Report access | `/generate/{ID}.{pdf,xlsx,csv}`, `/reports`, `/reports/connections/{id}/status` | Websites (signed link, `X-Report-Token`) or admin token |
 | Pages | `/login`, `/home`, `/designer`, `/server`, `/admin`, `/analytics`, `/ui` | Browser (signed in; each page needs its right) |
 | Designer workspace | `/api/admin/workspace…`, `/publish` | Designer or admin token |
-| Designer tools | `/api/admin/query/parse`, `/designer/render`, `/designer/validate`, `/drafts/preview`, `/drafts/run`, `/jrxml/import`, `/api/admin/fonts…`, `/api/admin/patterns…` (saved format patterns, `app/patterns.py`) | Designer or admin token |
+| Designer tools | `/api/admin/query/parse`, `/designer/render`, `/designer/validate`, `/drafts/preview`, `/drafts/run`, `/jrxml/import`, `/jrxml/supported`, `/api/admin/fonts…`, `/api/admin/patterns…` (saved format patterns, `app/patterns.py`) | Designer or admin token |
 | Repository (token) | `/api/admin/reports…`, `/api/admin/folders…` | Designer (read/save), admin (delete) |
 | Data sources | `/api/data-sources…` (older: `/api/admin/connections…`) | The right of their part (`services/adapter_areas.py`); Admin: all |
 | `/server` portal | `/api/server/login`, `/repository`, `/reports/{id}` (details, edit, copy, move, file, run), `/upload`, `/folders…`, `/connections` | Session cookie; viewer < designer < admin |
@@ -322,6 +332,15 @@ Two layers, both on the backend the client already has:
   Backends: `db/files.py` (JSON lines in `data/records/`), `db/sql.py` (numbered `MIGRATIONS`, `rs_schema_version`),
   `db/mongo.py` (`$jsonSchema` validators, indexes, unique `seq`). `services/records.py` writes them
   (`log_run`, `audit_event`).
+* **Monitoring** — `monitoring.py`: `METRICS` counts every run in `services/records.log_run` (channel, status,
+  duration, data source) and schedule e-mails / deliveries not sent (`jobs/runner.py`); `Monitor` (started in the
+  lifespan) checks the system database and the alert rules every minute, keeps firing alerts and their history, and
+  notifies by log, audit trail, e-mail and webhook. `routers/monitoring.py`: `/metrics` (Prometheus text),
+  `/api/admin/monitoring`; UI `admin/MonitoringTab.jsx`.
+* **Upgrades** — `db/recovery.py`: `upgrade_guard()` wraps the start-up work (context.py, setup.py,
+  reset_password.py): a new version or a pending schema step → backup `.zip` first, then `rs_upgrade_log` rows per
+  step (`apply_migrations` in `db/sql.py`) and per version; `python -m backend.app.db.recovery` status / backup / list /
+  verify / restore. Rehearsed on every backend in `tests/test_migration_recovery.py`.
 * **Typed entities** — `db/entities.py` (`get_entities()`): `rs_users`, `rs_api_keys`, `rs_folder_permissions`,
   `rs_report_versions`, `rs_report_history`, `rs_job_schedules`, `rs_job_runs`, `rs_analytics_datasets`,
   `rs_analytics_relationships`, `rs_analytics_dashboards`, `rs_analytics_refreshes` (SQL migration step 4, MongoDB

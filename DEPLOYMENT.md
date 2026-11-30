@@ -206,6 +206,103 @@ the CI actions; CI tests each one with those exact versions, and a person merges
   and download. The same data is at `GET /api/admin/logs`, `/api/admin/logs/download` and `/api/admin/audit`.
 * Set `REPORTING_LOG_TO_FILE=false` when the platform collects stdout instead (the console log is unchanged).
 
+## 4a. Monitoring and alerts
+
+**Admin → Monitoring** shows, for the instance you are on: the alerts that are firing, the system database check,
+memory, report places, the report runs of the last 15 minutes per channel (runs, failed, median, 95%, slowest), the
+schedule e-mails and deliveries that were not sent, the rules and the alert history. **Check now** runs the checks at
+once; **Send test alert** checks that e-mail and webhook arrive.
+
+**Alerts.** Every 60 s (`REPORTING_ALERT_CHECK_SECONDS`) each instance checks its system database and these rules over
+the last 15 minutes (`REPORTING_ALERT_WINDOW_MINUTES`). A number of `0` switches a rule off.
+
+| Alert | Fires when | Setting (default) |
+|---|---|---|
+| `schedule_failed` (critical) | scheduled runs failed, or their e-mail / delivery was not sent | `REPORTING_ALERT_SCHEDULE_FAILURES` (1) |
+| `refresh_failed` | dataset refreshes (analytics imports) failed | `REPORTING_ALERT_REFRESH_FAILURES` (1) |
+| `source_failing` | runs on one data source failed (the source does not answer, wrong password…) | `REPORTING_ALERT_SOURCE_FAILURES` (3) |
+| `system_db_down` (critical) | system database checks failed in a row | `REPORTING_ALERT_DB_FAILURES` (2) |
+| `memory_high` | memory of the process, % of the limit (container limit, `REPORTING_MEMORY_LIMIT_MB`, else the machine) | `REPORTING_ALERT_MEMORY_PERCENT` (85) |
+| `reports_slow` | 95% of the reports people wait for take longer than this many seconds (at least 5 runs) | `REPORTING_ALERT_REPORT_P95_SECONDS` (60), `REPORTING_ALERT_REPORT_MIN_RUNS` (5) |
+| `reports_failing` | this % of the reports people wait for failed (at least 10 runs) | `REPORTING_ALERT_ERROR_PERCENT` (25), `REPORTING_ALERT_ERROR_MIN_RUNS` (10) |
+| `server_busy` | requests turned away because all report places were taken, since the last check | `REPORTING_ALERT_BUSY_REJECTIONS` (10) |
+
+A firing alert goes to the service log, the audit trail (`alert.firing`, `alert.resolved`), the e-mail addresses in
+`REPORTING_ALERT_EMAIL` (needs `SMTP_HOST` / `SMTP_FROM`) and `REPORTING_ALERT_WEBHOOK_URL` (a POST with JSON:
+`alert`, `state`, `severity`, `summary`, `detail`, `instance`, `version`, `at`, and `text` for chat tools' incoming
+webhooks). It is sent again every 60 minutes while it stays true (`REPORTING_ALERT_REPEAT_MINUTES`) and once when it
+is resolved. `REPORTING_ALERTS=off` stops the checks (metrics are still collected). `REPORTING_INSTANCE_NAME` names the
+instance in alerts (default: the host name).
+
+**Metrics for a collector.** `GET /metrics` gives the same numbers in the Prometheus text format. Set
+`REPORTING_METRICS_TOKEN` and let the collector send `Authorization: Bearer <token>` (an admin's sign-in or the admin
+token also work; anyone else gets 401). Scrape every instance: each counts what it did itself.
+
+| Metric | |
+|---|---|
+| `reporting_report_runs_total{channel,status}` | report runs: runner, server, designer-preview, designer-run, schedule, api, signed-link, embed, analytics |
+| `reporting_report_duration_seconds{channel}` | histogram (0.1 s … 300 s) of how long runs took |
+| `reporting_schedule_failures_total`, `reporting_schedule_unsent_total{kind}` | failed scheduled runs; e-mails / deliveries not sent |
+| `reporting_refresh_failures_total` | failed dataset refreshes |
+| `reporting_system_db_up`, `reporting_system_db_check_seconds`, `reporting_system_db_check_failures_total` | the system database check |
+| `reporting_process_memory_bytes`, `reporting_memory_limit_bytes` | memory |
+| `reporting_report_places{state}`, `reporting_report_rejected_total{reason}` | report places: limit, running, waiting; turned away |
+| `reporting_alert_firing{alert,severity}` | 1 for each firing alert |
+| `reporting_info{version}`, `reporting_uptime_seconds` | |
+
+Example rule for the collector: `increase(reporting_schedule_failures_total[15m]) > 0`, or
+`histogram_quantile(0.95, sum by (le) (rate(reporting_report_duration_seconds_bucket{channel="api"}[10m]))) > 30`.
+The numbers start at zero when a process starts; the run log (Admin → Logs) keeps every run.
+
+## 4b. Performance: baselines, targets and what to change
+
+`python tools/perf_baseline.py` measures the service on a throwaway copy of itself (its own data folder, a generated
+SQLite data source; nothing of yours is touched) and checks the numbers against `tools/perf_targets.json`:
+
+| Part | What is measured | Target (profile quick) |
+|---|---|---|
+| Big exports (background job) | 200 000 records as CSV, 50 000 as Excel: seconds until the file is ready; memory growth | ≤ 20 s / ≤ 45 s; ≤ 120 / 200 MB |
+| Runs while the caller waits | 10 000 records as CSV / Excel, a designed PDF of 2 000 records (median of 3) | ≤ 2 s / ≤ 6 s / ≤ 15 s |
+| Callers at once | 1, 4, 8, 16 callers running a 1 000-record CSV for 12 s each | p95 ≤ 1 / 2 / 3 / 6 s; no errors |
+| Light requests under load | the report list while the callers run | p95 ≤ 1 s |
+
+`--profile full` uses 1 000 000 records and up to 64 callers. **Release checks** runs the quick profile on a GitHub
+runner and fails on a missed target; the table is on the run page and in the *performance-baseline* file. The data
+source is a local file, so the numbers are the service's own work (reading, rendering, files, queueing), not a remote
+database's speed. On the PC where the targets were set, the same code took between 1 and 7 times its best time from
+run to run (other programs, the virus scanner reading the new files), so the time limits are wide: they catch a real
+slow-down, not that noise. Memory growth and errors are strict. Compare runs on the same kind of machine, and change a
+target only with the reason.
+
+**What the measurements showed** (16-CPU PC, one process, 30 November 2026):
+
+* **Exports are streamed.** Memory grows little however many records: 200 000 CSV records +6 to +16 MB, 1 000 000
+  +16 to +62 MB. The file is written to disk while the records are read and sent from disk in pieces. 1 000 000 CSV
+  records (62 MB) were ready in 13–14 s; 200 000 Excel records in about 25 s.
+* **Excel costs about five to ten times CSV per record** (CSV 70 000–100 000 records a second, Excel 8 000–12 000). For
+  hundreds of thousands of records offer CSV; keep Excel for what people open in Excel.
+* **One process does Python work one piece at a time.** For short reports whose time is spent in the service (rows,
+  CSV, PDF), more report places *in one process* lower the total: 16 callers made 59 runs a second with 1 place, 43
+  with 2, 34 with 4 and 22 with 8. For reports that mostly wait for a remote database, places overlap that waiting
+  and help — so `REPORT_MAX_CONCURRENT` depends on where the time goes.
+* **More processes scale.** The same 16 callers with 4 processes (`--workers 4`, MongoDB as the system database): 135
+  runs a second, p95 0.15 s, no errors. Several processes need a database server for the service's own data, not
+  files or SQLite (one writer).
+* Light requests (lists, pages) stay quick while reports run: p95 below 0.05 s with 16 callers.
+
+**What to change**
+
+| You see | Change |
+|---|---|
+| Many short reports at once, CPU of one core full, the others idle | more processes (`--workers N`, or more instances behind the load balancer) with a database for the system data; per process 2–4 report places |
+| Reports wait for a slow database, the service's CPU is low | more report places (`REPORT_MAX_CONCURRENT`, Admin → Limits) |
+| `server_busy` alerts / 503 answers | more places or processes; or `X-Deliver: later` / background jobs for big reports |
+| Big Excel files are slow | CSV for big extracts; background jobs (`/api/v1/reports/{id}/jobs`) so nobody waits |
+
+Found and fixed while measuring: instances or workers that started together on a new database could stop with
+"table already exists" (the schema steps now wait for each other); a failure to note an API key's last use no longer
+fails the report request; private files are written through a temporary file of their own process.
+
 ## 5. Connecting from a Java / Grizzly application
 
 Grizzly is an HTTP server. There are two ways to use this service from it.
@@ -405,8 +502,10 @@ docker run -d --name analysis -p 8000:8000 -v analysis-data:/data --env-file .en
 * The container's health check only tests that the process answers (`backend/app/healthcheck.py`). Use the JSON of
   `GET /health` (status `ok` / `unavailable`) for readiness and alerting about MongoDB.
 * `GET /ready` answers 200 when the storage works (files or a database) — use it for the load balancer.
-* With `REPORTING_STORAGE=files` keep one instance and `--workers 1`. For several instances use a database
-  (below): the one the client already runs.
+* With `REPORTING_STORAGE=files`, or SQLite as the system database, keep one instance and `--workers 1` (one writer
+  at a time). For several instances or workers use a database server (below): the one the client already runs.
+  Instances and workers may start at the same moment, also on a new or older database: the schema steps wait for
+  each other.
 
 ## Where the service keeps its own data: files, any SQL database or MongoDB
 
@@ -471,6 +570,66 @@ hash chain) into the new database, writes `REPORTING_STORAGE` / `REPORTING_STORA
 kept as `.env.before-storage-<time>`) and the change takes effect after a restart. The old database is not touched.
 When the setting comes from the real environment (Docker, a Windows service), the page says so and the setting is
 changed there instead. Every switch is in the audit trail (`storage.switched`).
+
+## Upgrades: backup, resume and restore
+
+**What happens on its own.** When a new version starts (or a schema step is still to run), the service first writes
+a backup of the system database and only then changes anything:
+
+1. Backup to `<data dir>/backups/upgrade-<time>-v<version>.zip`. A new, empty database gets none. If the backup cannot
+   be written (disk full, folder not writable) the service stops before changing anything and says why.
+2. The schema steps run one by one. Each step and its version number are saved together, and every step is written to
+   the **upgrade log** (`rs_upgrade_log` table / collection; `records/upgrade-log.json` on files) as `running`, then
+   `done` or `failed` with the error.
+3. The data checks of the new version run (older documents into their tables, rights, secrets…). They are written so
+   that running them again changes nothing.
+4. The log gets `service <version> done`. The next start of the same version does nothing and takes no backup.
+
+| Setting | Default | |
+|---|---|---|
+| `REPORTING_BACKUP_DIR` | `<data dir>/backups` | Where backups go. Put it on another disk for real safety. |
+| `REPORTING_UPGRADE_BACKUP` | `auto` | `off`: upgrade without a backup (only when you have your own database backup). |
+| `REPORTING_UPGRADE_BACKUPS_KEEP` | `5` | How many automatic upgrade backups stay. Backups made by hand are never removed. |
+
+**If an upgrade fails or is cut off** (crash, power, database gone): nothing is lost and nothing has to be undone.
+
+1. Read the reason: the service log, or `python -m backend.app.db.recovery status` (shows each part's schema version,
+   the steps still to run and the upgrade log with the error).
+2. Fix the cause (database space, rights to create tables, network) and **start the same new version again**. Steps
+   that finished are kept; the failed one runs again from the start (a step that stopped half-way on MySQL or Oracle,
+   where creating a table commits by itself, simply makes the missing tables). A `running` entry left by a stopped
+   process is marked `interrupted`.
+3. Only if you want to go back to the older version: stop every instance, restore the backup taken before the upgrade,
+   then start the older version.
+
+```bash
+python -m backend.app.db.recovery status
+python -m backend.app.db.recovery list                     # the backups, newest first
+python -m backend.app.db.recovery verify data/backups/upgrade-20261127-101500-v0.3.0.zip
+python -m backend.app.db.recovery restore data/backups/upgrade-20261127-101500-v0.3.0.zip --yes
+python -m backend.app.db.recovery backup                   # a backup by hand (before a risky change)
+```
+
+In Docker: `docker compose exec reporting python -m backend.app.db.recovery status` (stop the other instances first
+for `restore`). The commands read the same `.env` as the service.
+
+**What a backup is.** One `.zip` with `manifest.json` (version, database type, schema version of each part, row
+counts) and one file per table (SQL), per collection (MongoDB) or the data folder's files (files storage; `logs/` and
+`backups/` are left out). Only the service's own tables are included, never other tables in the same database. Run
+outputs are inside, so a backup can be large. Secrets stay encrypted with `REPORTING_SECRETS_KEY`: keep that key, and
+keep backups as private as the database itself.
+
+**What a restore does.** It checks the whole file first, then saves the current state as
+`before-restore-<time>.zip` (unless `--no-safety-backup`), replaces every row of every table in the backup (on SQL in
+one transaction: all of it or nothing), and removes the service's tables that a later step made. The database is then
+exactly at the backup's schema version. A backup goes back into the same kind of database (PostgreSQL into
+PostgreSQL…); to move to another kind use **Admin → System database**. A restore is written to the upgrade log.
+
+**Rehearsed on every database.** `tests/test_migration_recovery.py` takes a version 1 database, backs it up, lets a
+step fail half-way, resumes, restores the backup and upgrades again, on files, SQLite, PostgreSQL, MySQL, SQL Server,
+Oracle and MongoDB (CI starts each of them). Before upgrading a production system you can rehearse the same way on a
+copy: restore last night's database backup into a test database, point a test instance at it and start the new
+version there first.
 
 ## Several instances: PostgreSQL storage, HTTPS and a load balancer (`deploy/`)
 

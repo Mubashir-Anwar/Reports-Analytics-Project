@@ -98,6 +98,8 @@ export const api = {
   deleteConnection: (id) => request(`/api/data-sources/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   /** A .jrxml and the pictures it uses ({ 'logo.png': dataURL }): image elements get the matching file. */
   importJrxml: (xml, resources = {}) => request('/api/admin/jrxml/import', { method: 'POST', body: { xml, resources } }),
+  /** What a .jrxml import converts, partly converts and leaves out: { title, sections: [{ title, items }] }. */
+  jrxmlSupported: () => request('/api/admin/jrxml/supported'),
   /** Own fonts of this server (TrueType files): used on the canvas, in PDF and Excel. */
   fonts: () => request('/api/admin/fonts'),
   addFont: (payload) => request('/api/admin/fonts', { method: 'POST', body: payload }),

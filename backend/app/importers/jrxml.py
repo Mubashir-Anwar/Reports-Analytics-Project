@@ -25,6 +25,9 @@ JAVA_TYPES = {
     "java.lang.Boolean": "boolean",
 }
 CALC_MAP = {"Sum": "Sum", "Count": "Count", "Average": "Average", "Lowest": "Min", "Highest": "Max", "First": "First"}
+ELEMENTS = ("staticText", "textField", "line", "rectangle", "image")        # the band elements that are converted
+BANDS = ("title", "pageHeader", "columnHeader", "detail", "columnFooter", "pageFooter", "lastPageFooter", "summary", "noData", "background")
+HYPERLINKS = ("Reference", "ReportExecution")                                   # converted hyperlink types
 
 
 def _local(tag: Any) -> str:
@@ -249,7 +252,7 @@ _VALIGN = {"Top": "top", "Middle": "middle", "Bottom": "bottom"}
 
 def _convert_element(node: ET.Element, ctx: _Ctx, band_name: str, dx: float = 0, dy: float = 0, cell_style: str = "") -> dict[str, Any] | None:
     kind = _local(node.tag)
-    if kind not in ("staticText", "textField", "line", "rectangle", "image"):
+    if kind not in ELEMENTS:
         if kind not in ("printWhenExpression", "reportElement", "box", "textElement", "graphicElement", "property"):
             ctx.warnings.append(f"{band_name}: the '{kind}' element is not supported yet (skipped)")
         return None
@@ -709,8 +712,7 @@ def import_jrxml(xml_text: str, resources: dict[str, str] | None = None) -> dict
     ctx = _Ctx(styles, aliases, warnings, clean_resources(resources))
     table_info: dict[str, Any] = {}
     bands: dict[str, Any] = {}
-    for key in ("title", "pageHeader", "columnHeader", "detail", "columnFooter", "pageFooter", "lastPageFooter",
-                "summary", "noData", "background"):
+    for key in BANDS:
         holder = _kid(root, key)
         bands[key] = _convert_section(holder, key, ctx, table_info)
     if table_info:

@@ -54,7 +54,10 @@ npm run dev      # http://localhost:5173 (API 127.0.0.1:8000 par proxy)
 npm run build    # ../ui/app mein output (designer, server, admin, analytics)
 ```
 
-Tests: `python -m pytest -q` aur lint: `ruff check .` (CI dono chalata hai).
+Tests: `python -m pytest -q` aur lint: `ruff check .` (CI dono chalata hai). Browser tests (asli Chrome, kuch install
+nahi): `cd frontend && npm run test:browser`. Release se pehle GitHub Actions → **Release checks** (ya `v…` tag) sab
+kuch chalata hai: har database par tests, regression scenarios (har route ka sign-in, rights, scheduler, upgrade) aur
+browser tests. Tafseel: TESTING.md 11a.
 
 ## Designer (`/designer`)
 
@@ -64,6 +67,9 @@ Tests: `python -m pytest -q` aur lint: `ruff check .` (CI dono chalata hai).
   **Source** (report ka JSON) aur **Preview** (sample ya live data, Export PDF / Excel / CSV).
 - **Save** sirf designer ke workspace mein rakhta hai; **Publish** report ko server ke kisi folder mein bhejta hai.
   **Save as file** / Open file: `.mrd` (poori report ek file mein). `.jrxml` report files bhi import hoti hain.
+  `.jrxml` chunne ke baad, design mein lagne se **pehle** ek dialog dikhata hai ke us file mein kya kya hai (elements,
+  bands, variables, expressions, hyperlinks) aur har cheez ka hukm: **Converts**, **Partly** (farq ke saath) ya **Not
+  converted**. Poori list file chunne se pehle bhi: File → **What a .jrxml import converts**.
 - Bands: Title, Page Header, Column Header, Group Header/Footer, Detail, Column Footer, Page Footer, Last Page Footer,
   Summary, No Data, Background. Elements: Text Field, Static Text, Image, Break, Rectangle, Ellipse, Line, Frame,
   Barcode, Chart, Table, Crosstab, List, Subreport, Note. Expressions (`$F{}`, `$P{}`, `$V{}`, Java-jaisi
@@ -86,6 +92,16 @@ Tests: `python -m pytest -q` aur lint: `ruff check .` (CI dono chalata hai).
   certificate files; SQL Server, Oracle, ClickHouse, Redis, Elasticsearch mein SSH tunnel. Pehle Test par SSH server
   ki host key (`SHA256:…`) dikhti hai: admin se mila kar **Trust** karein. Kerberos, AWS IAM, In-Use Encryption aur
   SOCKS5 ke liye alag package chahiye (abhi install nahi).
+- **Monitoring**: Admin → **Monitoring** par alerts, system database ka check, memory, pichle 15 minute ke
+  report runs (kitne, kitne fail, median, 95%, sab se slow) aur rules. Failed schedule, failed dataset refresh,
+  data source ke baar baar fail, database down, memory zyada, reports slow ya fail: alert service log, audit trail,
+  `REPORTING_ALERT_EMAIL` aur `REPORTING_ALERT_WEBHOOK_URL` par jata hai. Metrics collector ke liye `/metrics`
+  (`REPORTING_METRICS_TOKEN`). Har setting `0` karne se wo rule band.
+- **Upgrade ki hifazat**: naya version start hote hi pehle system database ka backup
+  (`data/backups/upgrade-….zip`), phir har schema step upgrade log mein (`running` → `done` / `failed`). Upgrade fail
+  ho jaye to wajah theek kar ke wohi version dobara start karein: jo steps ho chuke wo rehte hain, baqi dobara chalte
+  hain. Purane version par wapas jana ho to service band kar ke
+  `python -m backend.app.db.recovery restore <file> --yes`. `status`, `list`, `verify`, `backup` bhi hain.
 - **Driver versions**: khud update nahi hote. Har mahine GitHub naye versions ki pull request kholta hai, CI test karta
   hai, aur hum green hone par merge karte hain.
 
@@ -134,6 +150,8 @@ JavaScript/Python sirf data ke taur par parhe jate hain (literal pipeline), chal
    browser us mein se sirf report wala hissa (pages aur visuals) nikal kar bhejta hai, data upload nahi hota. Lekin
    `.pbix` ka data model ek band (closed) format mein hai, is liye measures, column types aur relationships nahi
    milte; poora model chahiye to jis desktop tool ne file banayi usi mein template (`.pbit`) export karke import karein.
+   Import dialog sab se upar **What this file has** dikhata hai: har visual type, measures aur relationships — kya
+   convert hota hai, kya partly, kya nahi. Poori list: File → **What a .pbit / .pbix import converts**.
 5. **Admin → Analytics**: har dataset ka status, records, size, schedule, *Import now*, delete, dashboard ka owner
    badalna, disk space aur limits (`ANALYTICS_*` settings).
 
@@ -168,6 +186,9 @@ Kai instances: `deploy/docker-compose.yml` (PostgreSQL + 2 app instances + nginx
   rakhein. Storage Admin → System database se badlein (pehle data copy hota hai). E-mail test karne ke liye
   `--test-mailbox` aur `python tools/test_mailbox.py` (mail `.eml` file ban kar isi PC par save hoti hai).
 - Poori checklist: DEPLOYMENT.md → "Keeping the data safe".
+- Performance baseline (apna alag test server khud chalata hai, aap ka data nahi chhota): `python tools/perf_baseline.py`
+  — bade exports (CSV / Excel), intezar wale runs (CSV / Excel / PDF) aur ek saath kai callers; nateeja targets
+  (`tools/perf_targets.json`) se milata hai. Release checks mein bhi chalta hai. Tafseel: DEPLOYMENT.md 4b.
 - Sanity / load / security test (sirf test server par): `python tools/sanity_test.py setup | load | security`,
   tareeqa TESTING.md → 12.
 

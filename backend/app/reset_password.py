@@ -51,14 +51,15 @@ def main(argv: list[str] | None = None) -> int:
 
     from backend.app.security.secrets import load_local_env_file  # noqa: PLC0415
     load_local_env_file()                       # the same .env (system database, secrets key) as the service
+    from backend.app.db.recovery import upgrade_guard  # noqa: PLC0415
     from backend.app.db.upgrade import upgrade_storage  # noqa: PLC0415
     from backend.app.db.urls import redact  # noqa: PLC0415
     from backend.app.security.users import find_user, is_super_admin, load_users, save_user, set_user_password  # noqa: PLC0415
     from backend.app.storage.files import initialize_data_directory  # noqa: PLC0415
     from backend.app.storage.store import storage_settings  # noqa: PLC0415
-
-    initialize_data_directory()
-    upgrade_storage()
+    with upgrade_guard():
+        initialize_data_directory()
+        upgrade_storage()
     backend, url = storage_settings()
     print(f"System database: {backend}{' · ' + redact(url) if url else ''}")
     users = load_users()
