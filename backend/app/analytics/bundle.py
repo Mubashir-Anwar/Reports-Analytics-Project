@@ -73,7 +73,8 @@ def export(dashboard: dict[str, Any], with_data: bool = False) -> dict[str, Any]
         "dashboard": {name: dashboard.get(name) for name in ("id", "name", "folder", "description", "tiles", "filters")},
         "datasets": [{name: item.get(name) for name in ("id", "name", "folder", "description", *SOURCE_FIELDS, "columns", "refreshEveryMinutes")}
                      for item in datasets],
-        "relationships": [{name: rel.get(name) for name in ("fromDataset", "fromColumn", "toDataset", "toColumn")}
+        "relationships": [{name: rel.get(name) for name in ("id", "fromDataset", "fromColumn", "toDataset", "toColumn",
+                                                            "cardinality", "active", "note") if name in rel}
                           for rel in store.relationships() if rel["fromDataset"] in inside and rel["toDataset"] in inside],
     }
     if with_data:
@@ -181,16 +182,27 @@ def install(bundle: dict[str, Any], *, folder: str, actor: str, adapters: dict[s
     for record in written:
         store.save_dataset(record)
     relationships = 0
+    rel_ids: dict[str, str] = {}                       # the file's relationship ids -> this server's (paths of visuals)
     for raw in bundle.get("relationships") or []:
         if not isinstance(raw, dict):
             continue
+        sides = {**{k: raw.get(k) for k in ("fromDataset", "fromColumn", "toDataset", "toColumn", "cardinality", "active", "note") if k in raw},
+                 "fromDataset": ids.get(raw.get("fromDataset"), raw.get("fromDataset")),
+                 "toDataset": ids.get(raw.get("toDataset"), raw.get("toDataset"))}
         try:
-            rel = store.clean_relationship({**raw, "fromDataset": ids.get(raw.get("fromDataset"), raw.get("fromDataset")),
-                                            "toDataset": ids.get(raw.get("toDataset"), raw.get("toDataset"))})
-        except ValueError:
-            continue                                   # already related here, or a column is missing: keep what exists
-        store.save_relationship({"id": store.new_id("rel"), **rel, "createdBy": actor, "createdAt": when})
+            rel = store.clean_relationship(sides)
+        except ValueError:                             # already related here, or a column is missing: keep what exists
+            same = next((r for r in store.relationships() if all(r.get(k) == sides.get(k) for k in ("fromDataset", "fromColumn", "toDataset", "toColumn"))), None)
+            if same and raw.get("id"):
+                rel_ids[str(raw["id"])] = same["id"]
+            continue
+        record = store.save_relationship({"id": store.new_id("rel"), **rel, "createdBy": actor, "createdAt": when})
+        if raw.get("id"):
+            rel_ids[str(raw["id"])] = record["id"]
         relationships += 1
+    for tile in clean_board["tiles"]:
+        if tile.get("paths"):
+            tile["paths"] = {ids.get(target, target): [rel_ids.get(rel, rel) for rel in chain] for target, chain in tile["paths"].items()}
 
     old_board_id = str(raw_board.get("id") or "")
     current = store.dashboard(old_board_id) if replace and store.ID_PATTERN.fullmatch(old_board_id) else None

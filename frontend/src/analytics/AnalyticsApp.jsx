@@ -17,6 +17,7 @@ import DataSourcesPanel from '../shared/DataSourcesPanel.jsx';
 import EmbedGuide from './EmbedGuide.jsx';
 import MlLab from './MlLab.jsx';
 import ModelView from './ModelView.jsx';
+import { SamplesPanel } from './MultiSource.jsx';
 import PowerBiImport, { SupportedDashboardDialog, readBase64 } from './PowerBiImport.jsx';
 import PythonLab from './PythonLab.jsx';
 import PipelineEditor from './PipelineEditor.jsx';
@@ -227,8 +228,8 @@ Type the ID of the data adapter to use: ${info.adapters.map((a) => a.id).join(',
             })}
           </div>
           <div className="bi-group">
-            <div className="bi-group-head"><span title="DAX · SQL · MongoDB">Queries <em className="bi-count">{savedQueries.length}</em></span>{info.mayModel && <a className="btn small" href="#q/new">+ New</a>}</div>
-            {savedQueries.length === 0 && <p className="muted small">{info.mayModel ? 'Write DAX / SQL over the datasets, or a MongoDB / SQL query on a data adapter, and keep it here.' : 'No saved queries.'}</p>}
+            <div className="bi-group-head"><span title="Model queries · SQL · MongoDB">Queries <em className="bi-count">{savedQueries.length}</em></span>{info.mayModel && <a className="btn small" href="#q/new">+ New</a>}</div>
+            {savedQueries.length === 0 && <p className="muted small">{info.mayModel ? 'Write a model query or SQL over the datasets, or a MongoDB / SQL query on a data adapter, and keep it here.' : 'No saved queries.'}</p>}
             {savedQueries.map((q, i) => (
               <a key={q.id} href={`#q/${q.id}`} className={`bi-link ${current('q', q.id) ? 'on' : ''}`} style={{ '--i': i }}>
                 <span><i className="bi-mark tint-b" aria-hidden="true">ƒ</i>{q.name}</span><small className="muted" title={modeLabel(q)}>{q.language === 'source' ? (q.queryLanguage === 'sql' ? 'DB SQL' : 'Mongo') : q.language.toUpperCase()}</small>
@@ -245,7 +246,7 @@ Type the ID of the data adapter to use: ${info.adapters.map((a) => a.id).join(',
 
         <main className="bi-main">
           {message && <div style={{ marginBottom: 12 }}><Notice message={message} /></div>}
-          {view.kind === 'home' && <Home info={info} datasets={datasets} dashboards={dashboards} queries={savedQueries} relationships={relationships} onNew={newDashboard} />}
+          {view.kind === 'home' && <Home info={info} datasets={datasets} dashboards={dashboards} queries={savedQueries} relationships={relationships} onNew={newDashboard} notify={notify} onSamples={reload} />}
           {view.kind === 'dash' && (
             <Dashboard key={`${view.id}?${view.query}`} dashboardId={view.id} drill={view.query} datasets={datasets} relationships={relationships} notify={notify}
               onSaved={reload} onDeleted={() => { reload(); go(''); }}
@@ -288,7 +289,7 @@ Type the ID of the data adapter to use: ${info.adapters.map((a) => a.id).join(',
           )}
           {view.kind === 'ml' && <MlLab datasets={datasets} dashboards={dashboards} notify={notify} onAdded={reload} go={go} />}
           {view.kind === 'embed' && <EmbedGuide dashboards={dashboards} dashboardId={view.id} notify={notify} go={go} />}
-          {view.kind === 'model' && <ModelView datasets={datasets} relationships={relationships} mayModel={info.mayModel} notify={notify} onChanged={reload} />}
+          {view.kind === 'model' && <ModelView datasets={datasets} relationships={relationships} mayModel={info.mayModel} notify={notify} onChanged={reload} adapters={info.adapters || []} />}
         </main>
       </div>
       <SiteFooter />
@@ -296,7 +297,7 @@ Type the ID of the data adapter to use: ${info.adapters.map((a) => a.id).join(',
   );
 }
 
-function Home({ info, datasets, dashboards, queries, relationships, onNew }) {
+function Home({ info, datasets, dashboards, queries, relationships, onNew, notify, onSamples }) {
   const ready = datasets.filter((d) => d.status === 'ready');
   const rows = ready.reduce((n, d) => n + (d.rowCount || 0), 0);
   const busy = datasets.filter((d) => d.status === 'queued' || d.status === 'refreshing').length;
@@ -351,6 +352,7 @@ function Home({ info, datasets, dashboards, queries, relationships, onNew }) {
           </div>
         </section>
       )}
+      <SamplesPanel mayModel={info.mayModel} notify={notify} onInstalled={onSamples} />
       <p className="muted small">Limits on this server: imports up to {info.limits.importMaxRows.toLocaleString()} records per dataset; a visual returns up to {info.limits.queryMaxRows.toLocaleString()} rows and stops after {info.limits.queryTimeoutSeconds} s.</p>
     </div>
   );

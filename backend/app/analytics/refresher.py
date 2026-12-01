@@ -64,6 +64,9 @@ class Refresher:
 
     def request(self, dataset: dict[str, Any], trigger: str, actor: str) -> dict[str, Any]:
         """Queue a refresh. Returns the dataset with status "queued" (or as it is when already busy)."""
+        if dataset.get("sample"):                    # synthetic demo data (samples.py): there is no adapter to read again
+            return {**dataset, "lastError": "This is synthetic demo data with no data adapter: install the samples again "
+                                            "(Dashboards → Samples) to restore it"}
         with self._lock:
             if dataset["id"] in self._busy:
                 return dataset

@@ -13,7 +13,6 @@ from __future__ import annotations
 import re
 import threading
 import time
-from collections import deque
 from datetime import date, datetime, time as clock_time
 from decimal import Decimal
 from typing import Any
@@ -60,35 +59,121 @@ def json_value(value: Any) -> Any:
     return value
 
 
-class Plan:
-    """The datasets one query needs, their aliases and the joins between them."""
+MAX_PATH_OPTIONS = 6
+FAN_OUT = {"one-to-many", "many-to-many"}       # stepping into the "many" side repeats the rows already joined
+TOTALS = {"sum", "avg", "count", "countrows", "median"}  # wrong when rows repeat (distinct, min and max are not)
 
-    def __init__(self, base: dict[str, Any], datasets: dict[str, dict[str, Any]], relationships: list[dict[str, Any]]):
+
+def flip(cardinality: str) -> str:
+    left, _, right = (cardinality or "many-to-one").partition("-to-")
+    return f"{right}-to-{left}"
+
+
+class AmbiguousPath(QueryError):
+    """Two or more equally short relationship paths lead to a dataset: the visual must choose one ("paths")."""
+
+    def __init__(self, message: str, dataset: str, options: list[list[dict[str, Any]]]):
+        super().__init__(message)
+        self.dataset = dataset
+        self.options = options
+
+
+class Plan:
+    """The datasets one query needs, their aliases and the joins between them.
+
+    A dataset is reached along the shortest chain of active relationships from the visual's dataset. When two chains
+    are equally short (a loop in the model) the engine does not pick one: it raises AmbiguousPath, and the visual names
+    the relationships to follow in "paths" ({dataset id: [relationship ids]})."""
+
+    def __init__(self, base: dict[str, Any], datasets: dict[str, dict[str, Any]], relationships: list[dict[str, Any]],
+                 chosen: dict[str, list[str]] | None = None):
         self.base = base
         self.datasets = datasets
-        self.relationships = relationships
+        self.relationships = [rel for rel in relationships if rel.get("active") is not False]
+        self.by_id = {rel.get("id"): rel for rel in self.relationships if rel.get("id")}
+        self.chosen = chosen or {}
         self.alias = {base["id"]: "t0"}
         self.joins: list[str] = []
+        self.steps: list[dict[str, Any]] = []          # the relationships this query follows, in join order
+        self.where = ""
         self.columns = {item_id: {col["name"]: col for col in item.get("columns") or []} for item_id, item in datasets.items()}
 
-    def path(self, target: str) -> list[tuple[str, str, str, str]] | None:
-        """Shortest list of (from dataset, from column, to dataset, to column) steps from the base to target."""
+    def _edges(self, node: str):
+        for rel in self.relationships:
+            card = rel.get("cardinality") or "many-to-one"
+            for a, ac, b, bc, way in ((rel["fromDataset"], rel["fromColumn"], rel["toDataset"], rel["toColumn"], card),
+                                      (rel["toDataset"], rel["toColumn"], rel["fromDataset"], rel["fromColumn"], flip(card))):
+                if a == node and b in self.datasets:
+                    yield (a, ac, b, bc, rel.get("id") or "", way)
+
+    def shortest(self, target: str) -> list[list[tuple]]:
+        """Every shortest chain of steps (from, from column, to, to column, relationship id, cardinality) to target
+        (at most MAX_PATH_OPTIONS of them)."""
         start = self.base["id"]
-        queue: deque[tuple[str, list]] = deque([(start, [])])
+        if target == start:
+            return [[]]
+        level: list[tuple[str, list]] = [(start, [])]
         seen = {start}
-        while queue:
-            node, steps = queue.popleft()
-            if node == target:
-                return steps
-            for rel in self.relationships:
-                if rel.get("active") is False:
-                    continue
-                for a, ac, b, bc in ((rel["fromDataset"], rel["fromColumn"], rel["toDataset"], rel["toColumn"]),
-                                     (rel["toDataset"], rel["toColumn"], rel["fromDataset"], rel["fromColumn"])):
-                    if a == node and b not in seen and b in self.datasets:
-                        seen.add(b)
-                        queue.append((b, [*steps, (a, ac, b, bc)]))
-        return None
+        while level:
+            found, after, reached = [], [], set()
+            for node, steps in level:
+                for edge in self._edges(node):
+                    b = edge[2]
+                    if b in seen:
+                        continue
+                    chain = [*steps, edge]
+                    if b == target:
+                        found.append(chain)
+                    else:
+                        after.append((b, chain))
+                        reached.add(b)
+            if found:
+                return found[:MAX_PATH_OPTIONS]
+            seen |= reached
+            level = after[:500]
+        return []
+
+    def path(self, target: str) -> list[tuple] | None:
+        if target in self.chosen:
+            return self._chosen(target)
+        options = self.shortest(target)
+        if not options:
+            return None
+        if len(options) > 1:
+            name = self.datasets[target]["name"]
+            described = [[self.describe(step) for step in chain] for chain in options]
+            routes = "; ".join(" → ".join([self.base["name"], *[d["toName"] for d in chain]]) for chain in described)
+            raise AmbiguousPath(f"{name} can be reached from {self.base['name']} in {len(options)} ways ({routes}): "
+                                "choose the path the visual should follow", target, described)
+        return options[0]
+
+    def _chosen(self, target: str) -> list[tuple]:
+        """The chain of relationships the visual chose, checked: active, connected, from the base to target."""
+        node, steps = self.base["id"], []
+        for rel_id in self.chosen[target]:
+            rel = self.by_id.get(rel_id)
+            if rel is None:
+                raise QueryError(f"The chosen path to {self.datasets[target]['name']} uses a relationship that is not active "
+                                 "or no longer exists: choose the path again")
+            card = rel.get("cardinality") or "many-to-one"
+            if rel["fromDataset"] == node:
+                step = (node, rel["fromColumn"], rel["toDataset"], rel["toColumn"], rel_id, card)
+            elif rel["toDataset"] == node:
+                step = (node, rel["toColumn"], rel["fromDataset"], rel["fromColumn"], rel_id, flip(card))
+            else:
+                raise QueryError(f"The chosen path to {self.datasets[target]['name']} is not connected: choose the path again")
+            if step[2] not in self.datasets:
+                raise QueryError("The chosen path uses a dataset that no longer exists: choose the path again")
+            steps.append(step)
+            node = step[2]
+        if node != target:
+            raise QueryError(f"The chosen path does not end at {self.datasets[target]['name']}: choose the path again")
+        return steps
+
+    def describe(self, step: tuple) -> dict[str, Any]:
+        a, ac, b, bc, rel_id, card = step
+        return {"relationship": rel_id, "fromDataset": a, "fromName": self.datasets[a]["name"], "fromColumn": ac,
+                "toDataset": b, "toName": self.datasets[b]["name"], "toColumn": bc, "cardinality": card}
 
     def reach(self, dataset_id: str) -> str | None:
         """The alias of a dataset, joining it in when needed (None: no relationship path)."""
@@ -97,7 +182,8 @@ class Plan:
         steps = self.path(dataset_id)
         if steps is None:
             return None
-        for a, ac, b, bc in steps:
+        for step in steps:
+            a, ac, b, bc = step[:4]
             if b in self.alias:
                 continue
             target = self.datasets[b]
@@ -105,9 +191,17 @@ class Plan:
             if path is None or not path.exists():
                 raise QueryError(importer.no_data(target))
             self.alias[b] = f"t{len(self.alias)}"
-            self.joins.append(f"LEFT JOIN read_parquet({importer.quote_path(path)}) AS {self.alias[b]} "
-                              f"ON {self.alias[a]}.{ident(ac)} = {self.alias[b]}.{ident(bc)}")
+            left, right = f"{self.alias[a]}.{ident(ac)}", f"{self.alias[b]}.{ident(bc)}"
+            kinds = {(self.columns[a].get(ac) or {}).get("kind"), (self.columns[b].get(bc) or {}).get("kind")}
+            if len(kinds) > 1:            # text and number keys (a MongoDB "42" and a SQL 42) are compared as text
+                left, right = f"CAST({left} AS VARCHAR)", f"CAST({right} AS VARCHAR)"
+            self.joins.append(f"LEFT JOIN read_parquet({importer.quote_path(path)}) AS {self.alias[b]} ON {left} = {right}")
+            self.steps.append({**self.describe(step), "fromAlias": self.alias[a], "toAlias": self.alias[b]})
         return self.alias[dataset_id]
+
+    def fans_out(self) -> list[dict[str, Any]]:
+        """The steps that repeat rows (into the "many" side of a relationship)."""
+        return [step for step in self.steps if step["cardinality"] in FAN_OUT]
 
     def column(self, field: dict[str, Any], *, optional: bool = False) -> tuple[str, dict[str, Any]] | None:
         """(SQL expression, column model) of a field; None for an unreachable optional field (a dashboard filter)."""
@@ -121,13 +215,36 @@ class Plan:
             if optional:
                 return None
             raise QueryError(f"'{field.get('column')}' is not a column of {self.datasets[dataset_id]['name']}")
-        alias = self.reach(dataset_id)
+        try:
+            alias = self.reach(dataset_id)
+        except AmbiguousPath:
+            if optional:                  # a dashboard filter whose path is ambiguous does not apply (and says why)
+                return None
+            raise
         if alias is None:
             if optional:
                 return None
             raise QueryError(f"{self.datasets[dataset_id]['name']} is not related to {self.base['name']}: "
                              "add a relationship in the Model")
         return f"{alias}.{ident(column['name'])}", column
+
+    def why_not(self, field: dict[str, Any]) -> str:
+        """Why a dashboard filter does not apply to this visual (shown on the tile)."""
+        dataset_id = field.get("dataset") or self.base["id"]
+        item = self.datasets.get(dataset_id)
+        if item is None:
+            return "its dataset no longer exists"
+        if field.get("column", "") not in self.columns[dataset_id]:
+            return f"'{field.get('column')}' is not a column of {item['name']} any more"
+        try:
+            options = [self._chosen(dataset_id)] if dataset_id in self.chosen else self.shortest(dataset_id)
+        except QueryError as exc:
+            return str(exc)
+        if not options:
+            return f"{item['name']} is not related to {self.base['name']} in the model"
+        if len(options) > 1:
+            return f"{item['name']} can be reached from {self.base['name']} in {len(options)} ways; choose a path for this visual"
+        return "it does not reach this visual"
 
 
 def _group_expr(expr: str, field: dict[str, Any]) -> str:
@@ -183,8 +300,10 @@ def _filter_sql(plan: Plan, item: dict[str, Any], params: list[Any], optional: b
     return f"{expr} {symbol} {bind(values[0])}"
 
 
-def compile_query(visual: dict[str, Any], extra_filters: list[dict[str, Any]] | None = None) -> tuple[str, list[Any], list[dict[str, Any]], list[dict[str, Any]]]:
-    """(sql, parameters, result columns, ignored dashboard filters) for one visual."""
+def compile_query(visual: dict[str, Any], extra_filters: list[dict[str, Any]] | None = None, *,
+                  plan_out: list | None = None) -> tuple[str, list[Any], list[dict[str, Any]], list[dict[str, Any]]]:
+    """(sql, parameters, result columns, ignored dashboard filters) for one visual. Each ignored filter carries a
+    "reason". When plan_out is a list, the Plan is appended to it (the joins it made: path, warnings, preview)."""
     every = {item["id"]: item for item in store.datasets()}
     base = every.get(visual["dataset"])
     if base is None:
@@ -192,7 +311,9 @@ def compile_query(visual: dict[str, Any], extra_filters: list[dict[str, Any]] | 
     base_path = importer.file_path(base.get("file", ""))
     if base_path is None or not base_path.exists():
         raise QueryError(importer.no_data(base))
-    plan = Plan(base, every, store.relationships())
+    plan = Plan(base, every, store.relationships(), visual.get("paths"))
+    if plan_out is not None:
+        plan_out.append(plan)
     params: list[Any] = []
     select, group, out_columns = [], [], []
 
@@ -236,7 +357,15 @@ def compile_query(visual: dict[str, Any], extra_filters: list[dict[str, Any]] | 
         if sql:
             where.append(sql)
         elif item.get("op") != "in" or item.get("values"):
-            ignored.append(item)
+            ignored.append({**item, "reason": plan.why_not(item)})
+
+    totals = [field for field in (visual.get("values") or []) if field.get("agg") in TOTALS] if not visual.get("detail") else []
+    crossing = [step for step in plan.steps if step["cardinality"] == "many-to-many"]
+    if totals and crossing:
+        step = crossing[0]
+        raise QueryError(f"{step['fromName']} and {step['toName']} are related many-to-many: sums, averages and counts across "
+                         "it would count rows more than once, so they are not supported. Use distinct, min or max, a table "
+                         "without totals, or relate both to a list (one-to-many) instead")
 
     order = []
     for item in visual.get("sort") or []:
@@ -258,6 +387,7 @@ def compile_query(visual: dict[str, Any], extra_filters: list[dict[str, Any]] | 
         sql += " " + " ".join(plan.joins)
     if where:
         sql += " WHERE " + " AND ".join(where)
+    plan.where = " AND ".join(where)                  # (the select part has no parameters: they all belong to it)
     if group:
         sql += " GROUP BY " + ", ".join(group)
     if order:
@@ -299,6 +429,53 @@ def _analyse(config: dict[str, Any], columns: list[dict[str, Any]], rows: list[t
             "ignoredFilters": ignored, "durationMs": int((time.monotonic() - started) * 1000)}
 
 
+def public_step(step: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in step.items() if key not in ("fromAlias", "toAlias")}
+
+
+def join_warnings(plan: Plan, visual: dict[str, Any]) -> list[str]:
+    """What the user should know about the joins of a visual (rows that repeat)."""
+    out = []
+    totals = not visual.get("detail") and any(field.get("agg") in TOTALS for field in visual.get("values") or [])
+    for step in plan.fans_out():
+        if step["cardinality"] == "one-to-many" and totals:
+            out.append(f"Each {step['fromName']} row repeats for every matching {step['toName']} row: totals of "
+                       f"{step['fromName']} columns count it more than once (totals of {step['toName']} columns are right)")
+    return out
+
+
+def preview(visual: dict[str, Any], sample_rows: int = 5, limit: int = 50) -> dict[str, Any]:
+    """A join before it is used: the first records of each dataset, the relationships followed, the joined records
+    (a table visual), how many rows the join has and how many keys found nothing on the other side."""
+    plans: list[Plan] = []
+    sql, params, columns, _ignored = compile_query({**visual, "detail": True, "limit": limit}, plan_out=plans)
+    plan = plans[0]
+    con = importer.connect()
+    try:
+        rows = _execute(con, sql, params)
+        source = f"FROM read_parquet({importer.quote_path(importer.file_path(plan.base['file']))}) AS t0 " + " ".join(plan.joins)
+        where = plan.where
+        checks = [f"COUNT(*) FILTER (WHERE {s['fromAlias']}.{ident(s['fromColumn'])} IS NOT NULL AND {s['toAlias']}.{ident(s['toColumn'])} IS NULL)"
+                  for s in plan.steps]
+        counted = _execute(con, f"SELECT COUNT(*){''.join(', ' + c for c in checks)} {source}" + (f" WHERE {where}" if where else ""),
+                           params if where else [])[0]
+    finally:
+        con.close()
+    used = list(plan.alias)
+    warnings = join_warnings(plan, {"values": [{"agg": "sum"}]}) if plan.fans_out() else []
+    for step, missing in zip(plan.steps, counted[1:]):
+        if missing:
+            warnings.append(f"{missing:,} joined rows have a {step['fromColumn']} that is not found in {step['toName']}.{step['toColumn']}: "
+                            f"their {step['toName']} columns are blank")
+    return {
+        "sourceRows": [{"dataset": item_id, "name": plan.datasets[item_id]["name"], **sample(plan.datasets[item_id], sample_rows),
+                     "totalRows": int(plan.datasets[item_id].get("rowCount") or 0)} for item_id in used],
+        "path": [public_step(step) for step in plan.steps],
+        "columns": columns, "rows": [[json_value(value) for value in row] for row in rows[:limit]],
+        "rowCount": int(counted[0]), "truncated": len(rows) > limit, "warnings": warnings,
+    }
+
+
 def run(visuals: list[dict[str, Any]], dashboard_filters: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     """Answer several visuals with one DuckDB connection (a dashboard asks for all its visuals at once).
     A visual that fails gets {"error": "…"}; the others still get their rows."""
@@ -308,9 +485,13 @@ def run(visuals: list[dict[str, Any]], dashboard_filters: list[dict[str, Any]] |
         for visual in visuals:
             started = time.monotonic()
             own = [item for item in dashboard_filters or [] if item.get("fromTile") != visual.get("tileId")]
+            plans: list[Plan] = []
             try:
-                sql, params, columns, ignored = compile_query(visual, own)
+                sql, params, columns, ignored = compile_query(visual, own, plan_out=plans)
                 rows = _execute(con, sql, params)
+            except AmbiguousPath as exc:
+                results.append({"error": str(exc), "ambiguous": {"dataset": exc.dataset, "options": exc.options}})
+                continue
             except (QueryError, QueryTimeout) as exc:
                 results.append({"error": str(exc)})
                 continue
@@ -318,13 +499,14 @@ def run(visuals: list[dict[str, Any]], dashboard_filters: list[dict[str, Any]] |
                 message = str(exc).split("\n")[0][:300]
                 results.append({"error": f"The query could not run: {message}"})
                 continue
+            joined = {"path": [public_step(step) for step in plans[0].steps], "warnings": join_warnings(plans[0], visual)}
             if visual.get("ml"):
-                results.append(_analyse(visual["ml"], columns, rows, ignored, started))
+                results.append({**_analyse(visual["ml"], columns, rows, ignored, started), **joined})
                 continue
             limit = row_limit(visual)
             results.append({"columns": columns, "rows": [[json_value(value) for value in row] for row in rows[:limit]],
                             "rowCount": min(len(rows), limit), "truncated": len(rows) > limit,
-                            "ignoredFilters": ignored, "durationMs": int((time.monotonic() - started) * 1000)})
+                            "ignoredFilters": ignored, "durationMs": int((time.monotonic() - started) * 1000), **joined})
     finally:
         con.close()
     return results

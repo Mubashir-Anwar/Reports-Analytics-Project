@@ -147,3 +147,120 @@ def suggest(datasets: list[dict[str, Any]], relationships: list[dict[str, Any]])
     for item in out:                                              # one suggestion per pair of datasets
         best.setdefault(frozenset((item["fromDataset"], item["toDataset"])), item)
     return list(best.values())
+
+
+# ------------------------------------------------------------------ the whole model, checked
+SUPPORT = {
+    "many-to-one": "Supported: the usual join (many rows point at one row of a list).",
+    "one-to-one": "Supported.",
+    "one-to-many": "Supported: when a visual starts on the 'one' side, its rows repeat per match; the visual says so.",
+    "many-to-many": "Joins and tables only: sums, averages and counts across it are refused (rows would count twice).",
+}
+
+
+def _loops(datasets: dict[str, dict[str, Any]], active: list[dict[str, Any]]) -> list[list[str]]:
+    """Groups of datasets the active relationships connect in a loop (more than one path between two of them)."""
+    parent: dict[str, str] = {}
+
+    def root(node: str) -> str:
+        while parent.setdefault(node, node) != node:
+            parent[node] = parent[parent[node]]
+            node = parent[node]
+        return node
+
+    closing = []
+    for rel in active:
+        a, b = root(rel["fromDataset"]), root(rel["toDataset"])
+        if a == b:
+            closing.append(rel)
+        else:
+            parent[a] = b
+    groups: dict[str, list[str]] = {}
+    for rel in closing:
+        groups.setdefault(root(rel["fromDataset"]), []).append(rel["id"])
+    out = []
+    for key, rels in groups.items():
+        members = sorted({d for d in datasets if d in parent and root(d) == key})
+        out.append([*rels, "|", *members])
+    return out
+
+
+def validate(datasets: list[dict[str, Any]], relationships: list[dict[str, Any]], with_data: bool = False) -> dict[str, Any]:
+    """Every problem of the model: relationships whose dataset or column is gone, key columns of types that do not
+    join, duplicates, loops (the visuals crossing them must choose a path), many-to-many joins, datasets without
+    data and (with_data) keys that do not match. Nothing is changed."""
+    from backend.app.analytics.store import kinds_problem  # noqa: PLC0415 - store imports engine, engine imports store
+
+    by_id = {item["id"]: item for item in datasets}
+    problems: list[dict[str, Any]] = []
+
+    def add(level: str, code: str, message: str, rels: list[str] | None = None, sets: list[str] | None = None) -> None:
+        problems.append({"level": level, "code": code, "message": message, "relationships": rels or [], "datasets": sets or []})
+
+    def name(item_id: str) -> str:
+        return (by_id.get(item_id) or {}).get("name") or item_id
+
+    usable, pairs = [], {}
+    for rel in relationships:
+        missing = [side for side in ("from", "to") if rel.get(f"{side}Dataset") not in by_id]
+        if missing:
+            add("error", "missing-dataset", f"Relationship {name(rel.get('fromDataset', ''))}.{rel.get('fromColumn')} → "
+                f"{name(rel.get('toDataset', ''))}.{rel.get('toColumn')}: its {' and '.join(missing)} dataset no longer exists; delete it",
+                [rel["id"]])
+            continue
+        kinds = {}
+        for side in ("from", "to"):
+            column = next((c for c in by_id[rel[f"{side}Dataset"]].get("columns") or [] if c["name"] == rel[f"{side}Column"]), None)
+            if column is None and by_id[rel[f"{side}Dataset"]].get("columns"):
+                add("error", "missing-key", f"{name(rel[f'{side}Dataset'])} has no column '{rel[f'{side}Column']}' any more "
+                    "(its query changed): choose the key again or delete the relationship", [rel["id"]], [rel[f"{side}Dataset"]])
+            kinds[side] = (column or {}).get("kind", "")
+        problem = kinds_problem(kinds["from"], kinds["to"])
+        if problem:
+            add("error", "incompatible-types", f"{name(rel['fromDataset'])}.{rel['fromColumn']} → {name(rel['toDataset'])}.{rel['toColumn']}: {problem}",
+                [rel["id"]], [rel["fromDataset"], rel["toDataset"]])
+        elif kinds["from"] and kinds["to"] and kinds["from"] != kinds["to"]:
+            add("warning", "mixed-types", f"{name(rel['fromDataset'])}.{rel['fromColumn']} ({kinds['from']}) and "
+                f"{name(rel['toDataset'])}.{rel['toColumn']} ({kinds['to']}) are compared as text", [rel["id"]])
+        if rel.get("active") is False:
+            continue
+        pair = frozenset((rel["fromDataset"], rel["toDataset"]))
+        if pair in pairs:
+            add("error", "duplicate", f"{name(rel['fromDataset'])} and {name(rel['toDataset'])} have two active relationships: "
+                "make one inactive", [pairs[pair], rel["id"]], sorted(pair))
+            continue
+        pairs[pair] = rel["id"]
+        usable.append(rel)
+        if rel.get("cardinality") == "many-to-many":
+            add("warning", "many-to-many", f"{name(rel['fromDataset'])} ↔ {name(rel['toDataset'])} is many-to-many: "
+                + SUPPORT["many-to-many"], [rel["id"]])
+    for loop in _loops(by_id, usable):
+        cut = loop.index("|")
+        add("warning", "loop", "These datasets are related in a loop (" + ", ".join(name(d) for d in loop[cut + 1:]) +
+            "): a visual that crosses it is asked which path to follow. Make a relationship inactive to remove the choice.",
+            loop[:cut], loop[cut + 1:])
+    related = {d for rel in usable for d in (rel["fromDataset"], rel["toDataset"])}
+    for item in datasets:
+        if item["id"] in related and item.get("status") != "ready":
+            add("warning", "no-data", f"{item['name']} has no data yet (import it): visuals joining it show an error", sets=[item["id"]])
+    if with_data:
+        con = importer.connect()
+        try:
+            for rel in usable[:30]:
+                try:
+                    result = check(by_id[rel["fromDataset"]], rel["fromColumn"], by_id[rel["toDataset"]], rel["toColumn"], con)
+                except QueryError:
+                    continue
+                if result["quality"] != "good":
+                    add("error" if result["quality"] == "bad" else "warning", "keys",
+                        f"{name(rel['fromDataset'])}.{rel['fromColumn']} → {name(rel['toDataset'])}.{rel['toColumn']}: "
+                        + (result["advice"][0] if result["advice"] else "check the keys"), [rel["id"]])
+                if result["cardinality"] != (rel.get("cardinality") or "many-to-one"):
+                    add("warning", "cardinality", f"{name(rel['fromDataset'])} → {name(rel['toDataset'])} is saved as "
+                        f"{rel.get('cardinality') or 'many-to-one'} but the data is {result['cardinality']}", [rel["id"]])
+        finally:
+            con.close()
+    order = {"error": 0, "warning": 1}
+    problems.sort(key=lambda p: order.get(p["level"], 2))
+    return {"ok": not any(p["level"] == "error" for p in problems), "problems": problems,
+            "relationships": len(relationships), "active": len(usable), "support": SUPPORT}

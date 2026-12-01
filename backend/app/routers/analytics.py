@@ -13,6 +13,9 @@ Who may do what (accounts need the Analytics right for all of it):
     POST   /api/analytics/datasets/{id}/refresh        import now in the background (202)
     GET    /api/analytics/relationships                POST  PUT  DELETE /api/analytics/relationships/{id}
     POST   /api/analytics/relationships/check          GET   /api/analytics/relationships/suggest
+    GET    /api/analytics/model/validate               every problem of the model (?data=true: keys compared on the data)
+    POST   /api/analytics/model/preview                a join before it is used: source rows, path, joined rows, count, warnings
+    GET    /api/analytics/samples                      POST /api/analytics/samples/install   demo dashboards (synthetic data)
     GET    /api/analytics/dashboards                   POST  GET/PUT/DELETE /api/analytics/dashboards/{id}
     POST   /api/analytics/query                        one visual → columns and rows
     POST   /api/analytics/query-batch                  every visual of a dashboard at once (one report place)
@@ -73,6 +76,7 @@ from backend.app.analytics import (
     powerbi,
     pyscript,
     queries as analytics_queries,
+    samples,
     settings,
     store,
 )
@@ -182,6 +186,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         view["busy"] = refresher.busy(item["id"])
         view["sourceKind"] = item.get("sourceKind") or ""
         view["inputs"] = item.get("inputs") or []
+        view["sample"] = bool(item.get("sample"))
         if full:                                  # the source (query text) only for people who may change it
             view.update({name: item.get(name) for name in ("connectionId", "queryLanguage", "collection", "querySource")})
         if is_python(item) and (full or python):  # the script: modellers and people with the Python right
@@ -270,7 +275,30 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         except (ValueError, TypeError) as exc:
             raise bad(exc) from None
         with ctx.run_gate.slot(caller):
-            return engine.run(cleaned, dashboard_filters)
+            results = engine.run(cleaned, dashboard_filters)
+        adapters = {item["id"]: item for item in profiles_in("analytics")}
+        return [with_sources(result, visual, adapters) for result, visual in zip(results, cleaned)]
+
+    def source_of(item: dict[str, Any], adapters: dict[str, dict[str, Any]]) -> dict[str, Any]:
+        """Where a dataset's data comes from, for a tile: never an address or a password, only the adapter's name/type."""
+        kind = item.get("sourceKind") or ""
+        adapter = adapters.get(item.get("connectionId") or "")
+        if kind in ("pipeline", "python"):
+            label, db_type = ("Pipeline" if kind == "pipeline" else "Python script"), kind
+        elif item.get("sample") and item.get("connectionId") in samples.DEMO_ADAPTERS:
+            label, db_type = samples.DEMO_ADAPTERS[item["connectionId"]]
+        elif adapter is not None:
+            label, db_type = adapter.get("name") or adapter["id"], adapter.get("type") or ""
+        else:
+            label, db_type = "Data in the file (no data adapter here)" if item.get("file") else "No data adapter", ""
+        return {"dataset": item["id"], "name": item.get("name"), "adapter": label, "type": db_type, "status": item.get("status") or "new",
+                "refreshedAt": item.get("refreshedAt"), "lastError": (item.get("lastError") or "")[:300]}
+
+    def with_sources(result: dict[str, Any], visual: dict[str, Any], adapters: dict[str, Any] | None = None) -> dict[str, Any]:
+        adapters = adapters if adapters is not None else {item["id"]: item for item in profiles_in("analytics")}
+        used = [visual.get("dataset")] + [step["toDataset"] for step in result.get("path") or []]
+        found = [store.dataset(item_id) for item_id in dict.fromkeys(i for i in used if i)]
+        return {**result, "sources": [source_of(item, adapters) for item in found if item is not None]}
 
     # ------------------------------------------------------------- info
     @app.get("/api/analytics/info")
@@ -491,6 +519,35 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         with ctx.run_gate.slot(caller_of("", user=session["username"])):
             return {"suggestions": analytics_model.suggest(store.datasets(), store.relationships())}
 
+    @app.get("/api/analytics/model/validate")
+    def validate_model(request: Request, data: bool = False) -> dict[str, Any]:
+        """Every problem of the model (missing keys, types that do not join, duplicates, loops, many-to-many);
+        ?data=true also compares the keys on the data."""
+        session = modeller(request)
+        if not data:
+            return analytics_model.validate(store.datasets(), store.relationships())
+        with ctx.run_gate.slot(caller_of("", user=session["username"])):
+            return analytics_model.validate(store.datasets(), store.relationships(), with_data=True)
+
+    @app.post("/api/analytics/model/preview")
+    async def preview_join(request: Request) -> dict[str, Any]:
+        """A join before it is used: {dataset, columns: [{dataset, column}], filters, paths} → the first records of
+        each dataset, the relationships followed, the joined records, the row count and data warnings."""
+        session = user(request)
+        payload = await body(request)
+        try:
+            visual = store.clean_visual({**payload, "detail": True}, "preview")
+        except (ValueError, TypeError) as exc:
+            raise bad(exc) from None
+        try:
+            with ctx.run_gate.slot(caller_of("", user=session["username"])):
+                result = engine.preview(visual)
+        except engine.AmbiguousPath as exc:
+            return JSONResponse({"detail": str(exc), "ambiguous": {"dataset": exc.dataset, "options": exc.options}}, status_code=422)
+        except (engine.QueryError, engine.QueryTimeout) as exc:
+            raise bad(exc) from None
+        return with_sources(result, visual)
+
     @app.put("/api/analytics/relationships/{rel_id}")
     async def update_relationship(request: Request, rel_id: str) -> dict[str, Any]:
         session = modeller(request)
@@ -513,6 +570,31 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
             raise HTTPException(status_code=404, detail="Relationship not found")
         audit(request, session, "analytics.relationship.deleted", rel_id)
         return {"deleted": rel_id}
+
+    # ------------------------------------------------------------- sample dashboards (synthetic demo data)
+    @app.get("/api/analytics/samples")
+    def list_samples(request: Request) -> dict[str, Any]:
+        session = user(request)
+        return {"samples": samples.catalog(), "folder": samples.FOLDER, "mayInstall": may_model(session)}
+
+    @app.post("/api/analytics/samples/install")
+    async def install_samples(request: Request) -> dict[str, Any]:
+        """{keys?: [...], replace?: bool}: the demo datasets (with their data), the sample model and dashboards in /Samples."""
+        session = modeller(request)
+        payload = await body(request)
+        keys = payload.get("keys")
+        if keys is not None and (not isinstance(keys, list) or not all(isinstance(k, str) for k in keys) or len(keys) > 10):
+            raise HTTPException(status_code=422, detail="keys must be a list of sample names")
+        ctx.require_folder(session, samples.FOLDER, permissions.MANAGE)
+        try:
+            with ctx.run_gate.slot(caller_of("", user=session["username"])):
+                result = samples.install(keys, session["username"], replace=bool(payload.get("replace")))
+        except ValueError as exc:
+            raise bad(exc) from None
+        add_saved_folder(samples.FOLDER)
+        audit(request, session, "analytics.samples.installed", samples.FOLDER,
+              {"dashboards": [d["name"] for d in result["dashboards"]], "replace": bool(payload.get("replace"))})
+        return result
 
     # ------------------------------------------------------------- dashboards
     @app.get("/api/analytics/dashboards")
@@ -1137,6 +1219,8 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         session = user(request)
         payload = await body(request)
         result = run_queries([payload], payload.get("dashboardFilters"), caller_of("", user=session["username"]))[0]
+        if "ambiguous" in result:          # the visual must choose a path: the choices go back with the error
+            return JSONResponse({"detail": result["error"], "ambiguous": result["ambiguous"]}, status_code=422)
         if "error" in result:
             raise HTTPException(status_code=422, detail=result["error"])
         return result
