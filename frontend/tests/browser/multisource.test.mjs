@@ -59,8 +59,13 @@ describe('sample dashboards and data sources', () => {
     assert.equal(wide, true, 'no sideways scrolling of the page');
     assert.ok(await page.count('table.rel-table tbody tr') >= 4, 'the sample relationships are listed');
     assert.equal(await page.eval(`document.querySelector('table.rel-table input[type=checkbox]').getAttribute('aria-label').startsWith('Active')`), true);
-    await page.click('button', 'Check');
-    await page.waitFor(`document.querySelector('.model-check') && /No problems|Warning|Error/.test(document.querySelector('.model-check').innerText)`, { what: 'the model check' });
+    // keyboard, not a mouse click: the list may still move while the rest of the page loads (slow CI machines)
+    await page.waitFor(`[...document.querySelectorAll('.model-check button')].some((b) => b.innerText.trim() === 'Check' && !b.disabled)`,
+      { what: 'the model check button', timeout: 20000 });
+    await page.eval(`[...document.querySelectorAll('.model-check button')].find((b) => b.innerText.trim() === 'Check').focus()`);
+    assert.equal(await page.eval(`document.activeElement?.innerText.trim()`), 'Check', 'the Check button has the keyboard focus');
+    await page.press('Enter');
+    await page.waitFor(`/No problems|Warning|Error/.test(document.querySelector('.model-check')?.innerText || '')`, { what: 'the model check', timeout: 20000 });
     assert.deepEqual(page.errors, []);
   }));
 });
