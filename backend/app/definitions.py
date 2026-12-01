@@ -337,6 +337,10 @@ def _dynamic_report(payload: dict[str, Any], source_path: Path | None = None) ->
     if not isinstance(columns, list) or (not columns and not no_data) or not all(isinstance(column, str) for column in columns):
         raise ValueError("No output columns found in a $project, $group or $count stage; list the fields under Output columns")
     columns = list(dict.fromkeys(column.strip() for column in columns if column.strip()))  # the same field twice is one column
+    # fields that joined data sources add (Setup -> More data sources) are fields of the report too, after its own
+    # (a saved report already lists them; the joined value fills them in)
+    joined = designer_render.joined_fields(payload.get("design"))
+    columns = [column for column in columns if column not in joined] + joined
     formats =payload.get("formats", sorted(OUTPUT_FORMATS))
     if not isinstance(formats, list) or not formats or any(not isinstance(value, str) or value.lower() not in OUTPUT_FORMATS for value in formats):
         raise ValueError("Report formats must be one or more of csv, xlsx and pdf")

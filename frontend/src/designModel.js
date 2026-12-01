@@ -198,6 +198,16 @@ export function deleteBand(design, key) {
 
 export const NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
+/** Report fields that joined data sources add (Setup -> More data sources): their "as" names, in order. */
+export function joinedFields(design) {
+  const out = [];
+  (design?.datasets || []).forEach((d) => (d.join?.fields || []).forEach((f) => {
+    const name = String(f.as || '').trim() || f.name;
+    if (name && !out.includes(name)) out.push(name);
+  }));
+  return out;
+}
+
 /** Next free name like Parameter1, Parameter2… */
 export function nextName(prefix, taken) {
   const used = new Set(taken);

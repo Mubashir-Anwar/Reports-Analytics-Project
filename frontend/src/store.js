@@ -1,4 +1,4 @@
-import { emptyDesign } from './designModel.js';
+import { emptyDesign, joinedFields } from './designModel.js';
 
 export const blankReport = () => ({
   isNew: true,
@@ -59,7 +59,23 @@ function withHistory(state, nextDesign, key) {
   };
 }
 
+/** Joined fields are fields of the report too: after any change they are the last of report.columns (a join that is
+ *  removed takes its fields away; re-reading the query's fields keeps them). */
+function withJoinedFields(before, after, loaded) {
+  if (!after?.report || !after.design || (after.design === before.design && after.report.columns === before.report.columns && !loaded)) return after;
+  const now = joinedFields(after.design);
+  const gone = loaded ? [] : joinedFields(before.design);
+  const columns = after.report.columns || [];
+  const next = [...columns.filter((c) => !now.includes(c) && !gone.includes(c)), ...now];
+  if (next.length === columns.length && next.every((c, i) => c === columns[i])) return after;
+  return { ...after, report: { ...after.report, columns: next } };
+}
+
 export function reducer(state, action) {
+  return withJoinedFields(state, baseReducer(state, action), action.type === 'LOAD' || action.type === 'NEW');
+}
+
+function baseReducer(state, action) {
   switch (action.type) {
     case 'LOAD':
       return { ...initialState, report: action.report, design: action.design, dirty: false };

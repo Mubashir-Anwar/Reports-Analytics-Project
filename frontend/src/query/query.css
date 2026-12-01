@@ -560,3 +560,24 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 .q-close-actions .grow { flex: 1; }
 .btn.q-discard { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); }
 .btn.q-discard:hover:not(:disabled) { background: var(--danger-soft); }
+
+/* Connected data adapters: a dot on the database icon, ⏏ to disconnect one, "Disconnect all" in the head */
+.qt-head-row { position: relative; display: flex; align-items: center; }
+.qt-head-row .qt-head { flex: 1; min-width: 0; }
+.qt-db { position: relative; display: inline-grid; flex: none; }
+.qt-dot { position: absolute; right: -3px; bottom: -2px; width: 8px; height: 8px; border: 2px solid var(--panel); border-radius: 50%; background: var(--line); }
+.qt-dot.on { background: var(--ok, #2f9e6b); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ok, #2f9e6b) 25%, transparent); }
+.qt-disconnect { flex: none; width: 26px; height: 26px; margin-right: 4px; border: 1px solid transparent; border-radius: 7px; background: none; color: var(--muted); cursor: pointer; font-size: 13px; opacity: 0; transition: opacity .12s; }
+.qt-head-row:hover .qt-disconnect, .qt-disconnect:focus-visible { opacity: 1; }
+.qt-disconnect:hover { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, var(--line)); background: var(--danger-soft); }
+.q-disconnect-all em { font-style: normal; margin-left: 4px; padding: 0 5px; border-radius: 6px; background: var(--soft); font-size: 11px; }
+.q-disconnect-all:hover { color: var(--danger); }
+@media (hover: none) { .qt-disconnect { opacity: 1; } }
+.qt-connected { display: flex; align-items: center; gap: 7px; margin: 2px 4px 8px; padding: 5px 8px; border: 1px dashed var(--line); border-radius: 8px; font-size: 12px; color: var(--muted); }
+.qt-connected .qt-dot { position: static; flex: none; border: 0; }
+.qt-connected span { flex: 1; }
+.q-disconnect-all { border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); font: inherit; font-weight: 600; padding: 2px 8px; cursor: pointer; }
+.q-offline { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 10px; color: var(--muted); }
+.q-offline .qt-dot { position: static; border: 0; }
+.q-offline b { color: var(--text); }
+.q-offline .btn { margin-left: auto; }

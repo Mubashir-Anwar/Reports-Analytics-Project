@@ -2,7 +2,7 @@
 // parameters. A Table or Crosstab can then read this dataset instead of the report's main query.
 import { useEffect, useState } from 'react';
 import { api } from './api.js';
-import { inferColumns, mapElements, NAME_PATTERN, nextName } from './designModel.js';
+import { inferColumns, joinedFields, mapElements, NAME_PATTERN, nextName } from './designModel.js';
 import { AdapterOptions } from './panels.jsx';
 import { cleanCollection } from './SetupForm.jsx';
 import { ModelQueryHelp } from './shared/ModelJoin.jsx';
@@ -22,7 +22,107 @@ export function newDataset(design, report) {
   return { name, connectionId: '', queryLanguage: sql ? 'sql' : 'mongosh', collection: '', querySource: '', fields: [], parameters: [] };
 }
 
-export default function DatasetsEditor({ state, dispatch, notify, initialName }) {
+const MAX_JOIN_KEYS = 3;
+const MAX_JOIN_FIELDS = 50;
+const cleanAlias = (text) => text.replace(/[^A-Za-z0-9_]/g, '').replace(/^[0-9]+/, '');
+
+/** A first guess for a new join: the key is a field both have (same name, any case; else "id" ↔ a field ending in Id). */
+export function guessJoin(dataset, mainFields, taken) {
+  const lower = (s) => s.toLowerCase();
+  let main = '';
+  let theirs = dataset.fields.find((f) => mainFields.some((m) => lower(m) === lower(f))) || '';
+  if (theirs) main = mainFields.find((m) => lower(m) === lower(theirs));
+  else {
+    theirs = dataset.fields.find((f) => /^_?id$/i.test(f)) || dataset.fields[0] || '';
+    const base = lower(dataset.name).replace(/s$/, '');
+    main = mainFields.find((m) => lower(m) === `${base}id` || lower(m) === `${base}_id`) || mainFields.find((m) => /id$/i.test(m)) || mainFields[0] || '';
+  }
+  const fields = dataset.fields.filter((f) => f !== theirs).slice(0, MAX_JOIN_FIELDS).map((f) => ({
+    name: f, as: mainFields.includes(f) || taken.includes(f) ? cleanAlias(`${dataset.name}_${f}`) : cleanAlias(f) || `${dataset.name}_field`,
+  }));
+  return { kind: 'left', on: [{ main, dataset: theirs }], fields };
+}
+
+/** How the report uses a data source: joined into its records on a key, or only by Tables, Crosstabs and Charts. */
+function JoinEditor({ dataset, report, design, patch, users }) {
+  const allJoined = joinedFields(design);
+  const join = dataset.join || null;
+  const mine = (join?.fields || []).map((f) => f.as);
+  const others = allJoined.filter((name) => !mine.includes(name));
+  const mainFields = report.columns.filter((c) => !allJoined.includes(c));
+  const setJoin = (values) => patch({ join: { ...join, ...values } });
+  const setKey = (index, values) => setJoin({ on: join.on.map((k, i) => (i === index ? { ...k, ...values } : k)) });
+  const picked = (name) => join.fields.find((f) => f.name === name);
+  const toggleField = (name, on) => {
+    if (on) {
+      const as = cleanAlias(mainFields.includes(name) || others.includes(name) ? `${dataset.name}_${name}` : name) || `${dataset.name}_field`;
+      setJoin({ fields: dataset.fields.map((f) => picked(f) || (f === name ? { name, as } : null)).filter(Boolean).slice(0, MAX_JOIN_FIELDS) });
+    } else setJoin({ fields: join.fields.filter((f) => f.name !== name) });
+  };
+  const clash = (field) => !NAME_PATTERN.test(field.as) || mainFields.includes(field.as) || others.includes(field.as) || mine.filter((n) => n === field.as).length > 1;
+  if (!dataset.fields.length) return <p className="hint sources-use">Read its fields first. Then choose how the report uses it.</p>;
+  return (
+    <div className="sources-use" data-guide="sources-use">
+      <div className="prop-section">How the report uses it</div>
+      <div className="use-choice" role="radiogroup" aria-label="How the report uses this data source">
+        <label className={join ? 'on' : ''}><input type="radio" name={`use-${dataset.name}`} checked={Boolean(join)}
+          onChange={() => patch({ join: guessJoin(dataset, mainFields, others) })} />
+          <span><b>Join into the report's records</b><small>Match a key, e.g. CustomerId = id: its fields become fields of the report.</small></span></label>
+        <label className={!join ? 'on' : ''}><input type="radio" name={`use-${dataset.name}`} checked={!join} onChange={() => patch({ join: null })} />
+          <span><b>For a Table, Crosstab or Chart</b><small>{users ? `${users} component(s) read it now.` : 'Choose it on the component: Dataset tab, or the Chart tab.'}</small></span></label>
+      </div>
+      {join && (
+        <>
+          <label className="join-kind"><span>Records</span>
+            <select value={join.kind} onChange={(e) => setJoin({ kind: e.target.value })}>
+              <option value="left">Keep every report record (empty when nothing matches)</option>
+              <option value="inner">Keep only records that have a match</option>
+            </select>
+          </label>
+          <div className="join-keys">
+            <span className="muted">Match on</span>
+            {join.on.map((key, i) => (
+              // eslint-disable-next-line react/no-array-index-key -- the position is the identity
+              <span className="join-key" key={i}>
+                <select aria-label="Report field" value={key.main} onChange={(e) => setKey(i, { main: e.target.value })}>
+                  <option value="">Report field…</option>
+                  {mainFields.map((f) => <option key={f}>{f}</option>)}
+                </select>
+                <b aria-hidden="true">=</b>
+                <select aria-label={`${dataset.name} field`} value={key.dataset} onChange={(e) => setKey(i, { dataset: e.target.value })}>
+                  <option value="">{dataset.name} field…</option>
+                  {dataset.fields.map((f) => <option key={f}>{f}</option>)}
+                </select>
+                {join.on.length > 1 && <button type="button" className="icon" title="Remove this key" onClick={() => setJoin({ on: join.on.filter((_, j) => j !== i) })}>✕</button>}
+              </span>
+            ))}
+            {join.on.length < MAX_JOIN_KEYS && <button type="button" className="btn sm" onClick={() => setJoin({ on: [...join.on, { main: '', dataset: '' }] })}>＋ Key</button>}
+          </div>
+          <table className="grid join-fields">
+            <thead><tr><th /><th>{dataset.name} field</th><th>Name in the report</th></tr></thead>
+            <tbody>
+              {dataset.fields.map((f) => {
+                const item = picked(f);
+                return (
+                  <tr key={f} className={item ? '' : 'off'}>
+                    <td><input type="checkbox" checked={Boolean(item)} aria-label={`Add ${f}`} onChange={(e) => toggleField(f, e.target.checked)} /></td>
+                    <td>{f}</td>
+                    <td>{item && <input className={clash(item) ? 'bad' : ''} value={item.as} aria-label={`Report name of ${f}`}
+                      onChange={(e) => setJoin({ fields: join.fields.map((x) => (x.name === f ? { ...x, as: cleanAlias(e.target.value) } : x)) })} />}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {join.fields.some(clash) && <p className="err">Each added field needs its own name (letters, digits, _), different from the report's fields.</p>}
+          <p className="hint">Read once per run (up to 5,000 records). For each report record the first {dataset.name} record with the same key fills in these fields; 7 and "7" match. A parameter of this data source takes the report parameter of the same name.</p>
+        </>
+      )}
+    </div>
+  );
+}
+
+export default function DatasetsEditor({ state, dispatch, notify, initialName, sources = false }) {
   const { design, report } = state;
   const datasets = design.datasets || [];
   const [current, setCurrent] = useState(initialName || datasets[0]?.name || '');
@@ -48,7 +148,8 @@ export default function DatasetsEditor({ state, dispatch, notify, initialName })
   };
   const remove = () => {
     const used = users(current);
-    if (!window.confirm(used ? `${used} component(s) use ${current}. They will read the report's main query again. Delete the dataset?` : `Delete the dataset ${current}?`)) return;
+    if (dataset?.join && !window.confirm(`Remove ${current}? Its ${dataset.join.fields.length} joined field(s) stop being fields of the report.`)) return;
+    if (!dataset?.join && !window.confirm(used ? `${used} component(s) use ${current}. They will read the report's main query again. Delete the dataset?` : `Delete the dataset ${current}?`)) return;
     dispatch({ type: 'DESIGN', update: (d) => mapElements({ ...d, datasets: (d.datasets || []).filter((x) => x.name !== current) },
       (el) => (el.datasetName === current ? { ...el, datasetName: '', datasetParameters: [] } : el)) });
     setCurrent(datasets.find((d) => d.name !== current)?.name || '');
@@ -104,11 +205,11 @@ export default function DatasetsEditor({ state, dispatch, notify, initialName })
       <aside className="datasets-list">
         {datasets.map((d) => (
           <button key={d.name} className={`ds-item ${d.name === current ? 'on' : ''}`} onClick={() => setCurrent(d.name)}>
-            <b>{d.name}</b><small>{d.fields.length} fields · {users(d.name)} used</small>
+            <b>{d.name}</b><small>{d.fields.length} fields · {d.join ? `joined (${d.join.fields.length})` : `${users(d.name)} used`}{d.connectionId ? ` · ${d.connectionId}` : ''}</small>
           </button>
         ))}
-        {!datasets.length && <p className="muted">No datasets yet.</p>}
-        <button className="btn primary" onClick={add}>＋ New dataset</button>
+        {!datasets.length && <p className="muted">{sources ? 'No data sources yet.' : 'No datasets yet.'}</p>}
+        <button className="btn primary" onClick={add}>{sources ? '＋ Add data source' : '＋ New dataset'}</button>
       </aside>
       {dataset ? (
         <section className="datasets-form">
@@ -144,7 +245,8 @@ export default function DatasetsEditor({ state, dispatch, notify, initialName })
           <label className="block">Fields <small>(comma separated)</small>
             <input value={dataset.fields.join(', ')} onChange={(e) => patch({ fields: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })} />
           </label>
-          <div className="prop-section">Parameters <small>— the Table / Crosstab passes a value for each (Dataset tab of the component)</small></div>
+          {sources && <JoinEditor dataset={dataset} report={report} design={design} patch={patch} users={users(dataset.name)} />}
+          <div className="prop-section">Parameters <small>— {dataset.join ? 'each takes the report parameter of the same name' : 'the Table / Crosstab passes a value for each (Dataset tab of the component)'}</small></div>
           <table className="grid">
             <thead><tr><th>Name</th><th>Type</th><th /></tr></thead>
             <tbody>
@@ -161,15 +263,16 @@ export default function DatasetsEditor({ state, dispatch, notify, initialName })
           <div className="row">
             <button className="btn sm" onClick={() => patch({ parameters: [...dataset.parameters, { name: nextName('Param', dataset.parameters.map((p) => p.name)), type: 'string' }] })}>＋ Parameter</button>
             <span className="grow" />
-            <button className="btn sm danger-text" onClick={remove}>Delete dataset</button>
+            <button className="btn sm danger-text" onClick={remove}>{sources ? 'Remove data source' : 'Delete dataset'}</button>
           </div>
-          <p className="hint">A sub-dataset: the query runs once for each different set of parameter values (e.g. once per customer when the Table is in the Detail band). A parameter without a value from the component takes the report parameter of the same name.</p>
+          {!dataset.join && <p className="hint">A sub-dataset: the query runs once for each different set of parameter values (e.g. once per customer when the Table is in the Detail band). A parameter without a value from the component takes the report parameter of the same name.</p>}
         </section>
       ) : (
         <section className="datasets-form empty-state">
-          <h4>Datasets</h4>
-          <p className="muted">A dataset is a second query in the same report. Use it for a Table or Crosstab that shows other data than the main report, e.g. order lines next to the orders, or a summary from another collection or table.</p>
-          <button className="btn primary" onClick={add}>＋ Create the first dataset</button>
+          <h4>{sources ? 'More data sources' : 'Datasets'}</h4>
+          {sources && <p className="muted">Read from more databases in the same report: each data source has its own data adapter and query, and is read live when the report runs. Join it into the report's records on a key (customer names from the CRM next to orders from the shop database), or give it to a Table, Crosstab or Chart.</p>}
+          <p className="muted" hidden={sources}>A dataset is a second query in the same report. Use it for a Table or Crosstab that shows other data than the main report, e.g. order lines next to the orders, or a summary from another collection or table.</p>
+          <button className="btn primary" onClick={add}>{sources ? '＋ Add a data source' : '＋ Create the first dataset'}</button>
         </section>
       )}
     </div>
