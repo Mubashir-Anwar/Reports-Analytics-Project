@@ -202,20 +202,32 @@ details.fx-user > summary::-webkit-details-marker { display: none; }
 @media (max-width: 1180px) { .fx-link:not(.on) span { display: none; } .fx-link:not(.on) { padding: 0 10px; } .fx-user-name { display: none; } }
 
 /* The React pages' bar rests slim (icons only, 40px) and opens while the mouse or the keyboard focus is on it
-   (NavBar.jsx adds .wide). It opens over the page: the extra 12px hang below (negative margin), nothing moves. */
-.fx-nav.slim { height: 40px; gap: 8px; padding: 0 10px; perspective: 900px;
+   (NavBar.jsx adds .wide). Opening changes no size and no position: every icon stays exactly where it was (so the
+   one the mouse is heading for does not run away); the names fold down as captions UNDER the icons, and the bar
+   grows downwards over the page (the extra 18px hang below with a negative margin, so the page does not move). */
+.fx-nav.slim { height: 40px; gap: 8px; padding: 5px 10px 0; align-items: flex-start; perspective: 900px;
   transition: height .22s cubic-bezier(.2,.8,.2,1), margin-bottom .22s cubic-bezier(.2,.8,.2,1), box-shadow .22s; }
-.fx-nav.slim:not(.wide) .fx-name small, .fx-nav.slim:not(.wide) .fx-link span, .fx-nav.slim:not(.wide) .fx-user-name,
-.fx-nav.slim:not(.wide) .fx-caret, .fx-nav.slim:not(.wide) .fx-context { display: none; }
-.fx-nav.slim:not(.wide) .fx-logo { width: 24px; height: 24px; }
-.fx-nav.slim:not(.wide) .fx-name b { font-size: 13px; }
-.fx-nav.slim:not(.wide) .fx-link { height: 30px; padding: 0 9px; }
-.fx-nav.slim:not(.wide) .fx-icon-btn, .fx-nav.slim:not(.wide) .theme-toggle, .fx-nav.slim:not(.wide) .lk-btn { width: 30px; height: 30px; }
-.fx-nav.slim:not(.wide) .fx-user-btn { height: 30px; padding: 0 4px; }
-.fx-nav.slim:not(.wide) .fx-user-btn .fx-avatar { width: 22px; height: 22px; font-size: 10px; }
-.fx-nav.slim:not(.wide) .fx-divider { height: 18px; }
-.fx-nav.slim:not(.wide) .fx-link.on::after { bottom: -5px; }
-.fx-nav.slim.wide { height: 52px; margin-bottom: -12px; box-shadow: 0 14px 0 -8px rgb(12 20 37 / .35), 0 18px 30px rgb(12 20 37 / .28); }
+.fx-nav.slim .fx-caret, .fx-nav.slim .fx-context { display: none; }
+.fx-nav.slim:not(.wide) .fx-name small, .fx-nav.slim:not(.wide) .fx-link span, .fx-nav.slim:not(.wide) .fx-user-name { display: none; }
+.fx-nav.slim .fx-brand { height: 30px; }
+.fx-nav.slim .fx-logo { width: 24px; height: 24px; }
+.fx-nav.slim .fx-name b { font-size: 13px; }
+.fx-nav.slim .fx-links { gap: 18px; align-self: flex-start; overflow: visible; }
+.fx-nav.slim .fx-link, .fx-nav.slim .fx-link:not(.on) { height: 30px; padding: 0 9px; }
+.fx-nav.slim .fx-actions { height: 30px; }
+.fx-nav.slim .fx-icon-btn, .fx-nav.slim .theme-toggle, .fx-nav.slim .lk-btn { width: 30px; height: 30px; }
+.fx-nav.slim .fx-user-btn { position: relative; height: 30px; padding: 0 4px; }
+.fx-nav.slim .fx-user-btn .fx-avatar { width: 22px; height: 22px; font-size: 10px; }
+.fx-nav.slim .fx-divider { height: 18px; align-self: center; }
+.fx-nav.slim .fx-link.on::after { bottom: -5px; }
+.fx-nav.slim .fx-name { position: relative; }
+.fx-nav.slim.wide { height: 58px; margin-bottom: -18px; box-shadow: 0 14px 0 -8px rgb(12 20 37 / .35), 0 18px 30px rgb(12 20 37 / .28); }
+/* the captions take no room: they hang under their icon, centred */
+.fx-nav.slim.wide .fx-link span, .fx-nav.slim.wide .fx-user-name {
+  position: absolute; top: 100%; left: 50%; margin: 7px 0 0; translate: -50% 0; max-width: none;
+  font-size: 10.5px; font-weight: 700; letter-spacing: .02em; white-space: nowrap; color: var(--fx-muted); pointer-events: none; }
+.fx-nav.slim.wide .fx-link.on span { color: var(--fx-text); }
+.fx-nav.slim.wide .fx-name small { position: absolute; top: 100%; left: 0; margin-top: 5px; white-space: nowrap; }
 /* opening: the names fold down out of the bar, one after the other (a small 3D turn on the X axis) */
 .fx-nav.slim.wide .fx-link span, .fx-nav.slim.wide .fx-name small, .fx-nav.slim.wide .fx-user-name {
   display: inline-block; transform-origin: 50% 0; animation: fx-fold-in .28s cubic-bezier(.2,.8,.2,1) backwards; }
@@ -240,9 +252,10 @@ details.fx-user > summary::-webkit-details-marker { display: none; }
 .fx-daynight.is-dark .dn-moon { opacity: 1; transform: none; }
 
 @media (max-width: 640px) {
-  .fx-nav.slim, .fx-nav.slim.wide { height: 52px; margin-bottom: 0; box-shadow: none; }
-  .fx-nav.slim .fx-links { top: 52px; }
-  .fx-nav.slim .fx-link span { display: inline; animation: none; }
+  .fx-nav.slim, .fx-nav.slim.wide { height: 52px; margin-bottom: 0; box-shadow: none; padding-top: 0; align-items: center; }
+  .fx-nav.slim .fx-links { top: 52px; gap: 2px; }
+  .fx-nav.slim .fx-link span, .fx-nav.slim.wide .fx-link span { display: inline; position: static; translate: none; margin: 0; font-size: inherit; color: inherit; animation: none; }
+  .fx-nav.slim.wide .fx-user-name, .fx-nav.slim.wide .fx-name small { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .fx-nav.slim, .fx-nav .fx-link, .fx-nav .fx-link svg, .fx-daynight .dn-sun, .fx-daynight .dn-moon { transition: none; }

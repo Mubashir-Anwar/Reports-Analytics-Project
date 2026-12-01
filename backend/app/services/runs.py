@@ -37,7 +37,38 @@ def admin_parameters(ctx: SimpleNamespace, payload: dict[str, Any], definition: 
     return parameters
 
 
+def report_joins(ctx: SimpleNamespace, definition: ReportDefinition, parameters: dict[str, Any], connection_id: str) -> list[tuple[dict[str, Any], dict]]:
+    """The data sources joined into this report's records (Setup -> More data sources), each read once per run: a
+    data source parameter takes the report parameter of the same name. Raises ValueError("Data source X: ...")."""
+    design = (definition.editor_config or {}).get("design") or {}
+    datasets = [d for d in design.get("datasets", []) if d.get("join")]
+    if not datasets:
+        return []
+    load = dataset_loader(ctx, connection_id, definition.report_id)
+    joins = []
+    for dataset in datasets:
+        values = {spec["name"]: parameters[spec["name"]] for spec in dataset["parameters"]
+                  if parameters.get(spec["name"]) not in (None, "")}
+        try:
+            found = load(dataset, values)
+        except ValueError as exc:
+            raise ValueError(f"Data source {dataset['name']}: {exc}") from None
+        joins.append((dataset, designer_render.join_index(dataset, found)))
+    return joins
+
+
 def run_report_rows(ctx: SimpleNamespace, definition: ReportDefinition, parameters: dict[str, Any], connection_id: str, *, max_rows: int, limit_rows: bool) -> list[dict[str, Any]]:
+    rows = _query_rows(ctx, definition, parameters, connection_id, max_rows=max_rows, limit_rows=limit_rows)
+    try:
+        joins = report_joins(ctx, definition, parameters, connection_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    if not joins:
+        return rows
+    return [joined for row in rows if (joined := designer_render.join_row(row, joins)) is not None]
+
+
+def _query_rows(ctx: SimpleNamespace, definition: ReportDefinition, parameters: dict[str, Any], connection_id: str, *, max_rows: int, limit_rows: bool) -> list[dict[str, Any]]:
     if definition.query_language == "none":
         return [{}]                                    # no data: the page prints once (fixed text, parameters)
     if definition.query_language == "sql":
@@ -78,7 +109,18 @@ def too_many_rows(ctx: SimpleNamespace, max_rows: int) -> str:
 def iter_report_rows(ctx: SimpleNamespace, definition: ReportDefinition, parameters: dict[str, Any], connection_id: str, *,
                      limit: int, timeout_ms: int | None = None) -> Iterator[dict[str, Any]]:
     """The report's records one by one, read from the database in batches (big exports: memory stays small).
-    Stops with ValueError after `limit` records. Uses the longer REPORT_EXPORT_MAX_TIME_MS time limit (or timeout_ms)."""
+    Stops with ValueError after `limit` records. Uses the longer REPORT_EXPORT_MAX_TIME_MS time limit (or timeout_ms).
+    Joined data sources are read once, first; each record then gets their fields."""
+    joins = report_joins(ctx, definition, parameters, connection_id)
+    for row in _iter_query_rows(ctx, definition, parameters, connection_id, limit=limit, timeout_ms=timeout_ms):
+        if not joins:
+            yield row
+        elif (joined := designer_render.join_row(row, joins)) is not None:
+            yield joined
+
+
+def _iter_query_rows(ctx: SimpleNamespace, definition: ReportDefinition, parameters: dict[str, Any], connection_id: str, *,
+                     limit: int, timeout_ms: int | None = None) -> Iterator[dict[str, Any]]:
     timeout = timeout_ms or ctx.settings.export_max_time_ms
     if definition.query_language == "none":
         yield {}

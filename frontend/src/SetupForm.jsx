@@ -10,6 +10,7 @@ import { ModelQueryHelp } from './shared/ModelJoin.jsx';
 import './setup-genz.css';
 import CodeArea, { languageOf, selectLine } from './CodeArea.jsx';
 import FieldsEditor from './FieldsEditor.jsx';
+import DatasetsEditor from './DatasetsEditor.jsx';
 import { PATTERN_PRESETS, RELATIVE_DATES, isRelativeDate, resolveRelative, startValue, valueProblem } from './relativeDates.js';
 
 /** Report ID from the report name: letters/digits/_ in capitals, starting with a letter or digit. */
@@ -643,6 +644,7 @@ const SEGMENTS = [
   ['source', 'Data adapter', 'Which database the report reads'],
   ['query', 'Query', 'What data the report reads'],
   ['fields', 'Fields', 'The columns the query returns'],
+  ['sources', 'More data sources', 'Other databases: join on a key, or feed a Table or Chart'],
   ['parameters', 'Parameters', 'What the user types before running'],
   ['layout', 'Layout', 'How the report looks'],
 ];
@@ -714,7 +716,7 @@ function starterQuery(report) {
  * { key, ask (the question), why, example, examples (chips that fill the field), apply ({ label, run }), guide (the
  *   field to highlight below: data-guide), done, optional }.
  */
-function guidedTasks(report, all, elements, { set, onTemplates }) {
+function guidedTasks(report, all, elements, { set, onTemplates, sourcesCount }) {
   const errorsIn = (id, test) => (all[id]?.issues || []).filter((p) => p.level === 'error' && (!test || test(p)));
   const isSql = report.queryLanguage === 'sql';
   const params = report.parameters || [];
@@ -755,6 +757,11 @@ function guidedTasks(report, all, elements, { set, onTemplates }) {
     fields: [
       { optional: noData, key: 'fields', ask: 'Read the fields from the query', why: 'Fields are the columns the report can print. Press “Read fields”; you can remove the ones you don’t need.',
         example: 'Branch · Amount · Date', guide: 'fields', done: (report.columns || []).length > 0 && !(all.fields?.issues || []).length },
+    ],
+    sources: [
+      { key: 'sources', optional: true, ask: 'Need data from another database too?',
+        why: 'Optional. Add a data source with its own data adapter and query. Join it on a key (its fields become report fields), or give it to a Table, Crosstab or Chart.',
+        example: 'Orders (Shop DB) + Customers (CRM): CustomerId = id → CustomerName', guide: 'sources', done: (sourcesCount || 0) > 0 },
     ],
     parameters: [
       { key: 'params', ask: missingParams.length ? `Add ${missingParams.join(', ')}` : 'What does the user type before running?',
@@ -901,13 +908,16 @@ export default function SetupForm({ state, dispatch, notify, onTemplates, refres
     parameters: report.parameters.length
       ? `${plural(report.parameters.length, 'parameter')}: ${report.parameters.slice(0, 4).map((p) => `${p.name}${p.required ? '*' : ''}`).join(', ')}${report.parameters.length > 4 ? '…' : ''}${computed ? ` · ${computed} computed` : ''}`
       : 'None: the report runs without asking anything',
+    sources: (state.design?.datasets || []).length
+      ? (state.design.datasets).map((d) => `${d.name}${d.join ? ' (joined)' : ''}`).join(', ')
+      : 'None: only the report\'s own query',
     layout: elements ? `${plural(elements, 'element')} on the page · change them in the Design tab` : 'Empty page: choose a template or design it',
   };
   // The adapter, query and fields parts live in QueryEditor: it reports their own problems and test results here.
   const all = Object.fromEntries(SEGMENTS.map(([id]) => [id, {
     issues: [...byPart[id], ...(queryMeta[id]?.issues || [])], tested: queryMeta[id]?.tested,
   }]));
-  const tasks = guidedTasks(report, all, elements, { set, onTemplates });
+  const tasks = guidedTasks(report, all, elements, { set, onTemplates, sourcesCount: (state.design?.datasets || []).length });
   const stepIndex = SEGMENTS.findIndex(([id]) => id === current);
   const stepTasks = tasks[current];
   const task = stepTasks[Math.min(taskIndex, stepTasks.length - 1)];
@@ -985,6 +995,7 @@ export default function SetupForm({ state, dispatch, notify, onTemplates, refres
       ))}
       <QueryEditor state={state} dispatch={dispatch} notify={notify} refreshKey={refreshKey} tests wrap={segment} onFocus={onFocus} onMeta={setQueryMeta} onDataScreen={onDataScreen}
         markLine={focus?.target === 'query' ? focus.line : undefined} markNote={focus?.note} markFixed={Boolean(focus?.fixed)} />
+      {segment('sources', <div data-guide="sources"><DatasetsEditor state={state} dispatch={dispatch} notify={notify} sources /></div>)}
       {segment('parameters', <ParametersEditor state={state} dispatch={dispatch} />)}
       {segment('layout', (
         <button type="button" className="sg-layout" data-guide="layout" onClick={onTemplates}>

@@ -475,8 +475,15 @@ export default function Properties({ state, dispatch, notify, actions, onEditExp
         {tab === 'specific' && element.type === 'chart' && (
           <>
             <Row label="Type"><select value={element.chartType} onChange={(e) => patch({ chartType: e.target.value })}><option value="bar">bar</option><option value="line">line</option><option value="pie">pie</option><option value="spider">spider (radar, 3+ categories)</option></select></Row>
-            <Row label="Category field"><select value={element.categoryField} onChange={(e) => patch({ categoryField: e.target.value })}><option value="">—</option>{fieldNames.map((f) => <option key={f}>{f}</option>)}</select></Row>
-            <Row label="Value field"><select value={element.valueField} onChange={(e) => patch({ valueField: e.target.value })}><option value="">—</option>{fieldNames.map((f) => <option key={f}>{f}</option>)}</select></Row>
+            <Row label="Reads"><span className="inline">
+              <select value={element.datasetName || ''} aria-label="Chart data" onChange={(e) => patch({ datasetName: e.target.value, datasetParameters: [], categoryField: '', valueField: '' })}>
+                <option value="">The report's records</option>
+                {(design.datasets || []).map((d) => <option key={d.name} value={d.name}>Data source {d.name}</option>)}
+              </select>
+              <button type="button" className="btn sm" onClick={() => onOpenQuery?.('datasets')} title="Add or edit data sources">…</button>
+            </span></Row>
+            <Row label="Category field"><select value={element.categoryField} onChange={(e) => patch({ categoryField: e.target.value })}><option value="">—</option>{componentFields(element, report, design).map((f) => <option key={f}>{f}</option>)}</select></Row>
+            <Row label="Value field"><select value={element.valueField} onChange={(e) => patch({ valueField: e.target.value })}><option value="">—</option>{componentFields(element, report, design).map((f) => <option key={f}>{f}</option>)}</select></Row>
             <Row label="Aggregate"><select value={element.aggregate} onChange={(e) => patch({ aggregate: e.target.value })}><option>Sum</option><option>Count</option><option>Average</option></select></Row>
             <Row label="Title"><input value={element.title} onChange={(e) => patch({ title: e.target.value })} /></Row>
           </>

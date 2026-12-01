@@ -47,7 +47,7 @@ function TypeChip({ type }) {
 }
 
 /** One adapter in the tree, with what is inside it once opened. */
-function AdapterNode({ adapter, open, onToggle, data, filter, onOpen, onMenu, onMore }) {
+function AdapterNode({ adapter, open, onToggle, data, filter, onOpen, onMenu, onMore, connected, onDisconnect }) {
   const [openTables, setOpenTables] = useState({});
   const [shown, setShown] = useState({});          // schema -> how many tables are shown
   const toggleColumns = (key) => setOpenTables((o) => ({ ...o, [key]: !o[key] }));
@@ -124,13 +124,22 @@ function AdapterNode({ adapter, open, onToggle, data, filter, onOpen, onMenu, on
     }
   }
   return (
-    <div className={`qt-adapter ${open ? 'open' : ''}`}>
-      <button type="button" className="qt-head" aria-expanded={open} onClick={onToggle} onContextMenu={(e) => { e.preventDefault(); onMenu(e, { type: 'adapter', adapter, open }); }}>
-        <span className="qt-caret-s">{open ? '▾' : '▸'}</span>
-        <ObjectIcon kind="database" size={17} title={sql ? 'SQL database' : 'MongoDB database'} />
-        <span className="qt-adapter-name">{adapter.name || adapter.id}</span>
-        <TypeChip type={adapter.type} />
-      </button>
+    <div className={`qt-adapter ${open ? 'open' : ''} ${connected ? 'connected' : ''}`}>
+      <div className="qt-head-row">
+        <button type="button" className="qt-head" aria-expanded={open} onClick={onToggle} onContextMenu={(e) => { e.preventDefault(); onMenu(e, { type: 'adapter', adapter, open, connected }); }}>
+          <span className="qt-caret-s">{open ? '▾' : '▸'}</span>
+          <span className="qt-db">
+            <ObjectIcon kind="database" size={17} title={sql ? 'SQL database' : 'MongoDB database'} />
+            <i className={`qt-dot ${connected ? 'on' : ''}`} title={connected ? 'Connected' : 'Not connected'} aria-label={connected ? 'connected' : 'not connected'} />
+          </span>
+          <span className="qt-adapter-name">{adapter.name || adapter.id}</span>
+          <TypeChip type={adapter.type} />
+        </button>
+        {connected && (
+          <button type="button" className="qt-disconnect" onClick={() => onDisconnect(adapter)} title={`Disconnect ${adapter.name || adapter.id}: close it here and forget what was read`}
+            aria-label={`Disconnect ${adapter.name || adapter.id}`}>⏏</button>
+        )}
+      </div>
       {open && <div className="qt-body">{body}</div>}
     </div>
   );
@@ -236,8 +245,10 @@ export default function QueryApp() {
     } else {
       items = [
         { header: adapter.name || adapter.id },
-        { label: target.open ? 'Collapse' : 'Expand', icon: target.open ? '▾' : '▸', onClick: () => toggle(adapter) },
+        { label: target.open ? 'Collapse' : target.connected ? 'Expand' : 'Connect', icon: target.open ? '▾' : '▸', onClick: () => toggle(adapter) },
         { label: 'Refresh', icon: '↻', onClick: () => { load(adapter, true); if (!open[adapter.id]) setOpen((o) => ({ ...o, [adapter.id]: true })); } },
+        { label: 'Disconnect', icon: '⏏', disabled: !target.connected, onClick: () => disconnect(adapter) },
+        { label: `Disconnect all${connectedCount ? ` (${connectedCount})` : ''}`, icon: '⏏', disabled: !connectedCount, onClick: disconnectAll },
         isSql(adapter) && '-',
         isSql(adapter) && { label: 'Query builder (drag & drop)', icon: '⊞', onClick: () => openTab({ kind: 'builder', connectionId: adapter.id }) },
         isSql(adapter) && { label: 'New SQL editor', icon: '⌘', onClick: () => openTab({ kind: 'sql', connectionId: adapter.id }) },
@@ -295,6 +306,21 @@ export default function QueryApp() {
     if (next) load(adapter);
   };
   const adapterOf = (id) => adapters.find((a) => a.id === id);
+  // Connected = Query has read this data adapter (its collections or schema). Disconnect closes it here: the tree
+  // folds, what was read is forgotten, and it is read again only when it is opened again. Tabs stay open.
+  const isConnected = (a) => Boolean(data[a.id] && !data[a.id].error);
+  const connectedCount = adapters.filter(isConnected).length;
+  const disconnect = (adapter) => {
+    setOpen((o) => ({ ...o, [adapter.id]: false }));
+    setData((d) => { const next = { ...d }; delete next[adapter.id]; return next; });
+    setToast(`Disconnected ${adapter.name || adapter.id}`);
+  };
+  const disconnectAll = () => {
+    const count = connectedCount;
+    setOpen({});
+    setData({});
+    setToast(count ? `Disconnected ${count} data adapter${count === 1 ? '' : 's'}` : 'Nothing was connected');
+  };
 
   /** Open a saved query: MongoDB in Aggregate with its steps, SQL in an editor. */
   const openSaved = (item) => {
@@ -484,9 +510,17 @@ export default function QueryApp() {
           )}
           <div className="q-tree" hidden={sideView !== 'sources'}>
             {loadError && <div className="qt-note err">{loadError}</div>}
+            {connectedCount > 0 && (
+              <div className="qt-connected" role="status">
+                <i className="qt-dot on" aria-hidden="true" />
+                <span>{connectedCount} connected</span>
+                <button type="button" className="q-disconnect-all" onClick={disconnectAll} title="Disconnect every data adapter Query has open: the trees fold and what was read is forgotten">⏏ Disconnect all</button>
+              </div>
+            )}
             {!adapters.length && !loadError && <div className="qt-note">No data source yet. <button type="button" className="linkish" onClick={() => setConnecting(true)}>Connect one</button></div>}
             {grouped.map((a) => (
-              <AdapterNode key={a.id} adapter={a} open={!!open[a.id]} onToggle={() => toggle(a)} data={data[a.id]} filter={filter} onOpen={openTab} onMenu={showMenu} onMore={loadMore} />
+              <AdapterNode key={a.id} adapter={a} open={!!open[a.id]} onToggle={() => toggle(a)} data={data[a.id]} filter={filter} onOpen={openTab} onMenu={showMenu} onMore={loadMore}
+                connected={isConnected(a)} onDisconnect={disconnect} />
             ))}
           </div>
         </aside>
@@ -522,6 +556,12 @@ export default function QueryApp() {
             )}
             {current?.kind === 'mongo' && <MongoView tab={current} onChange={(p) => patchTab(current.id, p)} notify={setToast} />}
             {current?.kind === 'sql' && <SqlView key={current.id} tab={current} onChange={(p) => patchTab(current.id, p)} notify={setToast} schema={data[current.connectionId]} dialect={currentAdapter?.type} />}
+            {(current?.kind === 'builder' || current?.kind === 'diagram') && currentAdapter && !data[current.connectionId] && (
+              <div className="q-offline" role="status">
+                <i className="qt-dot" aria-hidden="true" /> <b>{currentAdapter.name || currentAdapter.id}</b> is not connected.
+                <button type="button" className="btn sm primary" onClick={() => { load(currentAdapter); setOpen((o) => ({ ...o, [currentAdapter.id]: true })); }}>Connect</button>
+              </div>
+            )}
             {current?.kind === 'builder' && (
               <SqlBuilder key={current.id} tab={current} onChange={(p) => patchTab(current.id, p)} schema={data[current.connectionId]} dialect={currentAdapter?.type} notify={setToast}
                 onOpenSql={(text) => {
@@ -531,7 +571,8 @@ export default function QueryApp() {
             )}
             {current?.kind === 'diagram' && (() => {
               const schema = data[current.connectionId];
-              if (!schema || schema.loading) return <div className="q-loading"><span className="q-spin" /> Reading the schema…</div>;
+              if (!schema) return null;                     // disconnected: the line above offers Connect
+              if (schema.loading) return <div className="q-loading"><span className="q-spin" /> Reading the schema…</div>;
               if (schema.error) return <div className="q-error">{schema.error}</div>;
               return <Diagram schema={schema} onOpenTable={(t) => openTab({ kind: 'sql', connectionId: current.connectionId, table: t, schemaName: t.schema, dialect: currentAdapter?.type })} />;
             })()}

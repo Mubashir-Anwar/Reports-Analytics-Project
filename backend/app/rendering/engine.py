@@ -59,6 +59,11 @@ MAX_SUBREPORT_DEPTH = 2
 # Sub-datasets (classic subDataset): a Table or Crosstab can read its own query instead of the report's records.
 DATASET_COMPONENTS = {"table", "crosstab"}
 MAX_DATASETS = 10
+# More data sources (report Setup): a dataset can also be joined into the report's own records on a key. Its fields then
+# are fields of the report (their "as" names), filled in from the first dataset record whose key matches.
+JOIN_KINDS = {"left", "inner"}
+MAX_JOIN_KEYS = 3
+MAX_JOIN_FIELDS = 50
 DATASET_LANGUAGES = {"aggregation-json", "mongosh", "javascript", "python", "sql"}
 DATASET_PARAMETER_TYPES = {"string", "integer", "number", "date", "boolean"}
 # classic "When No Data Type". Auto = the No Data band when there is one, else all sections without Detail.
@@ -479,6 +484,12 @@ def validate_design(design: Any, columns: list[str], parameter_names: set[str]) 
 
     datasets = _clean_datasets(design.get("datasets"))
     datasets_by_name = {d["name"]: d for d in datasets}
+    joined = {field["as"] for d in datasets if d.get("join") for field in d["join"]["fields"]}
+    for dataset in datasets:
+        for key in (dataset.get("join") or {}).get("on", []):
+            if key["main"] not in field_names or key["main"] in joined:
+                raise ValueError(f"Data source {dataset['name']}: the report has no field {key['main']!r} to join on "
+                                 "(join on a field of the report's own query)")
 
     counter = {"elements": 0, "image_bytes": 0}
     seen_images: set[str] = set()
@@ -624,7 +635,24 @@ def validate_design(design: Any, columns: list[str], parameter_names: set[str]) 
                 raise ValueError(f"{band_name}: chartType must be bar, line, pie or spider")
             category, value = str(raw.get("categoryField", "")), str(raw.get("valueField", ""))
             aggregate = str(raw.get("aggregate", "Sum"))
-            if category not in field_names or (aggregate != "Count" and value not in field_names):
+            # a chart can draw another data source's records (its own dataset) instead of the report's
+            chart_fields = field_names
+            dataset_name = str(raw.get("datasetName", "") or "")
+            element["datasetName"] = dataset_name
+            element["datasetParameters"] = []
+            if dataset_name:
+                dataset = datasets_by_name.get(dataset_name)
+                if dataset is None:
+                    raise ValueError(f"{band_name} chart: the dataset {dataset_name!r} does not exist (Setup -> More data sources)")
+                chart_fields = set(dataset["fields"])
+                declared = {p["name"] for p in dataset["parameters"]}
+                for item in (raw.get("datasetParameters") or [])[:30]:
+                    if not isinstance(item, dict) or str(item.get("name", "")) not in declared:
+                        raise ValueError(f"{band_name} chart: each dataset parameter must be one of the dataset's parameters")
+                    expression = str(item.get("expression", "") or "")[:500]
+                    check_expression(expression, f"{band_name} chart dataset parameter {item['name']}")
+                    element["datasetParameters"].append({"name": str(item["name"]), "expression": expression})
+            if category not in chart_fields or (aggregate != "Count" and value not in chart_fields):
                 raise ValueError(f"{band_name}: the chart categoryField/valueField does not exist")
             if aggregate not in {"Sum", "Count", "Average"}:
                 raise ValueError(f"{band_name}: the chart aggregate must be Sum, Count or Average")
@@ -808,7 +836,103 @@ def _clean_datasets(raw: Any) -> list[dict[str, Any]]:
             "collection": "" if language == "sql" else str(item.get("collection", "") or "").strip()[:200],
             "querySource": str(item.get("querySource", "") or "")[:100_000],
             "fields": list(dict.fromkeys(fields)), "parameters": params,
+            **({"join": join} if (join := _clean_join(item.get("join"), name, fields)) else {}),
         })
+    taken: set[str] = set()
+    for dataset in out:                       # two data sources cannot both fill the same report field
+        for field in (dataset.get("join") or {}).get("fields", []):
+            if field["as"] in taken:
+                raise ValueError(f"Data source {dataset['name']}: the field name {field['as']!r} is used twice")
+            taken.add(field["as"])
+    return out
+
+
+def _clean_join(raw: Any, name: str, fields: list[str]) -> dict[str, Any] | None:
+    """A dataset joined into the report's records: {"kind": "left"|"inner", "on": [{"main", "dataset"}],
+    "fields": [{"name", "as"}]}. None (no join) when it is missing or empty."""
+    if raw in (None, "", {}):
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError(f"Data source {name}: the join must be a JSON object")
+    kind = str(raw.get("kind", "left") or "left")
+    if kind not in JOIN_KINDS:
+        raise ValueError(f"Data source {name}: the join kind must be left or inner")
+    on: list[dict[str, str]] = []
+    for item in raw.get("on") or []:
+        main = str(item.get("main", "") or "") if isinstance(item, dict) else ""
+        theirs = str(item.get("dataset", "") or "") if isinstance(item, dict) else ""
+        if not main or theirs not in fields:
+            raise ValueError(f"Data source {name}: each join key needs a report field and one of the data source's fields")
+        on.append({"main": main[:200], "dataset": theirs})
+    if not on or len(on) > MAX_JOIN_KEYS:
+        raise ValueError(f"Data source {name}: join on 1 to {MAX_JOIN_KEYS} key fields")
+    picked: list[dict[str, str]] = []
+    for item in raw.get("fields") or []:
+        field = str(item.get("name", "") or "") if isinstance(item, dict) else ""
+        alias = str(item.get("as", "") or "").strip() or field if isinstance(item, dict) else ""
+        if field not in fields:
+            raise ValueError(f"Data source {name}: {field!r} is not one of its fields")
+        if not NAME_RE.fullmatch(alias) or any(x["as"] == alias for x in picked):
+            raise ValueError(f"Data source {name}: each joined field needs a valid, unique name: {alias!r}")
+        picked.append({"name": field, "as": alias})
+    if not picked or len(picked) > MAX_JOIN_FIELDS:
+        raise ValueError(f"Data source {name}: choose 1 to {MAX_JOIN_FIELDS} fields to add to the report")
+    return {"kind": kind, "on": on, "fields": picked}
+
+
+def joined_fields(design: Any) -> list[str]:
+    """The report fields that joined data sources add (their "as" names, in order). Reads a raw or a clean
+    design; a broken one gives [] here and its error when the design is validated."""
+    out: list[str] = []
+    datasets = design.get("datasets") if isinstance(design, dict) else None
+    for dataset in datasets if isinstance(datasets, list) else []:
+        join = dataset.get("join") if isinstance(dataset, dict) else None
+        for item in (join.get("fields") or []) if isinstance(join, dict) and isinstance(join.get("fields"), list) else []:
+            if isinstance(item, dict):
+                alias = str(item.get("as", "") or "").strip() or str(item.get("name", "") or "")
+                if alias and alias not in out:
+                    out.append(alias)
+    return out
+
+
+def join_key(value: Any) -> str | None:
+    """A join key as text: 7, 7.0 and "7" match; an ObjectId matches its hex text; empty keys never match."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool):
+        return str(value).lower()
+    if isinstance(value, (int, float)):
+        return str(int(value)) if float(value).is_integer() else repr(float(value))
+    if isinstance(value, (date, datetime)):
+        return value.isoformat()
+    text = str(value).strip()
+    try:
+        number = float(text)
+    except ValueError:
+        return text
+    return str(int(number)) if number.is_integer() and abs(number) < 1e15 else text
+
+
+def join_index(dataset: dict[str, Any], found: list[dict[str, Any]]) -> dict[tuple[str, ...], dict[str, Any]]:
+    """The first record of a joined data source for each key (a lookup: later records with the same key are not used)."""
+    index: dict[tuple[str, ...], dict[str, Any]] = {}
+    for item in found:
+        key = tuple(join_key(item.get(k["dataset"])) for k in dataset["join"]["on"])
+        if None not in key and key not in index:
+            index[key] = item
+    return index
+
+
+def join_row(row: dict[str, Any], joins: list[tuple[dict[str, Any], dict[tuple[str, ...], dict[str, Any]]]]) -> dict[str, Any] | None:
+    """One report record with the joined fields filled in; None when an inner join finds no match (the record is left out)."""
+    out = dict(row)
+    for dataset, index in joins:
+        join = dataset["join"]
+        match = index.get(tuple(join_key(row.get(k["main"])) for k in join["on"]))
+        if match is None and join["kind"] == "inner":
+            return None
+        for field in join["fields"]:
+            out[field["as"]] = None if match is None else match.get(field["name"])
     return out
 
 
@@ -2117,7 +2241,13 @@ class _Render:
 
     def chart_data(self, element) -> tuple[list[str], list[float]]:
         buckets: dict[str, list[float]] = {}
-        for row in self.rows:
+        rows = self.rows
+        if element.get("datasetName"):
+            try:
+                rows = self.subdataset_rows(element, None)
+            except DatasetError:
+                rows = []                    # an empty chart; the run log has the query error
+        for row in rows:
             label = format_value(row.get(element["categoryField"]), "") or "-"
             number = 1.0 if element["aggregate"] == "Count" else _to_number(row.get(element["valueField"]))
             if number is not None:

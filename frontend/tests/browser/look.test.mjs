@@ -24,12 +24,17 @@ describe('the new look', () => {
     const box = await page.eval(`(() => { const r = document.querySelector('.fx-nav .fx-links').getBoundingClientRect(); return { x: r.left + 10, y: r.top + r.height / 2 }; })()`);
     await page.waitFor(`!!document.querySelector('.hm-hero')`, { what: 'the home page' });
     const below = await page.eval(`document.querySelector('.hm-hero').getBoundingClientRect().top`);
+    // places of the links (from the left) and the buttons on the right (from the right edge: the page's scrollbar may
+    // appear while the home page loads, which moves them, but that is not the bar opening)
+    const places = `[...document.querySelectorAll('.fx-nav .fx-link, .fx-nav .fx-actions .fx-icon-btn')].map((el) => { const r = el.getBoundingClientRect(); const right = el.closest('.fx-actions'); return [Math.round(right ? document.documentElement.clientWidth - r.left : r.left), Math.round(r.top)].join(','); }).join(' ')`;
+    const placesBefore = await page.eval(places);
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x, y: 500 });      // the mouse comes from the page
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x, y: box.y - 4 });
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x, y: box.y });
     await page.waitFor(`!!document.querySelector('.fx-nav.wide')`, { what: 'the bar to open on hover' });
     await new Promise((done) => setTimeout(done, 300));
     assert.equal(await page.eval(`document.querySelector('.hm-hero')?.getBoundingClientRect().top`), below, 'the page under the bar does not move');
+    assert.equal(await page.eval(places), placesBefore, 'opening moves no link or button (the one the mouse heads for stays under it)');
     assert.match(await page.eval(`document.querySelector('.fx-nav').innerText`), /Designer/);
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x, y: 500 });
     await page.waitFor(`!document.querySelector('.fx-nav.wide')`, { what: 'the bar to close again' });
