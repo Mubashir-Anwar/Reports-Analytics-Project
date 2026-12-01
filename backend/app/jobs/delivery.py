@@ -80,9 +80,11 @@ def _inside_allowed(folder: str) -> Path:
     target = Path(folder)
     if not target.is_absolute():
         raise ValueError("Give the full folder path, e.g. \\\\fileserver\\reports\\daily or D:\\exports\\daily")
-    resolved = Path(os.path.normpath(str(target)))
+    # Compare where the folders really are: a link (symlink, junction) inside an allowed folder may point anywhere,
+    # and ".." is resolved too. Checked again before every delivery, so a link made after saving is caught as well.
+    resolved = Path(os.path.realpath(str(target)))
     for root in roots:
-        base = Path(os.path.normpath(str(root)))
+        base = Path(os.path.realpath(str(root)))
         try:
             resolved.relative_to(base)
             return resolved
@@ -192,7 +194,8 @@ def clean_targets(raw: Any, previous: list[dict[str, Any]] | None = None, *, is_
             if not is_admin:
                 raise ValueError(f"{where}: only administrators may deliver to a folder on the server's network")
             folder = str(item.get("folder") or "").strip()
-            clean["folder"] = str(_inside_allowed(folder))
+            _inside_allowed(folder)
+            clean["folder"] = os.path.normpath(folder)     # kept as typed; where it leads is checked at each delivery
         targets.append(clean)
         if secret:
             new_secrets[target_id] = secret
@@ -404,6 +407,7 @@ def _send_folder(target: dict[str, Any], name: str, source: bytes | Path) -> str
     try:
         folder.mkdir(parents=True, exist_ok=True)
         partial = folder / f"{name}.part"
+        partial.unlink(missing_ok=True)         # never write through a link someone left under this name
         if isinstance(source, Path):
             shutil.copyfile(source, partial)
         else:

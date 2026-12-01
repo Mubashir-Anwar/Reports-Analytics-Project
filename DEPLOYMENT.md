@@ -852,8 +852,12 @@ a 9 000-row CSV), dashboards, Query and API-key calls by URL, each person clicki
 Nothing crashed and memory stayed under 600 MB, but one process does about **10 report-sized requests a second**.
 Each one costs 30–170 ms of Python work (PDF / Excel / CSV), and Python runs one thread at a time, so more threads
 do not help. Plan about **1 instance per 50–100 active people**, and add instances behind the load balancer
-(`deploy/docker-compose.yml`) rather than threads. `deploy/nginx.conf` sends each caller (session cookie or API
-key) to the same instance, because a "deliver later" ticket lives in the instance that made it. A sign-in costs
+(`deploy/docker-compose.yml`) rather than threads. `deploy/nginx.conf` sends each caller (API key first, else
+session cookie, else address) to the same instance, because a "deliver later" ticket lives in the instance that made
+it, and because **the requests-per-minute limit of an API key is counted inside each instance**: if the calls of one
+key were spread over 3 instances, the key could make 3 × its limit. With another load balancer (cloud, IIS ARR,
+Kubernetes), pin by the `X-API-Key` / `Authorization` header the same way, or set the limit at the gateway in front
+(per key) when the instances must share the calls of one key. A sign-in costs
 ~0.25 s of CPU on purpose (PBKDF2, 600 000 rounds), so 1000 people signing in within one minute need a few cores.
 `REPORTING_WORKER_THREADS` (default 200) sets how many requests may wait inside the service at once.
 
