@@ -56,7 +56,7 @@ function Field({ label, value, onChange, placeholder, onEnter, kind }) {
 }
 
 /** A find (filter, projection, sort, limit) as pipeline stages, so it saves and opens like any other MongoDB query. */
-function findAsStages(q) {
+export function findAsStages(q) {
   const stages = [];
   if (q.filter?.trim()) stages.push({ op: '$match', body: q.filter.trim(), on: true });
   if (q.sort?.trim()) stages.push({ op: '$sort', body: q.sort.trim(), on: true });

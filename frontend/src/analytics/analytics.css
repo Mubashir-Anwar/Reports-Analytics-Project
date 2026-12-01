@@ -673,3 +673,26 @@ a.btn.primary, a.btn.primary:hover { color: var(--on-accent); }
   .tile-info-body, .path-choose, .bi-sample { transition: none !important; animation: none !important; }
 }
 .tile:has(.tile-info[open]) { overflow: visible; z-index: 5; }    /* the details may reach beyond a small tile */
+
+/* Full screen dashboards (Analytics and the Analytics Server) */
+.dash-head[hidden] { display: none; }
+.dash.dash-full { position: relative; background: var(--bg); padding: 0 16px 14px; overflow: auto; gap: 10px; align-content: start; }
+.dash.dash-full:fullscreen { width: 100vw; height: 100vh; }
+.dash.dash-full::backdrop { background: var(--bg); }
+.dash.dash-full.in-window { position: fixed; inset: 0; z-index: 2000; }
+.dash-full-bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px; height: 54px; margin: 0 -16px; padding: 0 16px;
+  background: color-mix(in srgb, var(--bg) 92%, transparent); border-bottom: 1px solid var(--line); transition: opacity .25s, transform .25s; }
+.dash-full-bar .grow { flex: 1; }
+.dash-full-name { font-size: 17px; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash-full-time { color: var(--muted); white-space: nowrap; }
+.dash-full-time::first-letter { color: var(--ok, #2f9e6b); }
+.dash-full-bar .btn.on { border-color: var(--accent); color: var(--accent); }
+.dash.dash-full.idle { cursor: none; }
+.dash.dash-full.idle .dash-full-bar { opacity: 0; transform: translateY(-8px); pointer-events: none; }
+.dash.dash-full .tile { box-shadow: var(--shadow-sm); }
+.dash-full-btn { gap: 6px; }
+@media (prefers-reduced-motion: reduce) { .dash-full-bar { transition: none; } }
+@media (max-width: 700px) { .dash-full-bar .dash-refresh { display: none; } }
+/* filling the window: no parent may hold the fixed dashboard in place (a transform, a filter or a stacking level does) */
+:has(> .dash.dash-full.in-window), *:has(.dash.dash-full.in-window) { transform: none !important; animation: none !important; filter: none !important; contain: none !important; z-index: auto !important; isolation: auto !important; }
+html:has(.dash.dash-full.in-window) { overflow: hidden; }

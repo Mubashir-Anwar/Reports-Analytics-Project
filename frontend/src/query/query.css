@@ -541,3 +541,22 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 .qm-out-head b { font-size: 16px; }
 .q-hero { background-image: linear-gradient(color-mix(in srgb, var(--line) 70%, transparent) 1px, transparent 1px),
   linear-gradient(90deg, color-mix(in srgb, var(--line) 70%, transparent) 1px, transparent 1px); background-size: 16px 16px; }
+
+/* Closing tabs with changes: Save / Don't save / Cancel */
+.q-tab.changed .q-tab-name::after { content: ''; display: inline-block; width: 7px; height: 7px; margin-left: 6px; vertical-align: 1px; background: var(--accent); box-shadow: 1px 1px 0 var(--px-shadow, rgba(0,0,0,.25)); }
+.q-tab.changed .q-tab-x { position: relative; }
+.q-tabs-end { position: sticky; right: 0; margin-left: auto; display: flex; align-items: center; gap: 4px; padding: 0 0 6px 10px; background: linear-gradient(to right, transparent, var(--bg) 10px); }
+.q-close-all { border: 1px solid var(--line); background: var(--panel); color: var(--muted); border-radius: 8px; height: 26px; padding: 0 9px; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.q-close-all:hover { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); background: var(--danger-soft); }
+.q-close { width: min(480px, calc(100vw - 32px)); }
+.q-close-text { margin: 0 0 12px; color: var(--muted); line-height: 1.5; }
+.q-close-list { list-style: none; margin: 0 0 14px; padding: 0; max-height: 220px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
+.q-close-list li { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-top: 1px solid var(--line); font-size: 13px; }
+.q-close-list li:first-child { border-top: 0; }
+.q-close-list b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q-close-list em { margin-left: auto; color: var(--muted); font-style: normal; font-size: 12px; white-space: nowrap; }
+.q-close-kind { flex: none; padding: 1px 6px; border-radius: 5px; background: var(--soft); color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; }
+.q-close-actions { display: flex; align-items: center; gap: 8px; }
+.q-close-actions .grow { flex: 1; }
+.btn.q-discard { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); }
+.btn.q-discard:hover:not(:disabled) { background: var(--danger-soft); }

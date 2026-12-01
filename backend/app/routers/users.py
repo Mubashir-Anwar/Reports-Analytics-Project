@@ -5,9 +5,14 @@ Rules:
   * only a super admin (or the admin token) may create, change or delete an administrator or super admin,
     or give someone the Admin right / make them super admin;
   * at least one active super admin always remains.
+
+Many accounts at once: POST /api/admin/users/bulk {users: [...], dryRun}. Every row is checked like a single new
+account (same rules, same rights checks); rows with a problem are reported and skipped, the others are created.
+A row without a password gets a generated one, returned once in the answer (each user must change it at first sign-in).
 """
 from __future__ import annotations
 
+import secrets
 from types import SimpleNamespace
 from typing import Any
 
@@ -29,6 +34,26 @@ from backend.app.security.users import (
     user_rights,
     users_lock,
 )
+
+BULK_LIMIT = 200                     # accounts per request
+PASSWORD_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"   # no 0/O, 1/l/I
+
+
+def generated_password(length: int = 14) -> str:
+    """A random password that is easy to read out (no look-alike letters), with at least one digit."""
+    while True:
+        value = "".join(secrets.choice(PASSWORD_ALPHABET) for _ in range(length))
+        if any(ch.isdigit() for ch in value) and any(ch.isupper() for ch in value) and any(ch.islower() for ch in value):
+            return value
+
+
+def problem_of(error: HTTPException) -> dict[str, str]:
+    """An HTTPException's detail as {field, message} for one row of a bulk request."""
+    detail = error.detail
+    if isinstance(detail, dict):
+        return {"field": str(detail.get("field") or ""), "message": str(detail.get("message") or detail)}
+    return {"field": "", "message": str(detail)}
+
 
 # Old clients send role instead of rights.
 ROLE_RIGHTS = {"viewer": ["server", "runner"], "designer": ["designer", "query", "server", "runner"]}
@@ -120,8 +145,8 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         with users_lock():
             return create_user(request, payload, username)
 
-    def create_user(request: Request, payload: dict[str, Any], username: str) -> dict[str, Any]:
-        """The rest of admin_create_user, while holding the accounts lock (two admins cannot take one name)."""
+    def prepare_user(request: Request, payload: dict[str, Any], username: str) -> dict[str, Any]:
+        """A new account checked (name free, contact, rights the caller may give, password) but not stored yet."""
         if find_user(username) is not None:
             raise HTTPException(status_code=409, detail={"field": "username", "message": "A user with this name already exists"})
         new_user: dict[str, Any] = {"username": username, "sessionVersion": 0, "createdAt": now_iso(),
@@ -129,7 +154,16 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
                                     **check_contact(payload, required_email=payload.get("requireEmail", True) is not False)}
         apply_access(new_user, payload if ("rights" in payload or "superAdmin" in payload or "role" in payload) else {"role": "viewer"})
         guard_administrators(request, None, new_user)
-        set_user_password(new_user, valid_password(payload.get("password")))
+        valid_password(payload.get("password"))
+        return new_user
+
+    def create_user(request: Request, payload: dict[str, Any], username: str) -> dict[str, Any]:
+        """The rest of admin_create_user, while holding the accounts lock (two admins cannot take one name)."""
+        return store_user(request, prepare_user(request, payload, username), payload.get("password"))
+
+    def store_user(request: Request, new_user: dict[str, Any], password: Any) -> dict[str, Any]:
+        set_user_password(new_user, valid_password(password))
+        username = new_user["username"]
         users = load_users()
         users.append(new_user)
         removed = end_setup_admins(request, users, new_user)
@@ -140,6 +174,63 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
                  ",".join(new_user["rights"]), ", super admin" if new_user["superAdmin"] else "")
         ctx.audit_event(request, "user.created", username, {"rights": new_user["rights"], "superAdmin": new_user["superAdmin"]})
         return {"user": user_view(new_user), "removedSetupAdmins": removed}
+
+    @app.post("/api/admin/users/bulk")
+    async def admin_create_users(request: Request) -> dict[str, Any]:
+        """Many accounts at once (a table or a CSV in /admin). dryRun = only check the rows.
+
+        Each row: {username, fullName, email, phone, rights, superAdmin, password}. The answer has one result per row:
+        {row, username, status: "ok" (dry run) | "created" | "error", field, message, password (generated only)}.
+        """
+        require_admin(request)
+        payload = await json_body(request)
+        rows = payload.get("users")
+        if not isinstance(rows, list) or not rows:
+            raise HTTPException(status_code=422, detail="users must be a list of accounts")
+        if len(rows) > BULK_LIMIT:
+            raise HTTPException(status_code=413, detail=f"At most {BULK_LIMIT} accounts at a time")
+        dry_run = bool(payload.get("dryRun"))
+        require_email = payload.get("requireEmail", True) is not False
+        results: list[dict[str, Any]] = []
+        seen_names: set[str] = set()
+        seen_emails: set[str] = set()
+        created = 0
+        with users_lock():
+            for index, raw in enumerate(rows, start=1):
+                row = raw if isinstance(raw, dict) else {}
+                username = str(row.get("username", "")).strip()
+                result: dict[str, Any] = {"row": index, "username": username}
+                results.append(result)
+                try:
+                    if not USERNAME_PATTERN.fullmatch(username):
+                        raise HTTPException(status_code=422, detail={"field": "username", "message": "Username: 2-64 letters, numbers, dot, @, _ or -"})
+                    if username.casefold() in seen_names:
+                        raise HTTPException(status_code=409, detail={"field": "username", "message": "This name is twice in the list"})
+                    email = str(row.get("email") or "").strip().casefold()
+                    if email and email in seen_emails:
+                        raise HTTPException(status_code=409, detail={"field": "email", "message": "This e-mail address is twice in the list"})
+                    fields = {key: row[key] for key in ("fullName", "email", "phone", "rights", "superAdmin") if key in row}
+                    generated = not str(row.get("password") or "")
+                    password = generated_password() if generated else str(row.get("password"))
+                    account = prepare_user(request, {**fields, "password": password, "requireEmail": require_email}, username)
+                    seen_names.add(username.casefold())
+                    if email:
+                        seen_emails.add(email)
+                    if dry_run:
+                        result.update(status="ok", rights=account["rights"], superAdmin=account["superAdmin"])
+                        continue
+                    stored = store_user(request, account, password)["user"]
+                    created += 1
+                    result.update(status="created", rights=stored["rights"], superAdmin=stored["superAdmin"])
+                    if generated:
+                        result["password"] = password
+                except HTTPException as error:
+                    result.update(status="error", **problem_of(error))
+        failed = sum(1 for item in results if item["status"] == "error")
+        if not dry_run:
+            LOG.info("Bulk accounts by %s: %d created, %d skipped", getattr(request.state, "actor", "?"), created, failed)
+            ctx.audit_event(request, "user.bulkCreated", f"{created} accounts", {"created": created, "skipped": failed})
+        return {"results": results, "created": created, "failed": failed, "dryRun": dry_run}
 
     @app.put("/api/admin/users/{username}")
     async def admin_update_user(username: str, request: Request) -> dict[str, Any]:

@@ -101,6 +101,7 @@ export default function AnalyticsRibbon({ info, view, go, onNewDashboard, onImpo
             <Small icon="undo" label="Cancel" onClick={() => send('bi-command', { cmd: 'cancel' })} disabled={!onDash || !dash.editing} />
             <Small icon="reset" label="Reload data" onClick={() => send('bi-command', { cmd: 'reload' })} disabled={!onDash} />
           </Stack>
+          <Big icon="fullscreen" label="Full screen" onClick={() => send('bi-command', { cmd: 'fullscreen' })} disabled={!onDash || dash.editing} />
         </Group>
         <div className="rb-note">{onDash ? (dash.editing ? 'Editing: add visuals from Insert, drag them on the grid, then Save.' : 'Click a bar or a slice to filter the rest of the dashboard.') : 'Open a dashboard on the left, or start a new one.'}</div>
       </>
@@ -236,6 +237,7 @@ export default function AnalyticsRibbon({ info, view, go, onNewDashboard, onImpo
               <button type="button" role="menuitem" disabled={!onDash} onClick={() => window.open('/server', '_blank', 'noopener')} title="Dashboards are on the Analytics Server already: open it to move, share or set permissions"><RIcon name="publish" /><span>Open on the Analytics Server ↗</span></button>
               <hr />
               <button type="button" role="menuitem" disabled={!onDash} onClick={() => send('bi-command', { cmd: 'reload' })} title="Run every visual again"><RIcon name="reset" /><span>Reload data</span></button>
+              <button type="button" role="menuitem" disabled={!onDash || dash.editing} onClick={() => send('bi-command', { cmd: 'fullscreen' })} title="Show only this dashboard on the whole screen"><RIcon name="fullscreen" /><span>Full screen</span><kbd>F</kbd></button>
               {model && <button type="button" role="menuitem" disabled={!readyCount} onClick={onRefreshAll} title="Import every dataset again from its data adapter"><RIcon name="reset" /><span>Refresh all datasets</span></button>}
               <button type="button" role="menuitem" onClick={() => go('model')} title="Relationships between datasets"><RIcon name="layouts" /><span>Model (relationships)</span></button>
               <button type="button" role="menuitem" onClick={() => go('embed')} title="Show a dashboard in your own website"><RIcon name="publish" /><span>Embed in a website</span></button>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { Notice, formatWhen } from '../portal/Shell.jsx';
 import PasswordInput from '../shared/PasswordInput.jsx';
+import BulkUsers from './BulkUsers.jsx';
 
 const RIGHT_HELP = {
   admin: 'Users, API keys, data sources, logs',
@@ -227,7 +228,7 @@ function AccessReportCard({ notify }) {
 }
 
 const PAGE = 20;
-const SECTIONS = [['accounts', '👤', 'Accounts'], ['teams', '👥', 'Teams'], ['requests', '🔑', 'Password requests'], ['access', '🛡', 'Who can open what']];
+const SECTIONS = [['accounts', '👤', 'Accounts'], ['bulk', '⇪', 'Add many'], ['teams', '👥', 'Teams'], ['requests', '🔑', 'Password requests'], ['access', '🛡', 'Who can open what']];
 
 export default function UsersTab({ notify }) {
   const [section, setSection] = useState(() => { try { return localStorage.getItem('admin-users-section') || 'accounts'; } catch { return 'accounts'; } });
@@ -305,6 +306,7 @@ export default function UsersTab({ notify }) {
           </button>
         ))}
       </div>
+      {section === 'bulk' && <BulkUsers allRights={allRights} isSuper={isSuper} notify={notify} onCreated={load} />}
       {section === 'teams' && <TeamsCard notify={notify} />}
       {section === 'requests' && <ResetRequestsCard notify={notify} />}
       {section === 'access' && <AccessReportCard notify={notify} />}
@@ -316,6 +318,7 @@ export default function UsersTab({ notify }) {
             <p className="muted">Each account sees only the parts it has a right for. A super admin has every right and is the only one who may manage administrators; there can be several. Changing rights signs that user out.</p></div>
           <div className="row">
             <button className="btn" onClick={load}>Refresh</button>
+            <button className="btn" onClick={() => setSection('bulk')} title="A table or a CSV: many accounts, each with its own rights">⇪ Add many</button>
             {!showForm && <button className="btn primary" onClick={() => setShowForm(true)}>＋ New user</button>}
           </div>
         </div>
