@@ -309,7 +309,7 @@ a.btn.primary, a.btn.primary:hover { color: var(--on-accent); }
 .bi-hero .eyebrow { display: inline-block; padding: 3px 10px; border-radius: var(--radius-pill); background: var(--tint-c); color: var(--tint-c-tx); font-weight: 800; letter-spacing: .06em; }
 .bi-hero h1 { font-family: var(--font-head); font-size: 32px; letter-spacing: -.02em; margin: 8px 0 4px; }
 .bi-hero p.muted { max-width: 70ch; margin: 0; }
-.bi-hero-art { position: relative; z-index: 1; flex: none; display: flex; align-items: flex-end; gap: 6px; width: 150px; height: 90px; padding: 10px; border-radius: 18px; background: var(--soft); }
+.bi-hero-art { position: relative; z-index: 1; flex: none; display: flex; align-items: flex-end; gap: 6px; width: 220px; height: 120px; padding: 6px; border-radius: 18px; background: var(--soft); }
 .bi-hero-art i { flex: 1; border-radius: 6px 6px 3px 3px; background: color-mix(in srgb, var(--accent) 35%, var(--soft)); transform-origin: bottom; animation: bi-grow .7s var(--spring) both; }
 .bi-hero-art i:nth-child(4) { background: var(--accent); }
 .bi-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; }

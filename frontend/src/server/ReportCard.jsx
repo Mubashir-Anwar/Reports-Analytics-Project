@@ -117,7 +117,7 @@ export function ReportCard({ r, facts, index, selected, cut, onClick, onDoubleCl
     return parts.join(' · ');
   }, [facts]);
   return (
-    <button type="button" className={`report-card srv-card ${selected ? 'on' : ''} ${cut ? 'cut' : ''}`} style={{ '--i': Math.min(index, 12) }}
+    <button type="button" className={`report-card srv-card fx-tilt ${selected ? 'on' : ''} ${cut ? 'cut' : ''}`} style={{ '--i': Math.min(index, 12) }}
       onClick={onClick} onDoubleClick={onDoubleClick} onContextMenu={onContextMenu}>
       <span className="srv-card-top">
         <span className={`srv-mark tint-${tintOf(r.id)}`} aria-hidden="true">{initials(r.title)}</span>
@@ -137,7 +137,7 @@ export function ReportCard({ r, facts, index, selected, cut, onClick, onDoubleCl
 
 export function DashboardCard({ d, index, cut, onClick, onContextMenu }) {
   return (
-    <button type="button" className={`report-card dashboard-card srv-card ${cut ? 'cut' : ''}`} style={{ '--i': Math.min(index, 12) }} onClick={onClick} onContextMenu={onContextMenu}>
+    <button type="button" className={`report-card dashboard-card srv-card fx-tilt ${cut ? 'cut' : ''}`} style={{ '--i': Math.min(index, 12) }} onClick={onClick} onContextMenu={onContextMenu}>
       <span className="srv-card-top">
         <span className="srv-mark tint-v" aria-hidden="true">📊</span>
         <span className="srv-card-name"><strong>{d.name}</strong><small>{!d.folder || d.folder === 'General' ? 'Top level' : d.folder}</small></span>

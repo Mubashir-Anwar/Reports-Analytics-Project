@@ -580,7 +580,7 @@ export default function App() {
 
   uiRef.current = {
     openQuery: (which) => setQueryTab(which || 'query'),
-    openTemplates: () => setTemplates(true),
+    openTemplates: (mode) => setTemplates(mode === 'save' ? 'save' : true),
     showSource: () => setTab('source'),
     preview: () => setTab('preview'),
     saveFile,
@@ -687,7 +687,7 @@ export default function App() {
         view={tab} setView={setTab} drawer={drawer} setDrawer={setDrawer} panels={panels} setPanels={setPanels}
         hasClipboard={Boolean(readClipboard()?.items?.length)}
         onNew={() => newReport(state.report.folder)} onOpenFile={openFile} onSave={save} onSaveFile={saveFile} onSaveJrxml={saveJrxml} onSupported={() => setSupportedOpen(true)} onPublish={startPublish}
-        onDemo={loadDemo} onTemplates={() => setTemplates(true)} onImportDesign={() => setImporting(true)} onQuery={(which) => setQueryTab(which || 'query')}
+        onDemo={loadDemo} onTemplates={(mode) => setTemplates(mode === 'save' ? 'save' : true)} onImportDesign={() => setImporting(true)} onQuery={(which) => setQueryTab(which || 'query')}
         onAdapters={() => { setLeftTab('adapters'); setPanels((p) => ({ ...p, explorer: true })); setDrawer('left'); }}
         onResetLayout={() => { dock.reset(); setDesignPanels({ explorer: true, outline: true, palette: true, properties: true }); setStepPanels({ explorer: false, outline: false, palette: false, properties: false }); }}
         panelSide={dock.sideOf} onEditExpression={editExpression} onGo={goToProblem}
@@ -736,7 +736,7 @@ export default function App() {
       {queryTab && <DatasetQueryDialog state={state} dispatch={dispatch} notify={notify} refreshKey={refreshKey} initialTab={queryTab} onClose={() => setQueryTab(null)} />}
       {importing && <ImportDesignDialog design={design} purpose={typeof importing === 'string' ? importing : ''} onApply={applyImport} onClose={() => setImporting(false)} />}
       {dataStart && <DataStart report={report} dispatch={dispatch} notify={notify} onClose={() => setDataStart(false)} onNext={() => { setDataStart(false); setRefreshKey((n) => n + 1); if (!hasBands(design)) setTemplates(true); }} />}
-      {templates && <TemplateGallery report={report} design={design} onApply={applyLayout} onClose={() => setTemplates(false)} onImportDesign={(what) => { setTemplates(false); setImporting(what || true); }} />}
+      {templates && <TemplateGallery report={report} design={design} startSaving={templates === 'save'} onApply={applyLayout} onClose={() => setTemplates(false)} onImportDesign={(what) => { setTemplates(false); setImporting(what || true); }} />}
       {wizard && <ComponentWizard wizard={wizard} report={report} design={design} bandWidth={bandWidth(design)} onCancel={() => setWizard(null)} onDone={finishWizard} />}
       {propEdit && propEditTarget && (
         <ExpressionEditor element={propEditTarget} field={propEdit} report={report} design={design} onSave={savePropEdit} onClose={() => setPropEdit(null)} onAddField={addField} />

@@ -447,6 +447,7 @@ export function makeActions({ get, dispatch, notify, ui = { current: {} } }) {
     createBandMenu(),
     '-',
     { label: 'Apply a layout template…', icon: '▦', onClick: callUi('openTemplates') },
+    { label: 'Save as my layout…', icon: '▣', onClick: callUi('openTemplates', 'save') },
     { label: 'Show Source', icon: '</>', onClick: callUi('showSource') },
     { label: 'Preview', icon: '▶', onClick: callUi('preview') },
     { label: 'Save as file (.mrd)', icon: '💾', onClick: callUi('saveFile') },

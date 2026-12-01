@@ -19,7 +19,8 @@ import { newStage } from './MongoView.jsx';
 import ObjectIcon, { ObjectLegend } from './ObjectIcon.jsx';
 import SqlBuilder from './SqlBuilder.jsx';
 import { limitRows } from './snippets.js';
-import PixelField from '../shared/PixelField.jsx';
+import Voxel3D from '../shared/Voxel3D.jsx';
+import { useShortcuts } from '../shared/shortcuts.jsx';
 
 const TABS_KEY = 'query-tabs';
 const SQL_PAGE = 60;            // tables shown per schema before "Show more"
@@ -161,7 +162,7 @@ function Home({ adapters, onOpen, onPick, onConnect }) {
             <li><b>Ctrl+Enter</b> runs</li>
           </ul>
         </div>
-        <span className="q-hero-art" aria-hidden="true"><PixelField cell={9} gap={3} bars={8} /></span>
+        <span className="q-hero-art" aria-hidden="true"><Voxel3D bars={7} rows={2} /></span>
       </section>
       <div className="q-home-grid">
         {adapters.map((a, i) => (
@@ -183,6 +184,7 @@ function Home({ adapters, onOpen, onPick, onConnect }) {
 }
 
 export default function QueryApp() {
+  useShortcuts('Query', [['Ctrl + Enter', 'Run the query (the selected part, or all of it)']]);
   const [adapters, setAdapters] = useState([]);
   const [loadError, setLoadError] = useState('');
   const [open, setOpen] = useState({});

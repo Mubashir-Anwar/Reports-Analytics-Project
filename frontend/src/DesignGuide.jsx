@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { addElementToBand, bandKeys, bandPresent, bandWidth, defaultElement, getBand, placeField } from './designModel.js';
 import { applyTemplate } from './templates.js';
-import PixelField from './shared/PixelField.jsx';
+import Voxel3D from './shared/Voxel3D.jsx';
 
 const HIDE_KEY = 'design-guide-hidden';
 const readHidden = () => { try { return localStorage.getItem(HIDE_KEY) === '1'; } catch { return false; } };
@@ -65,7 +65,7 @@ export function DesignStart({ report, dispatch, onTemplates, onImportDesign, onS
     <div className="design-start">
       <div className="design-start-inner">
         <header className="ds2-hero px-grid px-in">
-          <span className="ds2-art" aria-hidden="true"><PixelField cell={9} gap={3} bars={9} /></span>
+          <span className="ds2-art" aria-hidden="true"><Voxel3D bars={7} rows={3} /></span>
           <p className="px-kicker"><b>02</b> — Design · step 1</p>
           <h2>How should the page look?<span className="px-caret" aria-hidden="true" /></h2>
           <p className="muted">Pick a start. Everything can be changed afterwards on the page — nothing is fixed.</p>

@@ -32,6 +32,7 @@ from backend.app.routers import (
     pages,
     public_api,
     query_workspace,
+    report_layouts,
     repository,
     saved_queries,
     server_logs,
@@ -160,4 +161,5 @@ def make_app() -> FastAPI:
     team.register(app, ctx)
     query_workspace.register(app, ctx)
     saved_queries.register(app, ctx)
+    report_layouts.register(app, ctx)
     return app

@@ -1,5 +1,5 @@
 // The Designer's ribbon: a header (report name with the File menu, Saved / Draft status, Design · Setup · Preview · Source,
-// Ctrl K search, Undo, Redo, Check, light / dark, Help, Save, Publish), seven slim tabs (Home, Insert, Format, Arrange, Page,
+// Ctrl K search, Undo, Redo, Check, Help, Save, Publish), seven slim tabs (Home, Insert, Format, Arrange, Page,
 // Data & Formulas, Review & Share, View) with one row of grouped buttons each, and a collapse button. Every button calls the same
 // actions as the menus and shortcuts (outlineActions.js), so nothing here has its own logic. Ctrl K reads these buttons.
 import { useEffect, useRef, useState } from 'react';
@@ -9,7 +9,9 @@ import { FontSelect, FontsDialog } from './fonts.jsx';
 import HelpDialog from './HelpDialogs.jsx';
 import { MRD_WITH_IMAGES_ACCEPT } from './mrd.js';
 import { publishState } from './panels.jsx';
-import { LookPanel, useLook } from './shared/ThemeMenu.jsx';
+import { LookPanel } from './shared/ThemeMenu.jsx';
+import { useShortcuts } from './shared/shortcuts.jsx';
+import { SHORTCUTS } from './HelpDialogs.jsx';
 import CommandPalette from './CommandPalette.jsx';
 import FunctionsDialog from './FunctionsDialog.jsx';
 
@@ -151,6 +153,15 @@ const Row = ({ children }) => <div className="rb-row">{children}</div>;
 const TABS = [['home', 'Home', 'b'], ['insert', 'Insert', 'g'], ['format', 'Format', 'v'], ['arrange', 'Arrange', 'a'], ['page', 'Page', 'c'],
   ['data', 'Data & Formulas', 'b'], ['share', 'Review & Share', 'g'], ['view', 'View', 'v']];
 const VIEWS = [['design', 'Design'], ['setup', 'Setup'], ['preview', 'Preview'], ['source', 'Source']];
+// KeyTips: press and release Alt, then the letter (or hold Alt+Shift and press it). D and N are the page-wide keys.
+const TAB_KEYS = { home: 'H', insert: 'I', format: 'O', arrange: 'A', page: 'P', data: 'M', share: 'R', view: 'W' };
+const RIBBON_KEYS = ['Ribbon (Designer)', [
+  ['Alt  then  a letter', 'Show the letters on the ribbon, then pick'],
+  ...Object.entries(TAB_KEYS).map(([id, k]) => [`Alt + Shift + ${k}`, `${TABS.find(([t]) => t === id)[1]} tab`]),
+  ['Alt + Shift + F', 'File menu'], ['Alt + Shift + C', 'Check report'],
+  ['Alt + Shift + 1 … 4', 'Design · Setup · Preview · Source'],
+  ['Ctrl + K', 'Search any action'],
+]];
 const HELP_ITEMS = [['help', 'help', 'Help: making a report step by step'], ['keyboard', 'shortcuts', 'Keyboard Shortcuts'], ['book', 'functions', 'Function List'],
   ['star', 'whatsnew', "What's New"], ['chat', 'feedback', 'Feedback'], ['support', 'support', 'Contact Support']];
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -181,8 +192,7 @@ export default function Ribbon({
   const [searching, setSearching] = useState(false);
   const menuBox = useRef(null);
   const searchSource = useRef(null);
-  const [look, saveLook] = useLook();
-  const darkNow = look.mode === 'dark' || (look.mode === 'system' && window.ReportingLook?.isDark());
+  // light / dark lives in the navigation bar (DayNight); the Theme panel below keeps the other choices
   // Wide screens: show or hide the docked panel. Tablet/phone: the panel slides in over the report.
   const narrow = () => typeof window !== 'undefined' && window.matchMedia('(max-width: 1100px)').matches;
   const DEFAULT_SIDE = { explorer: 'left', outline: 'left', palette: 'right', properties: 'right' };
@@ -211,6 +221,47 @@ export default function Ribbon({
     document.addEventListener('keydown', esc);
     return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc); };
   }, [menu]);
+  // KeyTips: Alt alone shows a letter on each tab; the next key picks it. Alt+Shift+letter picks at once.
+  const [keytips, setKeytips] = useState(false);
+  useShortcuts('Ribbon (Designer)', RIBBON_KEYS[1]);
+  useShortcuts('Designer', SHORTCUTS.flatMap(([group, keys]) => keys.map(([k, what]) => [k, `${what} (${group.toLowerCase()})`])));
+  useEffect(() => {
+    let altAlone = false;
+    const byLetter = (letter) => {
+      const L = letter.toUpperCase();
+      const tab = Object.entries(TAB_KEYS).find(([, k]) => k === L)?.[0];
+      if (tab) { pick(tab); setUi((u) => ({ ...u, collapsed: false })); return true; }
+      if (L === 'F') { setMenu('file'); return true; }
+      if (L === 'C') { setDialog('check'); return true; }
+      const view = VIEWS[Number(L) - 1];
+      if (view) { setView(view[0]); return true; }
+      return false;
+    };
+    const down = (event) => {
+      if (event.key === 'Alt') { altAlone = !event.ctrlKey && !event.metaKey && !event.shiftKey; return; }
+      altAlone = false;
+      if (keytips) {
+        event.preventDefault();
+        setKeytips(false);
+        if (event.key !== 'Escape') byLetter(event.key.length === 1 ? event.key : '');
+        return;
+      }
+      if (event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey) {
+        const letter = event.code.startsWith('Key') ? event.code.slice(3) : event.code.startsWith('Digit') ? event.code.slice(5) : '';
+        if (letter && !['D', 'N'].includes(letter) && byLetter(letter)) event.preventDefault();
+      }
+    };
+    const up = (event) => {
+      if (event.key === 'Alt' && altAlone) { event.preventDefault(); setKeytips((on) => !on); }
+      altAlone = false;
+    };
+    const off = () => setKeytips(false);
+    window.addEventListener('keydown', down, true);
+    window.addEventListener('keyup', up, true);
+    window.addEventListener('mousedown', off);
+    window.addEventListener('blur', off);
+    return () => { window.removeEventListener('keydown', down, true); window.removeEventListener('keyup', up, true); window.removeEventListener('mousedown', off); window.removeEventListener('blur', off); };
+  }, [keytips]); // eslint-disable-line react-hooks/exhaustive-deps
   // Ctrl+K (or Ctrl+/ ) opens the action search from anywhere in the Designer
   useEffect(() => {
     const onKey = (event) => {
@@ -643,6 +694,7 @@ export default function Ribbon({
       <button type="button" role="menuitem" onClick={() => { setMenu(null); onPublish(); }} title="Copy this report to a folder on the report server"><RIcon name="publish" /><span>Publish to the server</span></button>
       <hr />
       <button type="button" role="menuitem" onClick={() => { setMenu(null); onTemplates(); }} title="Apply a layout template"><RIcon name="layouts" /><span>Layouts</span></button>
+      <button type="button" role="menuitem" onClick={() => { setMenu(null); onTemplates('save'); }} title="Keep this design (no data, query or adapter) as a layout for you or your team"><RIcon name="save" /><span>Save as my layout…</span></button>
       <button type="button" role="menuitem" onClick={() => { setMenu(null); onImportDesign(); }} title="Rebuild an existing design — PDF, Illustrator .ai, Word, or a PNG/JPEG scan — as this report's layout"><RIcon name="importDesign" /><span>Import design (PDF, AI, Word, scan)</span></button>
       <button type="button" role="menuitem" onClick={() => { setMenu(null); setDialog('fonts'); }} title="Add your own fonts, e.g. Urdu ones, for the canvas, PDF and Excel"><RIcon name="layouts" /><span>Fonts (add Urdu and others)</span></button>
       <button type="button" role="menuitem" onClick={() => { setMenu(null); onDemo(); }} title="A demo design with sample fields"><RIcon name="demo" /><span>Demo design</span></button>
@@ -658,6 +710,7 @@ export default function Ribbon({
       <div className="rb-bar" ref={menuBox}>
         <button type="button" className="rb-quick drawer-btn" aria-label="Repository explorer and outline" aria-expanded={drawer === 'left'} onClick={() => setDrawer(drawer === 'left' ? null : 'left')}><RIcon name="panelL" /></button>
         <div className="rb-filewrap">
+          {keytips && <span className="keytip keytip-doc" aria-hidden="true">F</span>}
           <button type="button" className="rb-doc" aria-haspopup="menu" aria-expanded={menu === 'file'} onClick={() => setMenu(menu === 'file' ? null : 'file')}
             title={`File menu — ${report.title || 'Untitled'}${report.folder ? ` in ${report.folder}` : ''}`}>
             <span className="rb-doc-icon" aria-hidden="true"><RIcon name="newDoc" size={16} /></span>
@@ -681,8 +734,6 @@ export default function Ribbon({
           <button type="button" className="rb-quick rb-undo" title="Undo (Ctrl+Z)" aria-label="Undo" disabled={!past.length} onClick={() => dispatch({ type: 'UNDO' })}><RIcon name="undo" /></button>
           <button type="button" className="rb-quick rb-undo" title="Redo (Ctrl+Y)" aria-label="Redo" disabled={!future.length} onClick={() => dispatch({ type: 'REDO' })}><RIcon name="redo" /></button>
           <button type="button" className="rb-check" title="Check report: list every problem the designer can find" onClick={() => setDialog('check')}><RIcon name="check" size={15} /><span className="lbl">Check</span></button>
-          <button type="button" className="rb-quick" title={darkNow ? 'Switch to light mode' : 'Switch to dark mode'} aria-label={darkNow ? 'Switch to light mode' : 'Switch to dark mode'}
-            onClick={() => saveLook({ mode: darkNow ? 'light' : 'dark' })}><span className="rb-moon" aria-hidden="true">{darkNow ? '☀' : '☾'}</span></button>
           <div className="rb-helpwrap">
             <button type="button" className="rb-quick" title="Help" aria-label="Help" aria-haspopup="menu" aria-expanded={menu === 'help'} onClick={() => setMenu(menu === 'help' ? null : 'help')}><RIcon name="help" /></button>
             {menu === 'help' && <div className="rb-menu right" role="menu" aria-label="Help">{helpItems}</div>}
@@ -696,7 +747,8 @@ export default function Ribbon({
         <div className="rb-tabs" role="tablist" aria-label="Ribbon" ref={tabsRow}>
           {TABS.map(([id, label, t]) => (
             <button key={id} type="button" role="tab" aria-selected={ui.tab === id} className={`tint-${t} ${ui.tab === id ? 'on' : ''}`}
-              onClick={() => pick(id)} onDoubleClick={() => setUi((u) => ({ ...u, collapsed: !u.collapsed }))}>{label}</button>
+              onClick={() => pick(id)} onDoubleClick={() => setUi((u) => ({ ...u, collapsed: !u.collapsed }))}
+              aria-keyshortcuts={`Alt+Shift+${TAB_KEYS[id]}`} title={`${label} · Alt+Shift+${TAB_KEYS[id]}`}>{label}{keytips && <span className="keytip" aria-hidden="true">{TAB_KEYS[id]}</span>}</button>
           ))}
         </div>
         <button type="button" className="rb-quick rb-collapse" title={ui.collapsed ? 'Show the ribbon' : 'Hide the ribbon (double-click a tab does the same)'} aria-label={ui.collapsed ? 'Show the ribbon' : 'Hide the ribbon'}

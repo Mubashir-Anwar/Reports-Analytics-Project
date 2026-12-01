@@ -2,7 +2,8 @@
 // Designer or Admin right. Addresses: #dash/<id>, #ds/<id>, #ds/new, #model, #q/<id>, #q/new (DAX / SQL queries),
 // #sources (its data sources), #ml (ML lab), #py/<id>, #py/new (Python scripts), #etl/<id>, #etl/new (pipelines), #embed/<dashboard> (how to show it in a website).
 import SiteFooter from '../shared/SiteFooter.jsx';
-import PixelField from '../shared/PixelField.jsx';
+import Voxel3D from '../shared/Voxel3D.jsx';
+import { useShortcuts } from '../shared/shortcuts.jsx';
 import Resizer, { useStoredWidth } from '../shared/Resizer.jsx';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Notice, Topbar } from '../portal/Shell.jsx';
@@ -66,6 +67,7 @@ function DownloadMenu({ onPick }) {
 }
 
 export default function AnalyticsApp() {
+  useShortcuts('Analytics', [['Ctrl + S', 'Save the open dashboard, or the query in the query editor']]);
   const [info, setInfo] = useState(null);
   const [denied, setDenied] = useState('');
   const [view, setView] = useState(readHash);
@@ -324,7 +326,7 @@ function Home({ info, datasets, dashboards, queries, relationships, onNew, notif
           {info.mayModel && <a className="btn" href="#ds/new">＋ Dataset</a>}
           <a className="btn" href="#model">⇄ Model</a>
         </div></div>
-        <span className="bi-hero-art bi-hero-pixels" aria-hidden="true"><PixelField cell={9} gap={3} bars={10} label="Analytics" /></span>
+        <span className="bi-hero-art bi-hero-pixels" aria-hidden="true"><Voxel3D bars={8} rows={3} label="Analytics: a turning 3D chart made of pixels" /></span>
       </div>
       <div className="bi-kpis">
         {kpis.map(([label, value, note, tint], i) => (
@@ -344,7 +346,7 @@ function Home({ info, datasets, dashboards, queries, relationships, onNew, notif
           <h2>Your dashboards</h2>
           <div className="bi-recent-grid">
             {dashboards.slice(0, 8).map((d, i) => (
-              <a key={d.id} href={`#dash/${d.id}`} className="bi-dash-card" style={{ '--i': i }}>
+              <a key={d.id} href={`#dash/${d.id}`} className="bi-dash-card fx-tilt" data-tilt="7" style={{ '--i': i }}>
                 <span className="bi-dash-art" aria-hidden="true">{Array.from({ length: Math.max(1, Math.min(d.tiles || 1, 6)) }, (_, k) => <i key={k} />)}</span>
                 <b>{d.name}</b><small className="muted">{d.tiles} visual{d.tiles === 1 ? '' : 's'}{d.folder ? ` · ${d.folder}` : ''}</small>
               </a>

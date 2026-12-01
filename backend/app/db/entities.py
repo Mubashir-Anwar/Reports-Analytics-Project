@@ -148,6 +148,13 @@ SAVED_QUERIES = Entity("saved_queries", {
     "createdAt": ("time", None, False), "updatedAt": ("time", None, False),
 }, key=("id",), indexes=(("owner",),))
 
+# Designer → Choose a layout → My layouts: a design kept as a starting point, private unless shared with the team.
+REPORT_LAYOUTS = Entity("report_layouts", {
+    "id": ("str", 40, True), "orgId": ("str", 64, True), "owner": ("str", 128, True), "name": ("str", 80, True),
+    "description": ("str", 300, False), "team": ("bool", None, False), "page": ("json", None, False),
+    "design": ("json", None, True), "createdAt": ("time", None, False), "updatedAt": ("time", None, False),
+}, key=("id",), indexes=(("owner",),))
+
 # ------------------------------------------------------------------ schema v2, step 1: folders and reports
 # Folders are a tree with ids (renaming or moving one is one update); a workspace file and a server report are
 # separate tables, linked both ways; versions and history belong to a server report by its id.
@@ -315,7 +322,7 @@ V2_STEP2 = (USERS_V2, USER_RIGHTS, USER_GROUPS, USER_GROUP_MEMBERS, FOLDER_ACCES
 
 ENTITIES = (USERS, API_KEYS, FOLDER_PERMISSIONS, REPORT_VERSIONS, REPORT_HISTORY, JOB_SCHEDULES, JOB_RUNS,
             REPORTS, DRAFTS, FOLDERS, DATA_SOURCES,
-            ANALYTICS_DATASETS, ANALYTICS_RELATIONSHIPS, ANALYTICS_DASHBOARDS, ANALYTICS_REFRESHES, ANALYTICS_QUERIES, SAVED_QUERIES,
+            ANALYTICS_DATASETS, ANALYTICS_RELATIONSHIPS, ANALYTICS_DASHBOARDS, ANALYTICS_REFRESHES, ANALYTICS_QUERIES, SAVED_QUERIES, REPORT_LAYOUTS,
             *V2_STEP1, *V2_STEP2, SECRETS, SCHEDULES, SCHEDULE_TARGETS, RUN_FILES, RUN_DELIVERIES)
 
 
