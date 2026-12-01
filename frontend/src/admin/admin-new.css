@@ -375,3 +375,49 @@ body:has(.adm-new) { background: var(--bg); }
 .mon-hist { font-size: 12.5px; }
 .mon-hist.firing b { color: var(--danger); }
 .mon-hist.resolved b { color: var(--ok); }
+
+/* Users → Add many */
+.bu .card-head .row { flex-wrap: wrap; }
+.bu-defaults { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 12px 0; padding: 10px 12px; border: 2px dashed var(--line); }
+.bu-defaults > span { font-weight: 700; font-size: 13px; }
+.bu-email { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font-size: 13px; color: var(--muted); }
+.bu-rights { display: flex; flex-wrap: wrap; gap: 3px; }
+.bu-right { padding: 2px 7px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); font: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.bu-right:hover:not(:disabled) { color: var(--text); border-color: var(--text); }
+.bu-right.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent, #fff); box-shadow: 2px 2px 0 var(--text); }
+.bu-right:disabled { cursor: not-allowed; opacity: .55; }
+.bu-wrap { overflow: auto; max-height: min(62vh, 640px); border: 2px solid var(--text); box-shadow: 4px 4px 0 var(--accent); background: var(--panel); }
+.bu-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.bu-table th { position: sticky; top: 0; z-index: 1; padding: 7px 6px; background: var(--text); color: var(--panel); text-align: left; font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; }
+.bu-table td { padding: 4px 5px; border-top: 1px solid var(--line); vertical-align: middle; }
+.bu-table tr.bad td { background: color-mix(in srgb, var(--danger) 7%, transparent); }
+.bu-table tr.ok td { background: color-mix(in srgb, var(--ok, #2f9e6b) 7%, transparent); }
+.bu-table input:not([type=checkbox]) { width: 100%; min-width: 110px; padding: 5px 7px; font-size: 13px; }
+.bu-table input[aria-invalid=true] { border-color: var(--danger); box-shadow: 0 0 0 2px color-mix(in srgb, var(--danger) 25%, transparent); }
+.bu-n { width: 28px; color: var(--muted); font-family: var(--mono, ui-monospace, monospace); font-size: 11px; text-align: right; }
+.bu-c { text-align: center; }
+.bu-status { min-width: 130px; max-width: 220px; font-size: 12px; }
+.bu-status span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bu-ok { color: var(--ok, #2f9e6b); font-weight: 700; }
+.bu-bad { color: var(--danger); font-weight: 600; }
+.bu-wait { color: var(--muted); }
+.bu-x { width: 24px; height: 24px; border: 0; background: none; color: var(--muted); font-size: 16px; cursor: pointer; }
+.bu-x:hover { color: var(--danger); background: var(--danger-soft); }
+.bu-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.bu-foot .grow { flex: 1; }
+.bu-done { display: grid; gap: 8px; margin: 12px 0; padding: 12px 14px; border: 2px solid var(--ok, #2f9e6b); box-shadow: 4px 4px 0 var(--ok, #2f9e6b); background: color-mix(in srgb, var(--ok, #2f9e6b) 8%, var(--panel)); }
+.bu-done-list { display: flex; flex-wrap: wrap; gap: 6px 14px; max-height: 160px; overflow: auto; font-size: 13px; }
+.bu-done-list span { display: inline-flex; gap: 6px; align-items: baseline; }
+.bu-done-list code { padding: 1px 6px; background: var(--panel); border: 1px solid var(--line); font-size: 12.5px; user-select: all; }
+.bu-table { min-width: 1180px; }
+.bu-table td:has(> .bu-rights) { min-width: 330px; }
+.bu-table input[type=email] { min-width: 170px; }
+/* the result and the remove button stay in view while the table scrolls sideways */
+.bu-table th:nth-last-child(2), .bu-table td.bu-status { position: sticky; right: 34px; }
+.bu-table th:last-child, .bu-table td:last-child { position: sticky; right: 0; width: 34px; }
+.bu-table th:nth-last-child(2), .bu-table th:last-child { z-index: 2; }
+.bu-table td.bu-status, .bu-table td:last-child { background: var(--panel); box-shadow: -6px 0 6px -6px rgb(0 0 0 / .25); }
+.bu-table td:last-child { box-shadow: none; }
+.bu-table tr.bad td.bu-status, .bu-table tr.bad td:last-child { background: linear-gradient(color-mix(in srgb, var(--danger) 7%, transparent), color-mix(in srgb, var(--danger) 7%, transparent)), var(--panel); }
+.bu-table tr.ok td.bu-status, .bu-table tr.ok td:last-child { background: linear-gradient(color-mix(in srgb, var(--ok, #2f9e6b) 7%, transparent), color-mix(in srgb, var(--ok, #2f9e6b) 7%, transparent)), var(--panel); }
+.bu-table th:last-child, .bu-table td:last-child { min-width: 34px; max-width: 34px; padding: 0 5px; box-sizing: border-box; }

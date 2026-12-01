@@ -9,6 +9,8 @@ import ObjectIcon from '../query/ObjectIcon.jsx';
 
 export const SAVED_EVENT = 'saved-queries-changed';
 const changed = () => window.dispatchEvent(new Event(SAVED_EVENT));
+/** Tell every list of saved queries to read them again (after a save made outside this file). */
+export const savedQueriesChanged = changed;
 
 /** { mine, shared, me, loading, error, reload } — kept fresh when any page part saves or deletes one. */
 export function useSavedQueries() {

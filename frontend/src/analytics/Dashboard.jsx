@@ -8,9 +8,12 @@ import { bi, newTileId, tileQuery, tileReady } from './api.js';
 import Visual from './Visual.jsx';
 import { PathChooser, TileInfo } from './MultiSource.jsx';
 import VisualEditor, { TypeIcon, VISUAL_TYPES } from './VisualEditor.jsx';
+import { useShortcuts } from '../shared/shortcuts.jsx';
 
 const ROW = 64;          // px per grid row
 const GAP = 12;
+const FULL_BAR = 54;     // px the bar on top takes in full screen
+const typing = (el) => el instanceof Element && el.closest('input, textarea, select, [contenteditable="true"], .cm-editor') !== null;
 
 function blankTile(type, y, dataset) {
   const size = { kpi: [3, 2], slicer: [3, 5], table: [6, 5], map: [8, 7], ml: [6, 7] }[type] || [6, 5];
@@ -37,6 +40,14 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
   const everySeconds = refreshSeconds ?? ownRefresh;
   const [loadedAt, setLoadedAt] = useState(null);
   const [pendingAdd, setPendingAdd] = useState(null);  // a visual the ribbon added before editing had started
+  // Full screen: the browser's own full screen of this dashboard (or the whole window when the browser says no).
+  // The rows grow or shrink so the whole dashboard fits the screen ("Fit"), or keep their size and scroll.
+  const shell = useRef(null);
+  const [full, setFull] = useState(false);           // false | 'screen' | 'window'
+  const [fit, setFit] = useState(true);
+  const [screenH, setScreenH] = useState(() => window.innerHeight);
+  const [idle, setIdle] = useState(false);
+  useShortcuts('Dashboard', [['F', 'Full screen (again, or Esc, to leave)'], ['Ctrl + Enter', 'Reload the data (in full screen)']]);
 
   // The ribbon (AnalyticsRibbon.jsx) sends window events { cmd: 'edit' | 'save' | 'cancel' | 'reload' | 'add', type }.
   useEffect(() => {
@@ -48,6 +59,49 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
     window.dispatchEvent(new CustomEvent('bi-dashboard-state', { detail: { open: Boolean(saved), editing: Boolean(draft), mayChange: Boolean(saved?.mayChange) } }));
   }, [saved, draft]);
   useEffect(() => () => window.dispatchEvent(new CustomEvent('bi-dashboard-state', { detail: { open: false } })), []);
+  const asking = useRef(0);
+  const enterFull = useCallback(() => {
+    const el = shell.current;
+    if (!el) return;
+    // fill the window at once; become the browser's full screen when (and if) the browser allows it. Some hosts
+    // (an embedding page, an app's own browser) refuse or never answer: the window-filling view stays then.
+    const ticket = ++asking.current;
+    setFull('window');
+    if (el.requestFullscreen && document.fullscreenEnabled !== false) {
+      el.requestFullscreen({ navigationUI: 'hide' })
+        .then(() => { if (ticket === asking.current) setFull('screen'); else document.exitFullscreen?.().catch(() => {}); })
+        .catch(() => {});
+    }
+  }, []);
+  const leaveFull = useCallback(() => {
+    asking.current += 1;
+    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    setFull(false);
+  }, []);
+  useEffect(() => {                                   // Esc (or F11, or the browser's own button) ends the browser's full screen
+    const changed = () => { if (!document.fullscreenElement) setFull((f) => (f === 'screen' ? false : f)); };
+    document.addEventListener('fullscreenchange', changed);
+    return () => document.removeEventListener('fullscreenchange', changed);
+  }, []);
+  useEffect(() => () => { if (document.fullscreenElement && document.fullscreenElement === shell.current) document.exitFullscreen?.().catch(() => {}); }, []);
+  useEffect(() => {                                   // the screen's height, and the bar hides itself while the mouse rests
+    if (!full) return undefined;
+    let timer = 0;
+    const size = () => setScreenH(window.innerHeight);
+    const wake = () => { setIdle(false); clearTimeout(timer); timer = setTimeout(() => setIdle(true), 2600); };
+    size(); wake();
+    window.addEventListener('resize', size);
+    window.addEventListener('pointermove', wake);
+    window.addEventListener('keydown', wake);
+    return () => { clearTimeout(timer); window.removeEventListener('resize', size); window.removeEventListener('pointermove', wake); window.removeEventListener('keydown', wake); };
+  }, [full]);
+  useEffect(() => {                                   // window-filling full screen: Esc leaves it
+    if (full !== 'window') return undefined;
+    const key = (event) => { if (event.key === 'Escape') { event.preventDefault(); setFull(false); } };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [full]);
+
   useEffect(() => {                                   // editing has started: add the visual the ribbon asked for
     if (pendingAdd && draft) { setPendingAdd(null); commands.current.add?.(pendingAdd); }
   }, [pendingAdd, draft]);
@@ -108,6 +162,20 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
     return () => clearInterval(timer);
   }, [everySeconds, load, draft]);
 
+  // F toggles full screen; Ctrl + Enter reloads while in it (not while typing or editing)
+  useEffect(() => {
+    const key = (event) => {
+      if (event.defaultPrevented || typing(event.target) || draft || !saved) return;
+      if (event.key.toLowerCase() === 'f' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        if (document.querySelector('[role=dialog], [aria-modal=true]')) return;
+        event.preventDefault();
+        if (full) leaveFull(); else enterFull();
+      } else if (full && event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); load(); }
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [full, draft, saved, enterFull, leaveFull, load]);
+
   if (!current) return <section className="card"><p className="muted">Loading the dashboard…</p></section>;
 
   const editing = Boolean(draft);
@@ -133,7 +201,8 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
     } catch (error) { notify(error.message, 'error'); } finally { setBusy(false); }
   };
   commands.current = {
-    edit: () => { if (!editing && saved.mayChange) setDraft(structuredClone(saved)); },
+    edit: () => { if (!editing && saved.mayChange) { leaveFull(); setDraft(structuredClone(saved)); } },
+    fullscreen: () => { if (!editing) { if (full) leaveFull(); else enterFull(); } },
     save: () => { if (editing && draft.name.trim() && !busy) save(); },
     cancel: () => { if (editing) { setDraft(null); setSelected(null); } },
     reload: () => load(),
@@ -178,10 +247,33 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
   const selectedTile = tiles.find((t) => t.id === selected);
   const activeFilters = filters.filter((f) => f.fromTile);
   const tileName = (id) => tiles.find((t) => t.id === id)?.title || 'a visual';
+  const showFull = Boolean(full) && !editing;
+  // in full screen with "Fit", every row is as tall as the screen allows (never under 26 px: then it scrolls)
+  const rowH = showFull && fit && bottom > 0
+    ? Math.max(26, Math.floor((screenH - FULL_BAR - 28 - (drilled.length || activeFilters.length ? 40 : 0) - GAP * (bottom - 1)) / bottom))
+    : ROW;
+  const refreshChoice = (
+    <select className="dash-refresh" value={ownRefresh} aria-label="Refresh by itself" title={loadedAt ? `Refresh by itself · last ${loadedAt.toLocaleTimeString()}` : 'Refresh by itself'}
+      onChange={(e) => { const s = Number(e.target.value); setOwnRefresh(s); try { if (s) localStorage.setItem(refreshKey, s); else localStorage.removeItem(refreshKey); } catch { /* private mode */ } }}>
+      {[[0, 'Auto refresh: off'], [10, 'Every 10 s'], [30, 'Every 30 s'], [60, 'Every minute'], [300, 'Every 5 min'], [900, 'Every 15 min'], [3600, 'Every hour']].map(([s, text]) => <option key={s} value={s}>{text}</option>)}
+    </select>
+  );
 
   return (
-    <div className={`dash ${editing ? 'editing' : ''} ${selectedTile ? 'with-pane' : ''}`}>
-      <div className="dash-head">
+    <div ref={shell} className={`dash ${editing ? 'editing' : ''} ${selectedTile ? 'with-pane' : ''}${showFull ? ` dash-full ${full === 'window' ? 'in-window' : ''}${idle ? ' idle' : ''}` : ''}`}
+      aria-label={showFull ? `${saved.name}, full screen` : undefined}>
+      {showFull && (
+        <div className="dash-full-bar" role="toolbar" aria-label="Full screen">
+          <b className="dash-full-name">{saved.name}</b>
+          {loadedAt && <small className="dash-full-time" title="When the data was read">● {loadedAt.toLocaleTimeString()}</small>}
+          <span className="grow" />
+          {!embedded && refreshChoice}
+          <button type="button" className={`btn sm ${fit ? 'on' : ''}`} aria-pressed={fit} onClick={() => setFit(!fit)} title="Make the whole dashboard fit the screen, or keep the sizes and scroll">{fit ? '⤢ Fit to screen' : '⇕ Scroll'}</button>
+          <button type="button" className="btn sm" onClick={() => load()} title="Ask the data again (Ctrl + Enter)">↻ Reload</button>
+          <button type="button" className="btn sm primary" onClick={leaveFull} title="Leave full screen (Esc or F)">✕ Exit</button>
+        </div>
+      )}
+      <div className="dash-head" hidden={showFull}>
         <div className="dash-title">
           {editing ? (
             <input className="dash-name" value={draft.name} maxLength={120} aria-label="Dashboard name" onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
@@ -192,13 +284,9 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
         <div className="row">
           {!editing && actions}
           {!editing && embedded && loadedAt && <small className="muted">{loadedAt.toLocaleTimeString()}</small>}
-          {!editing && !embedded && (
-            <select className="dash-refresh" value={ownRefresh} aria-label="Refresh by itself" title={loadedAt ? `Refresh by itself · last ${loadedAt.toLocaleTimeString()}` : 'Refresh by itself'}
-              onChange={(e) => { const s = Number(e.target.value); setOwnRefresh(s); try { if (s) localStorage.setItem(refreshKey, s); else localStorage.removeItem(refreshKey); } catch { /* private mode */ } }}>
-              {[[0, 'Auto refresh: off'], [10, 'Every 10 s'], [30, 'Every 30 s'], [60, 'Every minute'], [300, 'Every 5 min'], [900, 'Every 15 min'], [3600, 'Every hour']].map(([s, text]) => <option key={s} value={s}>{text}</option>)}
-            </select>
-          )}
+          {!editing && !embedded && refreshChoice}
           {!editing && <button type="button" className="btn" onClick={() => load()} title="Ask the data again">Reload</button>}
+          {!editing && tiles.length > 0 && <button type="button" className="btn dash-full-btn" onClick={enterFull} title="Show only this dashboard on the whole screen (F)">⛶ Full screen</button>}
           {!editing && saved.mayChange && <button type="button" className="btn primary" onClick={() => setDraft(structuredClone(saved))}>Edit</button>}
           {!editing && saved.mayChange && <button type="button" className="btn danger" onClick={remove}>Delete</button>}
           {editing && <button type="button" className="btn" onClick={() => { setDraft(null); setSelected(null); }} disabled={busy}>Cancel</button>}
@@ -248,7 +336,7 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
             {editing ? 'Add a visual with the buttons above.' : saved.mayChange ? 'This dashboard is empty: press Edit and add visuals.' : 'This dashboard is empty.'}
           </div>
         ) : (
-          <div className="dash-grid" ref={grid} style={{ gridAutoRows: `${ROW}px`, gap: `${GAP}px` }}>
+          <div className="dash-grid" ref={grid} style={{ gridAutoRows: `${rowH}px`, gap: `${GAP}px` }}>
             {tiles.map((tile) => (
               <section key={tile.id} className={`tile ${selected === tile.id ? 'selected' : ''} ${tile.type}`}
                 style={{ gridColumn: `${tile.x + 1} / span ${tile.w}`, gridRow: `${tile.y + 1} / span ${tile.h}`, "--rows": tile.h }}

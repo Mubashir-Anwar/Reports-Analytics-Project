@@ -155,6 +155,8 @@ export const api = {
   /** no argument: every account; { search, right, status, offset, limit }: one page and `total` */
   users: (query) => request(`/api/admin/users${query ? `?${new URLSearchParams(Object.entries(query).filter(([, v]) => v !== '' && v != null)).toString()}` : ''}`),
   createUser: (payload) => request('/api/admin/users', { method: 'POST', body: payload }),
+  /** many accounts at once: { users: [...], dryRun, requireEmail } → { results, created, failed } */
+  createUsers: (payload) => request('/api/admin/users/bulk', { method: 'POST', body: payload }),
   updateUser: (username, change) => request(`/api/admin/users/${encodeURIComponent(username)}`, { method: 'PUT', body: change }),
   deleteUser: (username) => request(`/api/admin/users/${encodeURIComponent(username)}`, { method: 'DELETE' }),
   /** { username: { taken, problem? }, email: …, phone: … } for the values given */

@@ -14,7 +14,9 @@ import ContextMenu from '../ContextMenu.jsx';
 import DataSourcesPanel from '../shared/DataSourcesPanel.jsx';
 import { AdapterWizard } from '../shared/adapters.jsx';
 import { quoteName } from './queryHelper.js';
-import { SaveQueryDialog, SavedQueryList, deleteSavedQuery, useSavedQueries } from '../shared/SavedQueries.jsx';
+import { SaveQueryDialog, SavedQueryList, deleteSavedQuery, savedQueriesChanged, useSavedQueries } from '../shared/SavedQueries.jsx';
+import { isChanged, markClean, tabQuery } from './tabState.js';
+import CloseTabsDialog from './CloseTabs.jsx';
 import { newStage } from './MongoView.jsx';
 import ObjectIcon, { ObjectLegend } from './ObjectIcon.jsx';
 import SqlBuilder from './SqlBuilder.jsx';
@@ -34,7 +36,7 @@ const tabId = () => `t${Date.now().toString(36)}${seq++}`;
 function loadTabs() {
   try {
     const saved = JSON.parse(localStorage.getItem(TABS_KEY) || 'null');
-    if (saved && Array.isArray(saved.tabs)) return saved;
+    if (saved && Array.isArray(saved.tabs)) return { ...saved, tabs: saved.tabs.map((t) => (t.clean === undefined ? markClean(t) : t)) };
   } catch { /* ignore */ }
   return { tabs: [], active: null };
 }
@@ -184,7 +186,8 @@ function Home({ adapters, onOpen, onPick, onConnect }) {
 }
 
 export default function QueryApp() {
-  useShortcuts('Query', [['Ctrl + Enter', 'Run the query (the selected part, or all of it)']]);
+  useShortcuts('Query', [['Ctrl + Enter', 'Run the query (the selected part, or all of it)'], ['Alt + W', 'Close this tab (asks first when it has changes)'],
+    ['Alt + Shift + W', 'Close all tabs (asks first when some have changes)'], ['Middle click on a tab', 'Close it']]);
   const [adapters, setAdapters] = useState([]);
   const [loadError, setLoadError] = useState('');
   const [open, setOpen] = useState({});
@@ -298,10 +301,11 @@ export default function QueryApp() {
     setManaging(false);
     const already = tabs.find((t) => t.saved?.id === item.id);
     if (already) { setState({ tabs, active: already.id }); return; }
-    const tab = { id: tabId(), connectionId: item.connectionId, title: item.name, saved: item };
+    let tab = { id: tabId(), connectionId: item.connectionId, title: item.name, saved: item };
     if (item.kind === 'sql') Object.assign(tab, { kind: 'sql', sql: item.text, dialect: adapterOf(item.connectionId)?.type });
     else Object.assign(tab, { kind: 'mongo', collection: item.collection, mode: 'aggregate',
       stages: (item.stages || []).length ? item.stages.map((s) => ({ ...newStage(s.op, s.body), on: s.on !== false })) : undefined });
+    tab = markClean(tab);
     setState({ tabs: [...tabs, tab], active: tab.id });
     if (!adapterOf(item.connectionId)) setToast(`The data source ${item.connectionId} is not in Query: ask an administrator, or connect it`);
   };
@@ -322,15 +326,84 @@ export default function QueryApp() {
       Object.assign(tab, table ? { title: table.name, sql: firstRowsSql(table, schemaName, dialect || adapter?.type), autoRun: run, source: { schema: schemaName, name: table.name } }
         : { title: title || `SQL ${n}`, sql: sql || '', autoRun: Boolean(sql) && run });
     }
+    Object.assign(tab, { clean: markClean(tab).clean });
     setState({ tabs: [...tabs, tab], active: tab.id });
     if (window.matchMedia?.('(max-width: 800px)').matches) setSide(false);
   };
-  const closeTab = (id) => {
-    const index = tabs.findIndex((t) => t.id === id);
-    const rest = tabs.filter((t) => t.id !== id);
-    setState({ tabs: rest, active: active === id ? (rest[index] || rest[index - 1])?.id ?? null : active });
+  // Closing: tabs with changes ask first (Save / Don't save / Cancel); "Save" keeps each one in My queries.
+  const [closing, setClosing] = useState(null);    // { ids, changed: [ids], busy, error, naming: [ids] }
+  const finishClose = (ids) => {
+    setState((s) => {
+      const index = s.tabs.findIndex((t) => t.id === s.active);
+      const rest = s.tabs.filter((t) => !ids.includes(t.id));
+      if (!ids.includes(s.active)) return { tabs: rest, active: s.active };
+      const after = s.tabs.slice(index + 1).find((t) => !ids.includes(t.id)) || s.tabs.slice(0, index).reverse().find((t) => !ids.includes(t.id));
+      return { tabs: rest, active: after?.id ?? null };
+    });
+    setClosing(null);
   };
-  const patchTab = (id, patch) => setState((s) => ({ ...s, tabs: s.tabs.map((t) => (t.id === id ? { ...t, ...patch } : t)) }));
+  const requestClose = (ids) => {
+    const changed = tabs.filter((t) => ids.includes(t.id) && isChanged(t)).map((t) => t.id);
+    if (!changed.length) finishClose(ids);
+    else setClosing({ ids, changed, busy: false, error: '' });
+  };
+  const closeTab = (id) => requestClose([id]);
+  const saveAndClose = async () => {
+    const { ids, changed } = closing;
+    setClosing((c) => ({ ...c, busy: true, error: '' }));
+    const naming = [];
+    for (const id of changed) {
+      const tab = tabs.find((t) => t.id === id);
+      const query = tab && tabQuery(tab, { schema: data[tab.connectionId], dialect: adapterOf(tab.connectionId)?.type });
+      if (!query) continue;
+      if (!tab.saved?.mine) { naming.push(id); continue; }
+      try {
+        const answer = await api.updateQuery(tab.saved.id, { ...query, name: tab.saved.name, description: tab.saved.description, sharedWith: tab.saved.sharedWith });
+        patchTab(id, { saved: answer.query, title: answer.query.name });
+      } catch (failure) { setClosing((c) => ({ ...c, busy: false, error: `“${tab.title}”: ${failure.message}` })); return; }
+    }
+    savedQueriesChanged();
+    if (naming.length) setClosing((c) => ({ ...c, busy: false, naming }));
+    else { setToast(changed.length === 1 ? 'Saved and closed' : `Saved ${changed.length} queries and closed`); finishClose(ids); }
+  };
+  const namedOne = (item) => {
+    const [id, ...more] = closing.naming;
+    patchTab(id, { saved: item, title: item.name });
+    if (more.length) setClosing((c) => ({ ...c, naming: more }));
+    else { setToast(`Saved “${item.name}” and closed`); finishClose(closing.ids); }
+  };
+  const tabMenu = (event, tab) => {
+    event.preventDefault();
+    const index = tabs.findIndex((t) => t.id === tab.id);
+    const others = tabs.filter((t) => t.id !== tab.id).map((t) => t.id);
+    const right = tabs.slice(index + 1).map((t) => t.id);
+    const unchanged = tabs.filter((t) => !isChanged(t)).map((t) => t.id);
+    setMenu({ x: event.clientX, y: event.clientY, items: [
+      { header: tab.title },
+      { label: 'Close', icon: '×', onClick: () => requestClose([tab.id]) },
+      { label: 'Close others', icon: '⊟', disabled: !others.length, onClick: () => requestClose(others) },
+      { label: 'Close tabs to the right', icon: '⇥', disabled: !right.length, onClick: () => requestClose(right) },
+      { label: 'Close the unchanged tabs', icon: '✓', disabled: !unchanged.length, onClick: () => requestClose(unchanged) },
+      '-',
+      { label: 'Close all', icon: '⊠', onClick: () => requestClose(tabs.map((t) => t.id)) },
+    ] });
+  };
+  // a save made in the tab (💾) makes it clean again
+  const patchTab = (id, patch) => setState((s) => ({ ...s, tabs: s.tabs.map((t) => {
+    if (t.id !== id) return t;
+    const next = { ...t, ...patch };
+    return patch.saved ? markClean(next) : next;
+  }) }));
+  // Alt + W closes this tab, Alt + Shift + W all of them (the browser keeps Ctrl + W for itself)
+  useEffect(() => {
+    const key = (event) => {
+      if (!event.altKey || event.ctrlKey || event.metaKey || event.code !== 'KeyW' || closing) return;
+      if (event.shiftKey) { if (tabs.length) { event.preventDefault(); requestClose(tabs.map((t) => t.id)); } }
+      else if (active) { event.preventDefault(); requestClose([active]); }
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  });
   const current = tabs.find((t) => t.id === active);
   const currentAdapter = current && adapterOf(current.connectionId);
 
@@ -422,12 +495,19 @@ export default function QueryApp() {
             {!side && <button type="button" className="icon-btn q-show-side" title="Show data sources" onClick={() => setSide(true)}>☰</button>}
             <button type="button" role="tab" aria-selected={!current} className={`q-tab home ${!current ? 'on' : ''}`} onClick={() => { setManaging(false); setState({ tabs, active: null }); }} title="Start">⌂</button>
             {tabs.map((t) => (
-              <div key={t.id} role="tab" aria-selected={t.id === active} className={`q-tab ${t.id === active ? 'on' : ''} k-${t.kind}`} onClick={() => { setManaging(false); setState({ tabs, active: t.id }); }} onAuxClick={(e) => { if (e.button === 1) closeTab(t.id); }}>
+              <div key={t.id} role="tab" aria-selected={t.id === active} className={`q-tab ${t.id === active ? 'on' : ''} k-${t.kind}${isChanged(t) ? ' changed' : ''}`}
+                title={isChanged(t) ? `${t.title} — changed, not saved` : t.title}
+                onClick={() => { setManaging(false); setState({ tabs, active: t.id }); }} onAuxClick={(e) => { if (e.button === 1) closeTab(t.id); }} onContextMenu={(e) => tabMenu(e, t)}>
                 <span className="q-tab-ico">{t.kind === 'mongo' ? '▤' : t.kind === 'diagram' ? '⧉' : t.kind === 'builder' ? '⊞' : '⌘'}</span>
                 <span className="q-tab-name">{t.title}</span>
                 <button type="button" className="q-tab-x" aria-label={`Close ${t.title}`} onClick={(e) => { e.stopPropagation(); closeTab(t.id); }}>×</button>
               </div>
             ))}
+            {tabs.length > 1 && (
+              <span className="q-tabs-end">
+                <button type="button" className="q-close-all" onClick={() => requestClose(tabs.map((t) => t.id))} title="Close all tabs (Alt + Shift + W). Tabs with changes ask first.">⊠ Close all</button>
+              </span>
+            )}
           </div>
           {managing && <div className="q-body"><DataSourcesPanel area="query" notify={tell} onChanged={loadAdapters} /></div>}
           <div className="q-body" key={current?.id || 'home'} hidden={managing}>
@@ -445,7 +525,7 @@ export default function QueryApp() {
             {current?.kind === 'builder' && (
               <SqlBuilder key={current.id} tab={current} onChange={(p) => patchTab(current.id, p)} schema={data[current.connectionId]} dialect={currentAdapter?.type} notify={setToast}
                 onOpenSql={(text) => {
-                  const tab = { id: tabId(), kind: 'sql', connectionId: current.connectionId, dialect: currentAdapter?.type, title: `${current.title} SQL`, sql: text, autoRun: true };
+                  const tab = markClean({ id: tabId(), kind: 'sql', connectionId: current.connectionId, dialect: currentAdapter?.type, title: `${current.title} SQL`, sql: text, autoRun: true });
                   setState((s) => ({ tabs: [...s.tabs, tab], active: tab.id }));
                 }} />
             )}
@@ -468,6 +548,18 @@ export default function QueryApp() {
         <ModelJoinDialog onClose={() => setJoining(null)}
           onDone={(text) => { const id = joining; setJoining(null); openTab({ kind: 'sql', connectionId: id, sql: text, title: 'Joined datasets', fresh: true }); }} />
       )}
+      {closing && !closing.naming && (
+        <CloseTabsDialog changed={tabs.filter((t) => closing.changed.includes(t.id))} total={closing.ids.length} busy={closing.busy} error={closing.error}
+          onSave={saveAndClose} onDiscard={() => finishClose(closing.ids)} onCancel={() => setClosing(null)} />
+      )}
+      {closing?.naming && (() => {
+        const tab = tabs.find((t) => t.id === closing.naming[0]);
+        const query = tab && tabQuery(tab, { schema: data[tab.connectionId], dialect: adapterOf(tab.connectionId)?.type });
+        if (!query) return null;
+        const left = closing.naming.length;
+        return <SaveQueryDialog key={tab.id} query={query} existing={null} onSaved={namedOne} onClose={() => setClosing(null)}
+          title={`Save “${tab.title}” before closing${left > 1 ? ` (${left} to name)` : ''}`} />;
+      })()}
       {toast && <div className="q-toast" role="status">{toast}</div>}
       <SiteFooter slim />
     </div>
