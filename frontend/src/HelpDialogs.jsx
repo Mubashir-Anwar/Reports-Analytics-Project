@@ -1,6 +1,7 @@
 // The ribbon's Help / Formulas / Review popups, like Excel's: Help, Keyboard Shortcuts, Function List, What's New,
 // Feedback, Contact Support and Check report. They only show information (and copy text); nothing here changes the report.
 import { useEffect, useMemo, useState } from 'react';
+import { showShortcuts } from './shared/shortcuts.jsx';
 import { checkSetup } from './errorHelp.js';
 
 /** What the expression engine (jexpr.py) really understands, grouped like Excel's Function Library. */
@@ -140,7 +141,13 @@ function FunctionList({ onClose }) {
   );
 }
 
-function Shortcuts({ onClose }) {
+/** The ? list of every page (shared/shortcuts.jsx) has the Designer's keys too: open it and close this one. */
+function SharedShortcuts({ onClose }) {
+  useEffect(() => { showShortcuts(); onClose(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return null;
+}
+
+export function Shortcuts({ onClose }) {
   return (
     <Modal title="Keyboard Shortcuts" wide onClose={onClose}>
       <div className="help-columns">
@@ -230,7 +237,7 @@ function CheckReport({ report, design, onGo, onClose }) {
 export default function HelpDialog({ which, report, design, onGo, onOpen, onClose }) {
   switch (which) {
     case 'functions': return <FunctionList onClose={onClose} />;
-    case 'shortcuts': return <Shortcuts onClose={onClose} />;
+    case 'shortcuts': return <SharedShortcuts onClose={onClose} />;
     case 'help': return <HelpTopics onClose={onClose} onOpen={onOpen} />;
     case 'whatsnew': return <WhatsNew onClose={onClose} />;
     case 'feedback': return <Feedback report={report} onClose={onClose} />;

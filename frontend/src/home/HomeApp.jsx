@@ -4,7 +4,7 @@ import SiteFooter from '../shared/SiteFooter.jsx';
 import { useEffect, useState } from 'react';
 import { request } from '../api.js';
 import { Icon } from '../shared/NavBar.jsx';
-import PixelField from '../shared/PixelField.jsx';
+import Voxel3D from '../shared/Voxel3D.jsx';
 import { Topbar } from '../portal/Shell.jsx';
 import { AdapterWizard } from '../shared/adapters.jsx';
 import { SetupAdminBanner } from '../shared/SetupAdmin.jsx';
@@ -86,7 +86,7 @@ export default function HomeApp() {
               {next && !next.connect && <a className="btn primary hm-go" href={next.href}>{next.go} →</a>}
               {!next && parts[0] && <a className="btn primary hm-go" href={parts[0].href}>Open {parts[0].name} →</a>}
             </div>
-            <span className="hm-art"><PixelField cell={10} gap={3} bars={8} /></span>
+            <span className="hm-art"><Voxel3D bars={8} rows={3} /></span>
           </section>
         )}
         {problem && <div className="notice error">{problem}</div>}
@@ -103,7 +103,7 @@ export default function HomeApp() {
 
         <div className="hm-parts">
           {parts.map((part, i) => (
-            <section key={part.right} className={`hm-part tint-${part.tint}`} style={{ '--i': i }}>
+            <section key={part.right} className={`hm-part tint-${part.tint} fx-tilt`} data-tilt="7" style={{ '--i': i }}>
               {part.right === lastPart && <em className="hm-last">Last used</em>}
               <span className="hm-ico"><Icon name={part.right} size={22} /></span>
               <h2>{part.name}</h2>

@@ -304,3 +304,8 @@
   .rb-quickbar { gap: 4px; }
   .rb-doc-text small { display: none; }
 }
+
+/* KeyTips (Alt): inside the tab's top right, since the tab row hides what sticks out */
+.rb-tabs .keytip { top: 1px; left: auto; right: 1px; transform: none; padding: 1px 4px; font-size: 9.5px; }
+
+.keytip.keytip-doc { top: 2px; left: 8px; transform: none; }

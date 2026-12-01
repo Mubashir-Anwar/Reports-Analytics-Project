@@ -313,6 +313,263 @@ function statement(columns, title, previous, options = {}) {
   return design;
 }
 
+/* ---------- more layouts: salary slip, purchase order, offer letter, ID card, report card, summary ---------- */
+
+/** The field whose name matches, as $F{…}; else a placeholder the user changes on the canvas. */
+const guess = (columns, pattern, fallback) => {
+  const found = columns.find((c) => pattern.test(c.split('.').pop()));
+  return found ? `$F{${found}}` : fallback;
+};
+const guessName = (columns, pattern) => columns.find((c) => pattern.test(c.split('.').pop())) || null;
+const BOX = { backColor: '#f8fafc', borderColor: '#cbd5e1', borderWidth: 1 };
+const labelRow = (x, y, labelWidth, width, label, expression, extra = {}) => [
+  text(x, y, labelWidth, 16, label, { fontSize: 9, color: GREY, vAlign: 'middle' }),
+  field(x + labelWidth, y, width - labelWidth, 16, expression, { fontSize: 10, bold: true, vAlign: 'middle', ...extra }),
+];
+
+/** A monthly pay slip, one per employee: who, the month, earnings and deductions side by side, net pay. */
+function salarySlip(columns, title) {
+  const design = base(A4);
+  const w = usableWidth(design);
+  const half = Math.floor((w - 20) / 2);
+  const money = { align: 'right', pattern: '#,##0.00' };
+  const earn = [['Basic salary', guess(columns, /basic/i, '0')], ['House rent', guess(columns, /house|rent|hra/i, '0')],
+    ['Medical', guess(columns, /medical/i, '0')], ['Conveyance', guess(columns, /convey|transport|travel/i, '0')], ['Bonus / overtime', guess(columns, /bonus|overtime|ot$/i, '0')]];
+  const deduct = [['Income tax', guess(columns, /tax/i, '0')], ['Provident fund', guess(columns, /provident|pf$/i, '0')],
+    ['EOBI / social security', guess(columns, /eobi|social/i, '0')], ['Loan / advance', guess(columns, /loan|advance/i, '0')], ['Other', guess(columns, /deduct|other/i, '0')]];
+  const top = 150;
+  design.bands.detail = {
+    height: fullHeight(design),
+    elements: [
+      { ...defaultElement('image', 0, 0), width: 110, height: 46 },
+      text(w - 320, 2, 320, 22, nameOr(title, 'Company name'), { align: 'right', bold: true, fontSize: 14 }),
+      text(w - 320, 24, 320, 14, 'Address · Phone · Email', { align: 'right', fontSize: 8, color: GREY }),
+      { ...defaultElement('rectangle', 0, 56), width: w, height: 26, backColor: '#0f172a', borderWidth: 0 },
+      text(10, 61, w - 20, 16, 'SALARY SLIP', { bold: true, fontSize: 12, color: '#ffffff', vAlign: 'middle' }),
+      field(w - 200, 61, 190, 16, guess(columns, /month|period/i, '$V{CURRENT_DATE}'), { align: 'right', color: '#ffffff', pattern: 'MMMM yyyy', vAlign: 'middle' }),
+      ...labelRow(0, 92, 90, half, 'Employee', guess(columns, /name|employee/i, 'Employee name')),
+      ...labelRow(0, 110, 90, half, 'Employee ID', guess(columns, /^(emp|employee)?_?(id|no|code)$/i, 'E-0001')),
+      ...labelRow(half + 20, 92, 90, half, 'Designation', guess(columns, /designation|title|grade/i, 'Designation')),
+      ...labelRow(half + 20, 110, 90, half, 'Department', guess(columns, /department|dept|branch/i, 'Department')),
+      text(0, top, half, 20, 'EARNINGS', { ...HEAD }),
+      text(half + 20, top, half, 20, 'DEDUCTIONS', { ...HEAD }),
+      ...earn.flatMap(([label, expr], i) => [text(4, top + 26 + i * 20, half - 110, 16, label, { fontSize: 9 }), field(half - 104, top + 26 + i * 20, 100, 16, expr, { fontSize: 9, ...money })]),
+      ...deduct.flatMap(([label, expr], i) => [text(half + 24, top + 26 + i * 20, half - 110, 16, label, { fontSize: 9 }), field(w - 104, top + 26 + i * 20, 100, 16, expr, { fontSize: 9, ...money })]),
+      { ...defaultElement('rectangle', 0, top + 140), width: w, height: 34, ...BOX },
+      text(12, top + 148, 200, 18, 'NET PAY', { bold: true, fontSize: 13, vAlign: 'middle' }),
+      field(w - 212, top + 148, 200, 18, guess(columns, /net/i, '0'), { bold: true, fontSize: 14, vAlign: 'middle', ...money }),
+      text(0, top + 190, w, 14, 'This is a computer generated slip and needs no signature.', { fontSize: 8, color: GREY, italic: true }),
+      text(w - 180, top + 250, 180, 16, 'Accounts department', { align: 'center', fontSize: 9, borders: TOP_LINE }),
+      { ...defaultElement('break', 0, fullHeight(design) - 2), width: w },
+    ],
+  };
+  return design;
+}
+
+/** A purchase order: buyer and vendor, the items, the total; grouped by PO number when there is one. */
+function purchaseOrder(columns, title) {
+  const design = base(A4);
+  const w = usableWidth(design);
+  const cols = [['Item', w - 290, 'left'], ['Qty', 70, 'right'], ['Unit price', 100, 'right'], ['Amount', 120, 'right']];
+  const xs = lefts(cols);
+  const po = guessName(columns, /^(po|order)_?(no|number|id)?$/i);
+  const amount = guessName(columns, /amount|total|value/i);
+  design.groups = po ? [{ name: 'PO', field: po }] : [];
+  design.variables = amount ? [{ name: 'PoTotal', calculation: 'Sum', field: amount, ...(po ? { resetType: 'Group', resetGroup: 'PO' } : { resetType: 'Report', resetGroup: '' }) }] : [];
+  const header = {
+    height: 176,
+    elements: [
+      text(0, 0, 260, 30, 'PURCHASE ORDER', { bold: true, fontSize: 20, color: '#0f172a' }),
+      text(w - 300, 2, 300, 20, nameOr(title, 'Your company'), { align: 'right', bold: true, fontSize: 13 }),
+      text(w - 300, 22, 300, 14, 'Address · Phone · Tax no.', { align: 'right', fontSize: 8, color: GREY }),
+      ...labelRow(0, 44, 80, 260, 'PO number', po ? `$F{${po}}` : 'PO-0001'),
+      ...labelRow(0, 62, 80, 260, 'Date', guess(columns, /date/i, '$V{CURRENT_DATE}'), { pattern: 'dd/MM/yyyy' }),
+      { ...defaultElement('rectangle', 0, 88), width: Math.floor(w / 2) - 8, height: 58, ...BOX },
+      text(8, 92, 200, 12, 'VENDOR', { fontSize: 8, bold: true, color: GREY }),
+      field(8, 106, Math.floor(w / 2) - 24, 16, guess(columns, /vendor|supplier/i, 'Vendor name'), { bold: true }),
+      { ...defaultElement('rectangle', Math.floor(w / 2) + 8, 88), width: Math.floor(w / 2) - 8, height: 58, ...BOX },
+      text(Math.floor(w / 2) + 16, 92, 200, 12, 'SHIP TO', { fontSize: 8, bold: true, color: GREY }),
+      text(Math.floor(w / 2) + 16, 106, Math.floor(w / 2) - 24, 30, 'Warehouse / delivery address', { fontSize: 9 }),
+      ...cols.map(([label, width, align], i) => text(xs[i], 154, width, 20, label, { ...HEAD, align })),
+    ],
+  };
+  design.bands.detail = {
+    height: 18,
+    elements: [
+      field(xs[0], 1, cols[0][1], 16, guess(columns, /item|product|description/i, 'Item'), { fontSize: 9, stretch: true }),
+      field(xs[1], 1, cols[1][1], 16, guess(columns, /qty|quantity/i, '0'), { fontSize: 9, align: 'right', pattern: '#,##0' }),
+      field(xs[2], 1, cols[2][1], 16, guess(columns, /price|rate/i, '0'), { fontSize: 9, align: 'right', pattern: '#,##0.00' }),
+      field(xs[3], 1, cols[3][1], 16, amount ? `$F{${amount}}` : '0', { fontSize: 9, align: 'right', pattern: '#,##0.00' }),
+    ],
+  };
+  const footer = {
+    height: 120,
+    elements: [
+      { ...defaultElement('line', 0, 2), width: w, height: 1, borderColor: '#94a3b8' },
+      text(w - 240, 8, 120, 20, 'Total', { bold: true, fontSize: 11, vAlign: 'middle', align: 'right' }),
+      amount ? field(w - 120, 8, 120, 20, '$V{PoTotal}', { bold: true, fontSize: 11, align: 'right', pattern: '#,##0.00', vAlign: 'middle', backColor: '#f1f5f9' })
+        : text(w - 120, 8, 120, 20, 'Total?', { italic: true, color: GREY, align: 'right' }),
+      text(0, 44, w - 260, 40, 'Terms: delivery within 14 days; payment 30 days after the goods and invoice are received.', { fontSize: 8, color: GREY }),
+      text(0, 96, 180, 16, 'Prepared by', { align: 'center', fontSize: 9, borders: TOP_LINE }),
+      text(w - 180, 96, 180, 16, 'Approved by', { align: 'center', fontSize: 9, borders: TOP_LINE }),
+      { ...defaultElement('break', 0, 118), width: w },
+    ],
+  };
+  wrapInGroup(design, po ? 'PO' : null, header, footer);
+  design.bands.pageFooter = { height: 24, elements: [pageNumber(w)] };
+  return design;
+}
+
+/** An offer / sanction letter (a bank's financing offer, a job offer): letterhead, a big title, the facts of the
+ *  offer as "label : value" rows (highlighted so they stand out), then the letter text. One letter per record. */
+function offerLetter(columns, title) {
+  const design = base(A4);
+  const w = usableWidth(design);
+  const h = fullHeight(design);
+  const list = (columns.length ? columns : ['Date', 'ApplicationNo', 'ApplicantName', 'CNIC', 'Address', 'Amount']).slice(0, 9);
+  const mark = { backColor: '#fef08a' };
+  const name = guess(columns, /name/i, 'Applicant name');
+  const rowsTop = 92;
+  const rowsEnd = rowsTop + list.length * 20;
+  design.bands.detail = {
+    height: h,
+    elements: [
+      { ...defaultElement('image', 0, 0), width: 70, height: 50 },
+      text(w - 260, 18, 260, 20, nameOr(title, 'Company Ltd.'), { align: 'right', bold: true, fontSize: 14 }),
+      { ...defaultElement('line', 0, 56), width: w, height: 1, borderColor: '#0f172a', borderWidth: 1.5 },
+      text(0, 64, w, 22, 'OFFER LETTER', { bold: true, fontSize: 16 }),
+      ...list.flatMap((c, i) => [
+        text(0, rowsTop + i * 20, 170, 18, `${c.split('.').pop().replace(/([a-z])([A-Z])/g, '$1 $2')}:`, { bold: true, fontSize: 11, vAlign: 'middle', ...mark }),
+        field(176, rowsTop + i * 20, w - 176, 18, `$F{${c}}`, { bold: true, fontSize: 11, vAlign: 'middle', ...(/date/i.test(c) ? { pattern: 'dd-MMM-yyyy' } : {}), ...(/amount|limit|loan/i.test(c) ? { pattern: '#,##0' } : {}) }),
+      ]),
+      field(0, rowsEnd + 18, w, 18, `"Dear " + ${name.startsWith('$F{') ? name : JSON.stringify(name)} + ","`, { bold: true, fontSize: 11 }),
+      field(0, rowsEnd + 46, w, 120, 'We are pleased to inform you that your application has been processed and, subject to further pre-requisites and the execution of a legally binding contract between us, we are able to offer you the amount above.\n\nThis offer is valid for sixty (60) days from the date of this letter. It is non-binding and subject to revision at our sole discretion.', { stretch: true, align: 'justified', fontSize: 11 }),
+      { ...defaultElement('line', 0, h - 110), width: 180, height: 1 },
+      text(0, h - 104, 220, 16, 'Authorised signatory', { bold: true }),
+      { ...defaultElement('line', w - 180, h - 110), width: 180, height: 1 },
+      text(w - 180, h - 104, 180, 16, 'Accepted by the applicant', { bold: true, align: 'right' }),
+      { ...defaultElement('break', 0, h - 2), width: w },
+    ],
+  };
+  return design;
+}
+
+/** An ID / membership card (credit-card size, 85.6 × 54 mm), one card per record. */
+function idCard(columns, title) {
+  const design = emptyDesign();
+  design.page = { width: 243, height: 153, margins: { top: 0, right: 0, bottom: 0, left: 0 }, sheetLayout: 'grid' };
+  const w = 243; const h = 153;
+  design.bands.detail = {
+    height: h,
+    elements: [
+      { ...defaultElement('rectangle', 0, 0), width: w, height: h, backColor: '#ffffff', borderColor: '#0f172a', borderWidth: 1 },
+      { ...defaultElement('rectangle', 0, 0), width: w, height: 34, backColor: '#0f172a', borderWidth: 0 },
+      text(10, 8, w - 20, 18, nameOr(title, 'Company name'), { bold: true, fontSize: 11, color: '#ffffff', vAlign: 'middle' }),
+      { ...defaultElement('image', 10, 44), width: 62, height: 76 },
+      field(82, 44, w - 92, 18, guess(columns, /name/i, 'Full name'), { bold: true, fontSize: 11 }),
+      field(82, 62, w - 92, 14, guess(columns, /designation|title|role|class/i, 'Designation'), { fontSize: 8, color: GREY }),
+      text(82, 82, 40, 12, 'ID', { fontSize: 7, color: GREY }),
+      field(122, 82, w - 132, 12, guess(columns, /^(id|code|no|number|emp_?id|roll_?no)$/i, '0001'), { fontSize: 8, bold: true }),
+      text(82, 96, 40, 12, 'Valid till', { fontSize: 7, color: GREY }),
+      field(122, 96, w - 132, 12, guess(columns, /valid|expir/i, '31/12/2027'), { fontSize: 8, bold: true, pattern: 'dd/MM/yyyy' }),
+      { ...defaultElement('barcode', w - 46, h - 44), width: 36, height: 36, barcodeType: 'qr', expression: guess(columns, /^(id|code|no|number)$/i, '"0001"'), showText: false },
+      { ...defaultElement('rectangle', 0, h - 8), width: w, height: 8, backColor: '#3355ff', borderWidth: 0 },
+      { ...defaultElement('break', 0, h - 1), width: w },
+    ],
+  };
+  return design;
+}
+
+/** A school report card: one per student (grouped), a row per subject with marks, then the total and percentage. */
+function reportCard(columns, title) {
+  const design = base(A4);
+  const w = usableWidth(design);
+  const student = guessName(columns, /^(student|name|student_?name|roll_?no)$/i) || guessName(columns, /name|student/i);
+  const marks = guessName(columns, /marks|obtained|score/i);
+  const total = guessName(columns, /total|max/i);
+  const cols = [['Subject', w - 300, 'left'], ['Total marks', 100, 'right'], ['Obtained', 100, 'right'], ['Grade', 100, 'center']];
+  const xs = lefts(cols);
+  const reset = student ? { resetType: 'Group', resetGroup: 'Student' } : { resetType: 'Report', resetGroup: '' };
+  design.groups = student ? [{ name: 'Student', field: student }] : [];
+  design.variables = [
+    ...(marks ? [{ name: 'Obtained', calculation: 'Sum', field: marks, ...reset }] : []),
+    ...(total ? [{ name: 'OutOf', calculation: 'Sum', field: total, ...reset }] : []),
+  ];
+  const header = {
+    height: 150,
+    elements: [
+      text(0, 0, w, 24, nameOr(title, 'School name'), { align: 'center', bold: true, fontSize: 16 }),
+      text(0, 26, w, 16, 'PROGRESS REPORT', { align: 'center', bold: true, fontSize: 11, color: GREY }),
+      { ...defaultElement('rectangle', 0, 54), width: w, height: 52, ...BOX },
+      ...labelRow(10, 60, 70, Math.floor(w / 2) - 10, 'Student', student ? `$F{${student}}` : 'Student name'),
+      ...labelRow(10, 80, 70, Math.floor(w / 2) - 10, 'Class', guess(columns, /class|grade_?level|section/i, 'Class')),
+      ...labelRow(Math.floor(w / 2) + 10, 60, 70, Math.floor(w / 2) - 20, 'Roll no.', guess(columns, /roll/i, '0001')),
+      ...labelRow(Math.floor(w / 2) + 10, 80, 70, Math.floor(w / 2) - 20, 'Term', guess(columns, /term|session|exam/i, 'Final term')),
+      ...cols.map(([label, width, align], i) => text(xs[i], 124, width, 20, label, { ...HEAD, align })),
+    ],
+  };
+  design.bands.detail = {
+    height: 18,
+    elements: [
+      field(xs[0], 1, cols[0][1], 16, guess(columns, /subject|course/i, 'Subject'), { fontSize: 10 }),
+      field(xs[1], 1, cols[1][1], 16, total ? `$F{${total}}` : '100', { fontSize: 10, align: 'right' }),
+      field(xs[2], 1, cols[2][1], 16, marks ? `$F{${marks}}` : '0', { fontSize: 10, align: 'right', bold: true }),
+      field(xs[3], 1, cols[3][1], 16, guess(columns, /grade/i, '-'), { fontSize: 10, align: 'center' }),
+    ],
+  };
+  const footer = {
+    height: 120,
+    elements: [
+      { ...defaultElement('line', 0, 2), width: w, height: 1, borderColor: '#94a3b8' },
+      text(xs[0], 8, cols[0][1], 20, 'Total', { bold: true, vAlign: 'middle' }),
+      total ? field(xs[1], 8, cols[1][1], 20, '$V{OutOf}', { bold: true, align: 'right', vAlign: 'middle' }) : text(xs[1], 8, cols[1][1], 20, ''),
+      marks ? field(xs[2], 8, cols[2][1], 20, '$V{Obtained}', { bold: true, align: 'right', vAlign: 'middle', backColor: '#f1f5f9' }) : text(xs[2], 8, cols[2][1], 20, ''),
+      marks && total ? field(xs[3], 8, cols[3][1], 20, '$V{Obtained} * 100 / $V{OutOf}', { bold: true, align: 'center', pattern: "0.0'%'", vAlign: 'middle' }) : text(xs[3], 8, cols[3][1], 20, ''),
+      text(0, 84, 160, 16, 'Class teacher', { align: 'center', fontSize: 9, borders: TOP_LINE }),
+      text(w - 160, 84, 160, 16, 'Principal', { align: 'center', fontSize: 9, borders: TOP_LINE }),
+      { ...defaultElement('break', 0, 118), width: w },
+    ],
+  };
+  wrapInGroup(design, student ? 'Student' : null, header, footer);
+  return design;
+}
+
+/** A one-page summary: big numbers (records, total, average) on top, a chart, then the rows. */
+function summaryPage(columns, title) {
+  const design = base(A4, 'mixed');
+  const w = usableWidth(design);
+  const list = (columns.length ? columns : ['Category', 'Amount']).slice(0, 5);
+  const amount = guessName(columns, /amount|total|sales|revenue|value|qty/i);
+  const category = guessName(columns, /category|type|region|branch|segment|name/i) || list[0];
+  design.variables = amount ? [{ name: 'Total', calculation: 'Sum', field: amount, resetType: 'Report', resetGroup: '' },
+    { name: 'Average', calculation: 'Average', field: amount, resetType: 'Report', resetGroup: '' }] : [];
+  const kw = Math.floor((w - 24) / 3);
+  const kpi = (i, label, expression, pattern) => [
+    { ...defaultElement('rectangle', i * (kw + 12), 52), width: kw, height: 62, backColor: i === 0 ? '#0f172a' : '#f8fafc', borderColor: '#0f172a', borderWidth: 1 },
+    text(i * (kw + 12) + 10, 58, kw - 20, 14, label, { fontSize: 8, bold: true, color: i === 0 ? '#cbd5e1' : GREY }),
+    field(i * (kw + 12) + 10, 74, kw - 20, 32, expression, { fontSize: 22, bold: true, pattern, color: i === 0 ? '#ffffff' : '#0f172a', evaluationTime: 'Report' }),
+  ];
+  const cw = Math.floor(w / list.length);
+  design.bands.title = {
+    height: 330,
+    elements: [
+      text(0, 0, w - 160, 30, nameOr(title, 'Summary'), { bold: true, fontSize: 20 }),
+      field(w - 160, 8, 160, 14, '$V{CURRENT_DATE}', { align: 'right', fontSize: 8, color: GREY, pattern: "'As of' dd MMM yyyy" }),
+      ...kpi(0, 'RECORDS', '$V{REPORT_COUNT}', '#,##0'),
+      ...kpi(1, 'TOTAL', amount ? '$V{Total}' : '0', '#,##0'),
+      ...kpi(2, 'AVERAGE', amount ? '$V{Average}' : '0', '#,##0.0'),
+      { ...defaultElement('chart', 0, 130), width: w, height: 170, chartType: 'bar', categoryField: category || '', valueField: amount || '', aggregate: 'Sum', title: '' },
+      ...list.map((c, i) => text(i * cw, 308, cw, 20, c.split('.').pop(), { ...HEAD, align: i ? 'right' : 'left' })),
+    ],
+  };
+  design.bands.detail = {
+    height: 18,
+    elements: list.map((c, i) => field(i * cw, 1, cw, 16, `$F{${c}}`, { fontSize: 9, align: i ? 'right' : 'left' })),
+  };
+  design.bands.pageFooter = { height: 24, elements: [pageNumber(w)] };
+  return design;
+}
+
 export const TEMPLATES = [
   { id: 'blank', name: 'Blank A4', text: 'An empty portrait page with Title, Detail and Page Footer. Design everything yourself.', needsFields: false, build: () => blank(A4) },
   { id: 'blank-landscape', name: 'Blank A4 landscape', text: 'An empty landscape page.', needsFields: false, build: () => blank(A4_LANDSCAPE) },
@@ -323,6 +580,20 @@ export const TEMPLATES = [
   { id: 'challan', name: 'Fee challan / voucher', text: 'Bank, office and customer copy side by side on one landscape page — one per record.', needsFields: false, build: challan },
   { id: 'statement', name: 'Account statement', text: 'One statement per account: every entry with a running balance and the closing balance.', needsFields: false, build: statement, hasRoles: true },
   { id: 'certificate', name: 'Certificate / image page', text: 'Landscape page with a border in the Background band and big centered text. One per record.', needsFields: false, build: certificate },
+  { id: 'offer', name: 'Offer letter', text: 'A bank or job offer: big title, the facts as highlighted “label : value” rows, then the letter. One per record.', needsFields: false, build: offerLetter },
+  { id: 'salary', name: 'Salary slip', text: 'Employee, month, earnings and deductions side by side, net pay. One slip per employee.', needsFields: false, build: salarySlip },
+  { id: 'po', name: 'Purchase order', text: 'Vendor, ship-to, items and the total — one order per PO number.', needsFields: false, build: purchaseOrder },
+  { id: 'idcard', name: 'ID card', text: 'Credit-card size with photo, name, ID, valid-till date and a QR code. One card per record.', needsFields: false, build: idCard },
+  { id: 'reportcard', name: 'Report card', text: 'One per student: a row per subject, total and percentage, signatures.', needsFields: false, build: reportCard },
+  { id: 'summary', name: 'Summary with KPIs', text: 'Big numbers (records, total, average), a bar chart, then the rows.', needsFields: false, build: summaryPage },
+];
+
+/** Groups of the gallery, in order. */
+export const TEMPLATE_GROUPS = [
+  ['Start', ['blank', 'blank-landscape', 'table', 'form', 'summary']],
+  ['Letters', ['letter', 'offer', 'certificate']],
+  ['Business', ['invoice', 'po', 'statement', 'challan', 'salary']],
+  ['People', ['idcard', 'reportcard']],
 ];
 
 export function applyTemplate(id, columns, title, previous, options) {

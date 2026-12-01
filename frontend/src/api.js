@@ -121,6 +121,12 @@ export const api = {
   updateQuery: (id, query) => request(`/api/query/saved/${encodeURIComponent(id)}`, { method: 'PUT', body: query }),
   deleteQuery: (id) => request(`/api/query/saved/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   queryPeople: () => request('/api/query/saved/people'),
+  // Designer → Choose a layout → My layouts / Team layouts
+  layouts: () => request('/api/designer/layouts'),
+  layout: (id) => request(`/api/designer/layouts/${encodeURIComponent(id)}`),
+  saveLayout: (layout) => request('/api/designer/layouts', { method: 'POST', body: layout }),
+  updateLayout: (id, layout) => request(`/api/designer/layouts/${encodeURIComponent(id)}`, { method: 'PUT', body: layout }),
+  deleteLayout: (id) => request(`/api/designer/layouts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   mongoFind: (body) => request('/api/query/mongo/find', { method: 'POST', body }),
   mongoAggregate: (body) => request('/api/query/mongo/aggregate', { method: 'POST', body }),
   mongoFields: (connectionId, collection) => request('/api/query/mongo/fields', { method: 'POST', body: { connectionId, collection } }),

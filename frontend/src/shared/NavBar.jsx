@@ -5,10 +5,12 @@ import '../../../ui/brand/navbar.css';
 import { useBrand } from './brand.js';
 import { signOut, useMe } from './session.js';
 import AccountDialog from './AccountDialog.jsx';
-import ThemeMenu from './ThemeMenu.jsx';
+import ThemeMenu, { useLook } from './ThemeMenu.jsx';
 import TeamBar from './TeamBar.jsx';
 import { SetupAdminChip } from './SetupAdmin.jsx';
 import { copyrightLine } from './SiteFooter.jsx';
+import './motion3d.js';
+import { ShortcutsOverlay, showShortcuts } from './shortcuts.jsx';
 
 const ICONS = {
   home: 'M3 11l9-8 9 8M5.5 9.5V20h13V9.5M10 20v-6h4v6',
@@ -55,10 +57,27 @@ export const NAV_APPS = [
   { href: '/admin', right: 'admin', label: 'Admin', icon: 'admin', text: 'Users, API keys, data sources, system DB' },
 ];
 
-// Slim bar: icons only and a lower bar, so the Designer canvas gets more room. Kept per browser.
-const readSlim = () => { try { return localStorage.getItem('nav-slim') === '1'; } catch { return false; } };
-const showSlim = (slim) => { document.documentElement.dataset.nav = slim ? 'slim' : ''; };
-showSlim(readSlim());
+// The bar rests slim (icons only, 40px, more room for the page) and opens over the page while the mouse is on it or
+// the keyboard focus is in it. Opening never moves the page: the extra height hangs over it.
+const OPEN_DELAY = 120;     // ms: a mouse passing over the bar on its way does not open it
+const CLOSE_DELAY = 380;    // ms: a short slip off the bar does not close it
+
+/** Day / night in one click (the Theme menu keeps the other choices: system, colours, spacing). */
+export function DayNight() {
+  const [look, saveLook] = useLook();
+  const dark = look.mode === 'dark' || (look.mode === 'system' && window.ReportingLook?.isDark());
+  const label = dark ? 'Day mode (light)' : 'Night mode (dark)';
+  return (
+    <button type="button" className={`fx-icon-btn fx-daynight ${dark ? 'is-dark' : ''}`} onClick={() => saveLook({ mode: dark ? 'light' : 'dark' })}
+      title={`${label} · Alt+Shift+D`} aria-label={label} aria-keyshortcuts="Alt+Shift+D" data-shortcut="daynight">
+      <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+        <g className="dn-sun"><circle cx="12" cy="12" r="4.2" fill="currentColor" />
+          <path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></g>
+        <path className="dn-moon" d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="currentColor" />
+      </svg>
+    </button>
+  );
+}
 
 const initials = (name = '') => name.split(/[\s._-]+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || '?';
 
@@ -95,6 +114,7 @@ function UserMenu({ me }) {
             <div><b>{me.username}</b><small>{(me.rights || []).length} of 5 parts</small><br /><span className="fx-badge">{me.superAdmin ? 'Super admin' : isAdmin ? 'Admin' : me.role === 'designer' ? 'Designer' : 'User'}</span></div>
           </div>
           <button type="button" role="menuitem" onClick={() => { setOpen(false); setAccount('open'); }}><Icon name="key" />My account and password</button>
+          <button type="button" role="menuitem" onClick={() => { setOpen(false); showShortcuts(); }}><Icon name="api" />Keyboard shortcuts<kbd className="fx-kbd">?</kbd></button>
           {isAdmin && <a role="menuitem" href="/admin#developer"><Icon name="api" />API, Postman and curl</a>}
           {isAdmin && <a role="menuitem" href="/admin#keys"><Icon name="key" />API keys</a>}
           {me.superAdmin && <a role="menuitem" href="/admin#branding"><Icon name="brand" />Name and logo</a>}
@@ -118,17 +138,23 @@ export default function NavBar({ current, context, children }) {
     try { localStorage.setItem('last-part', current.slice(1)); } catch { /* storage off */ }
   }, [current]);
   const [open, setOpen] = useState(false);
-  const [slim, setSlim] = useState(readSlim);
-  useEffect(() => {
-    showSlim(slim);
-    try { localStorage.setItem('nav-slim', slim ? '1' : '0'); } catch { /* storage off */ }
-  }, [slim]);
+  const [wide, setWide] = useState(false);
+  const timer = useRef(0);
+  const later = (value, wait) => { window.clearTimeout(timer.current); timer.current = window.setTimeout(() => setWide(value), wait); };
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const bar = useRef(null);
+  // A menu of the bar (account, theme) keeps it open; so does the keyboard focus anywhere in it.
+  const stayOpen = () => Boolean(bar.current?.querySelector('[aria-expanded="true"]')) || bar.current?.contains(document.activeElement);
   const me = useMe();
   const brand = useBrand();
   const apps = me ? [HOME, ...NAV_APPS.filter((app) => me.rights?.includes(app.right))] : [];
   const here = [HOME, ...NAV_APPS].find((app) => app.href === current);
   return (
-    <header className={`fx-nav ${open ? 'open' : ''} ${slim ? 'slim' : ''}`}>
+    <header ref={bar} className={`fx-nav slim ${wide ? 'wide' : ''} ${open ? 'open' : ''}`}
+      onPointerEnter={(e) => { if (e.pointerType === 'mouse') later(true, OPEN_DELAY); }}
+      onPointerLeave={(e) => { if (e.pointerType === 'mouse' && !stayOpen()) later(false, CLOSE_DELAY); }}
+      onFocus={() => later(true, 0)}
+      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) later(false, CLOSE_DELAY); }}>
       <a className="fx-brand" href="/" title={`${brand.name} — home`}>
         <Logo />
         <span className="fx-name"><b>{brand.first}{brand.second && <span>{brand.second}</span>}</b><small>{here ? here.label : brand.tagline}</small></span>
@@ -137,7 +163,7 @@ export default function NavBar({ current, context, children }) {
       {apps.length > 0 && <span className="fx-divider" aria-hidden="true" />}
       <nav className="fx-links" id="fx-links" aria-label="Main navigation">
         {apps.map((app) => (
-          <a key={app.href} href={app.href} className={`fx-link ${app.href === current ? 'on' : ''}`} aria-current={app.href === current ? 'page' : undefined} title={slim ? `${app.label}: ${app.text}` : app.text}>
+          <a key={app.href} href={app.href} className={`fx-link ${app.href === current ? 'on' : ''}`} aria-current={app.href === current ? 'page' : undefined} title={`${app.label}: ${app.text}`}>
             <Icon name={app.icon} /><span>{app.label}</span>
           </a>
         ))}
@@ -147,15 +173,11 @@ export default function NavBar({ current, context, children }) {
         {children}
         {me?.temporary && <SetupAdminChip me={me} />}
         {me && <TeamBar app={here?.icon || 'server'} />}
+        <DayNight />
         <ThemeMenu />
-        <button type="button" className="fx-icon-btn fx-slim-btn" aria-pressed={slim} onClick={() => setSlim(!slim)}
-          title={slim ? 'Full bar: names next to the icons' : 'Slim bar: icons only, more room for the page'} aria-label={slim ? 'Full navigation bar' : 'Slim navigation bar'}>
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d={slim ? 'M7 10l5 5 5-5' : 'M7 14l5-5 5 5'} />
-          </svg>
-        </button>
         <UserMenu me={me} />
       </div>
+      <ShortcutsOverlay />
     </header>
   );
 }

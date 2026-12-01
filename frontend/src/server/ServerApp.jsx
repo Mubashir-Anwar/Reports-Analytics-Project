@@ -5,7 +5,8 @@ import ContextMenu from '../ContextMenu.jsx';
 import { Notice, Topbar } from '../portal/Shell.jsx';
 import DataSourcesPanel from '../shared/DataSourcesPanel.jsx';
 import { useBrand } from '../shared/brand.js';
-import PixelField from '../shared/PixelField.jsx';
+import Voxel3D from '../shared/Voxel3D.jsx';
+import { useShortcuts } from '../shared/shortcuts.jsx';
 import { Breadcrumbs, FolderDeleteDialog, FolderTree, NewFolderDialog, SubfolderTiles } from '../shared/folders.jsx';
 import PermissionsDialog from './PermissionsDialog.jsx';
 import ServerGuide, { markPermissionsSet, readGuideHidden, showGuideAgain } from './ServerGuide.jsx';
@@ -120,7 +121,7 @@ function LoginShell({ children }) {
           <h2>Every number,<br />in its place<span className="px-caret" aria-hidden="true" /></h2>
         </div>
         <figure className="pxl-chart px-in-2">
-          <PixelField cell={12} gap={3} bars={14} label="An animated sample chart made of pixels" />
+          <Voxel3D bars={10} rows={3} label="A sample 3D chart made of pixels, turning slowly" />
           <figcaption className="px-kicker">Sample chart · not your data</figcaption>
         </figure>
         <ol className="pxl-apps">
@@ -628,6 +629,7 @@ function SideResizer({ width, onWidth }) {
 }
 
 export default function ServerApp() {
+  useShortcuts('Server', [['Ctrl + C', 'Copy the chosen report'], ['Ctrl + X', 'Cut the chosen report'], ['Ctrl + V', 'Paste it into the open folder'], ['← →', 'Resize the side panel (on its handle)']]);
   const [user, setUser] = useState(undefined); // undefined = checking, null = signed out
   const [loginMessage, setLoginMessage] = useState(() => (new URLSearchParams(window.location.search).get('reason') === 'elsewhere'
     ? { text: 'You were signed out here because your account signed in on another browser (one account works in one browser at a time). Sign in again to continue here; the other browser will then be signed out.', kind: 'error' }

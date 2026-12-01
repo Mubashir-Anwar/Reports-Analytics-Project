@@ -510,7 +510,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 .q-hero-facts { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 0; padding: 0; }
 .q-hero-facts li { padding: 4px 10px; border: 1.5px solid var(--text); border-radius: 4px; background: var(--panel); font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
 .q-hero-facts b { color: var(--text); }
-.q-hero-art { display: block; width: 220px; height: 120px; }
+.q-hero-art { display: block; width: 280px; height: 150px; }
 .q-hero-art .px-field { height: 100%; }
 .q-hero-badge, .q-wave { display: none; }
 .q-home-grid { gap: 16px; margin-top: 22px; }

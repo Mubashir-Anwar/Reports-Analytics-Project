@@ -201,21 +201,53 @@ details.fx-user > summary::-webkit-details-marker { display: none; }
 @media (max-width: 1280px) { .fx-context { display: none; } }
 @media (max-width: 1180px) { .fx-link:not(.on) span { display: none; } .fx-link:not(.on) { padding: 0 10px; } .fx-user-name { display: none; } }
 
-/* slim bar (the ⌃ button; kept per browser): icons only, 40px high */
-.fx-nav.slim { height: 40px; gap: 8px; padding: 0 10px; }
-.fx-nav.slim .fx-name small, .fx-nav.slim .fx-link span, .fx-nav.slim .fx-user-name, .fx-nav.slim .fx-caret, .fx-nav.slim .fx-context { display: none; }
-.fx-nav.slim .fx-logo { width: 24px; height: 24px; }
-.fx-nav.slim .fx-name b { font-size: 13px; }
-.fx-nav.slim .fx-link { height: 30px; padding: 0 9px; }
-.fx-nav.slim .fx-icon-btn, .fx-nav.slim .theme-toggle, .fx-nav.slim .lk-btn { width: 30px; height: 30px; }
-.fx-nav.slim .fx-user-btn { height: 30px; padding: 0 4px; }
-.fx-nav.slim .fx-user-btn .fx-avatar { width: 22px; height: 22px; font-size: 10px; }
-.fx-nav.slim .fx-divider { height: 18px; }
+/* The React pages' bar rests slim (icons only, 40px) and opens while the mouse or the keyboard focus is on it
+   (NavBar.jsx adds .wide). It opens over the page: the extra 12px hang below (negative margin), nothing moves. */
+.fx-nav.slim { height: 40px; gap: 8px; padding: 0 10px; perspective: 900px;
+  transition: height .22s cubic-bezier(.2,.8,.2,1), margin-bottom .22s cubic-bezier(.2,.8,.2,1), box-shadow .22s; }
+.fx-nav.slim:not(.wide) .fx-name small, .fx-nav.slim:not(.wide) .fx-link span, .fx-nav.slim:not(.wide) .fx-user-name,
+.fx-nav.slim:not(.wide) .fx-caret, .fx-nav.slim:not(.wide) .fx-context { display: none; }
+.fx-nav.slim:not(.wide) .fx-logo { width: 24px; height: 24px; }
+.fx-nav.slim:not(.wide) .fx-name b { font-size: 13px; }
+.fx-nav.slim:not(.wide) .fx-link { height: 30px; padding: 0 9px; }
+.fx-nav.slim:not(.wide) .fx-icon-btn, .fx-nav.slim:not(.wide) .theme-toggle, .fx-nav.slim:not(.wide) .lk-btn { width: 30px; height: 30px; }
+.fx-nav.slim:not(.wide) .fx-user-btn { height: 30px; padding: 0 4px; }
+.fx-nav.slim:not(.wide) .fx-user-btn .fx-avatar { width: 22px; height: 22px; font-size: 10px; }
+.fx-nav.slim:not(.wide) .fx-divider { height: 18px; }
+.fx-nav.slim:not(.wide) .fx-link.on::after { bottom: -5px; }
+.fx-nav.slim.wide { height: 52px; margin-bottom: -12px; box-shadow: 0 14px 0 -8px rgb(12 20 37 / .35), 0 18px 30px rgb(12 20 37 / .28); }
+/* opening: the names fold down out of the bar, one after the other (a small 3D turn on the X axis) */
+.fx-nav.slim.wide .fx-link span, .fx-nav.slim.wide .fx-name small, .fx-nav.slim.wide .fx-user-name {
+  display: inline-block; transform-origin: 50% 0; animation: fx-fold-in .28s cubic-bezier(.2,.8,.2,1) backwards; }
+.fx-nav.slim.wide .fx-link:nth-child(2) span { animation-delay: 30ms; }
+.fx-nav.slim.wide .fx-link:nth-child(3) span { animation-delay: 60ms; }
+.fx-nav.slim.wide .fx-link:nth-child(4) span { animation-delay: 90ms; }
+.fx-nav.slim.wide .fx-link:nth-child(5) span { animation-delay: 120ms; }
+.fx-nav.slim.wide .fx-link:nth-child(6) span { animation-delay: 150ms; }
+@keyframes fx-fold-in { from { opacity: 0; transform: rotateX(-80deg) translateY(-4px); } }
+/* links lift in 3D under the mouse */
+.fx-nav .fx-link { transform-style: preserve-3d; transition: background .15s, color .15s, transform .18s; }
+.fx-nav .fx-link:hover { transform: translateZ(14px) rotateX(8deg); }
+.fx-nav .fx-link svg { transition: transform .18s; }
+.fx-nav .fx-link:hover svg { transform: translateZ(10px) scale(1.12); }
+
+/* Day / night: the sun sets as the moon rises */
+.fx-daynight svg { overflow: visible; }
+.fx-daynight .dn-sun, .fx-daynight .dn-moon { transform-origin: 12px 12px; transition: transform .45s cubic-bezier(.3,1.4,.5,1), opacity .3s; }
+.fx-daynight .dn-sun { color: #ffd84d; }
+.fx-daynight .dn-moon { opacity: 0; transform: rotate(-90deg) scale(.4); color: #c7d2fe; }
+.fx-daynight.is-dark .dn-sun { opacity: 0; transform: rotate(90deg) scale(.4); }
+.fx-daynight.is-dark .dn-moon { opacity: 1; transform: none; }
+
 @media (max-width: 640px) {
-  .fx-slim-btn { display: none; }
-  .fx-nav.slim { height: 52px; }
+  .fx-nav.slim, .fx-nav.slim.wide { height: 52px; margin-bottom: 0; box-shadow: none; }
   .fx-nav.slim .fx-links { top: 52px; }
-  .fx-nav.slim .fx-link span { display: inline; }
+  .fx-nav.slim .fx-link span { display: inline; animation: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fx-nav.slim, .fx-nav .fx-link, .fx-nav .fx-link svg, .fx-daynight .dn-sun, .fx-daynight .dn-moon { transition: none; }
+  .fx-nav.slim.wide .fx-link span, .fx-nav.slim.wide .fx-name small, .fx-nav.slim.wide .fx-user-name { animation: none; }
+  .fx-nav .fx-link:hover, .fx-nav .fx-link:hover svg { transform: none; }
 }
 
 .fx-menu-copy { padding: 8px 10px 4px; border-top: 1px dashed var(--fx-menu-line); color: var(--fx-menu-muted); font-family: ui-monospace, Consolas, monospace; font-size: 10.5px; }
