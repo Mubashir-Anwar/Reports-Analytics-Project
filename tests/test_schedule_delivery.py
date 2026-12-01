@@ -2,6 +2,7 @@
 import email
 import email.policy
 import json
+import os
 import sys
 import threading
 from datetime import datetime, timedelta, timezone
@@ -48,6 +49,38 @@ def test_targets_are_checked_and_secrets_kept_apart(monkeypatch, tmp_path):
         delivery.clean_targets([{"type": "folder", "folder": str(tmp_path / "other")}], is_admin=True)
     ok, _ = delivery.clean_targets([{"type": "folder", "folder": str(tmp_path / "allowed" / "daily")}], is_admin=True)
     assert ok[0]["folder"].endswith("daily")
+
+
+def _link(target, link):
+    """A folder link: a symlink, or on Windows without the right to make one, a junction."""
+    try:
+        os.symlink(target, link, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        try:
+            import _winapi
+            _winapi.CreateJunction(str(target), str(link))
+        except (ImportError, OSError):
+            pytest.skip("this system does not let the test make a folder link")
+
+
+def test_a_link_inside_an_allowed_folder_cannot_lead_outside(monkeypatch, tmp_path):
+    allowed, outside = tmp_path / "allowed", tmp_path / "outside"
+    allowed.mkdir()
+    outside.mkdir()
+    _link(outside, allowed / "escape")
+    monkeypatch.setenv("REPORTING_DELIVERY_FOLDERS", str(allowed))
+    with pytest.raises(ValueError, match="inside one of"):
+        delivery.clean_targets([{"type": "folder", "folder": str(allowed / "escape" / "daily")}], is_admin=True)
+    with pytest.raises(ValueError, match="inside one of"):
+        delivery.clean_targets([{"type": "folder", "folder": str(allowed / ".." / "outside")}], is_admin=True)
+    # a folder saved while it was a plain folder, then swapped for a link: the delivery checks again
+    (allowed / "daily").mkdir()
+    ok, _ = delivery.clean_targets([{"type": "folder", "folder": str(allowed / "daily")}], is_admin=True)
+    (allowed / "daily").rmdir()
+    _link(outside, allowed / "daily")
+    with pytest.raises(ValueError, match="inside one of"):
+        delivery._send_folder(ok[0], "report.pdf", b"%PDF")
+    assert not list(outside.iterdir())
 
 
 def test_folder_and_api_delivery(monkeypatch, tmp_path):
