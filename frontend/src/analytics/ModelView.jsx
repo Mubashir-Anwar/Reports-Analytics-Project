@@ -6,13 +6,14 @@
 // Card positions are kept in this browser.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { bi, KIND_ICON } from './api.js';
+import { ModelCheck, RelationshipTable, demoLabel, typeLabel } from './MultiSource.jsx';
 
 const LAYOUT_KEY = 'bi-model-layout';
 const CARD_W = 230;
 const HEAD_H = 46;
 const ROW_H = 24;
 const SHOWN = 12;
-const CARDINALITIES = [['many-to-one', 'Many to one (*:1)'], ['one-to-one', 'One to one (1:1)'], ['one-to-many', 'One to many (1:*)'], ['many-to-many', 'Many to many (*:*)']];
+const CARDINALITIES = [['many-to-one', 'Many to one (*:1)'], ['one-to-one', 'One to one (1:1)'], ['one-to-many', 'One to many (1:*)'], ['many-to-many', 'Many to many (*:*) — no totals']];
 const ENDS = { 'many-to-one': ['*', '1'], 'one-to-one': ['1', '1'], 'one-to-many': ['1', '*'], 'many-to-many': ['*', '*'] };
 
 function loadLayout() {
@@ -51,7 +52,43 @@ function CheckResult({ check, names }) {
   );
 }
 
-export default function ModelView({ datasets, relationships, mayModel, notify, onChanged }) {
+const narrow = () => typeof window !== 'undefined' && window.matchMedia?.('(max-width: 760px)').matches;
+
+/** Where a dataset's data comes from: its data adapter's name and database type (never its address). */
+function sourceOf(d, adapters) {
+  if (d.sourceKind === 'pipeline') return 'Pipeline';
+  if (d.sourceKind === 'python') return 'Python script';
+  const found = adapters.find((a) => a.id === d.connectionId);
+  if (found) return `${found.name} · ${typeLabel(found.type)}`;
+  return d.sample ? demoLabel(d) : d.connectionId || '';
+}
+
+/** Relate two columns without dragging (keyboard, screen readers, touch). */
+function RelateForm({ datasets, onStart }) {
+  const [form, setForm] = useState({ fromDataset: '', fromColumn: '', toDataset: '', toColumn: '' });
+  const cols = (id) => datasets.find((d) => d.id === id)?.columns.filter((c) => !c.hidden) || [];
+  const set = (change) => setForm((f) => ({ ...f, ...change }));
+  const ok = form.fromDataset && form.fromColumn && form.toDataset && form.toColumn && form.fromDataset !== form.toDataset;
+  return (
+    <form className="card relate-form" onSubmit={(e) => { e.preventDefault(); if (ok) onStart(form); }}>
+      <p className="eyebrow">Add a relationship</p>
+      <div className="relate-grid">
+        <label className="field"><span>From dataset (many side)</span>
+          <select value={form.fromDataset} onChange={(e) => set({ fromDataset: e.target.value, fromColumn: '' })}><option value="">Choose…</option>{datasets.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+        <label className="field"><span>Key column</span>
+          <select value={form.fromColumn} onChange={(e) => set({ fromColumn: e.target.value })} disabled={!form.fromDataset}><option value="">Choose…</option>{cols(form.fromDataset).map((c) => <option key={c.name} value={c.name}>{c.label || c.name} ({c.kind})</option>)}</select></label>
+        <label className="field"><span>To dataset (the list)</span>
+          <select value={form.toDataset} onChange={(e) => set({ toDataset: e.target.value, toColumn: '' })}><option value="">Choose…</option>{datasets.filter((d) => d.id !== form.fromDataset).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+        <label className="field"><span>Matching column</span>
+          <select value={form.toColumn} onChange={(e) => set({ toColumn: e.target.value })} disabled={!form.toDataset}><option value="">Choose…</option>{cols(form.toDataset).map((c) => <option key={c.name} value={c.name}>{c.label || c.name} ({c.kind})</option>)}</select></label>
+      </div>
+      <button type="submit" className="btn small primary" disabled={!ok}>Check the keys</button>
+    </form>
+  );
+}
+
+export default function ModelView({ datasets, relationships, mayModel, notify, onChanged, adapters = [] }) {
+  const [mode, setMode] = useState(() => (narrow() ? 'list' : 'diagram'));
   const ready = datasets.filter((d) => d.columns.length);
   const [layout, setLayout] = useState(loadLayout);
   const [expanded, setExpanded] = useState({});
@@ -196,6 +233,10 @@ export default function ModelView({ datasets, relationships, mayModel, notify, o
   const update = async (patch) => {
     try { await bi.updateRelationship(current.id, patch); onChanged(); notify('Relationship changed.', 'ok'); } catch (e) { notify(e.message, 'error'); }
   };
+  const toggle = async (rel, active) => {
+    try { await bi.updateRelationship(rel.id, { active }); onChanged(); notify(active ? 'Relationship turned on.' : 'Relationship turned off.', 'ok'); } catch (e) { notify(e.message, 'error'); }
+  };
+  const sourcesUsed = new Set(ready.map((d) => sourceOf(d, adapters)).filter(Boolean));
   const remove = async (rel) => {
     if (!window.confirm(`Remove the relationship ${name(rel.fromDataset)}[${rel.fromColumn}] → ${name(rel.toDataset)}[${rel.toColumn}]? Visuals using fields of both datasets stop working.`)) return;
     try { await bi.unrelate(rel.id); setSelected(null); setCheck(null); onChanged(); } catch (error) { notify(error.message, 'error'); }
@@ -236,15 +277,34 @@ export default function ModelView({ datasets, relationships, mayModel, notify, o
     <div className="stack model">
       <div className="page-head">
         <div><p className="eyebrow">Model</p><h1>Datasets and relationships</h1>
-          <p className="muted">{mayModel ? 'Drag a column onto the matching column of another table to relate them; click a line to change or check it. ' : ''}A relationship lets one visual, DAX query or filter use fields of both tables — even when they come from different databases.</p></div>
+          <p className="muted">{mayModel ? 'Drag a column onto the matching column of another table to relate them; click a line to change or check it. ' : ''}A relationship lets one visual, query or filter use fields of both tables — even when they come from different databases.</p></div>
         <div className="row">
+          <div className="seg" role="group" aria-label="Show the model as">
+            <button type="button" className={`btn small ${mode === 'diagram' ? 'on' : ''}`} aria-pressed={mode === 'diagram'} onClick={() => setMode('diagram')}>Diagram</button>
+            <button type="button" className={`btn small ${mode === 'list' ? 'on' : ''}`} aria-pressed={mode === 'list'} onClick={() => setMode('list')}>List</button>
+          </div>
           {mayModel && ready.length >= 2 && <button type="button" className="btn" onClick={loadSuggestions} disabled={busy}>{busy && !draft ? 'Looking…' : '✦ Suggestions'}</button>}
-          <button type="button" className="btn" onClick={autoLayout} title="Lists (branches, products) to the right of the tables that point at them">Arrange</button>
+          {mode === 'diagram' && <button type="button" className="btn" onClick={autoLayout} title="Lists (branches, products) to the right of the tables that point at them">Arrange</button>}
         </div>
       </div>
 
-      <div className="model-wrap">
-        <div className="model-canvas" ref={canvas} aria-label="Model diagram">
+      {sourcesUsed.size > 1 && relationships.length === 0 && (
+        <p className="notice" role="status">These datasets come from {sourcesUsed.size} data sources ({[...sourcesUsed].join(', ')}). To use their fields together in one visual,
+          relate them on a shared key column: use Suggestions, drag a column onto another, or “Add a relationship” in the List view.</p>
+      )}
+      <div className={`model-wrap ${mode}`}>
+        {mode === 'list' ? (
+          <div className="model-list stack">
+            <RelationshipTable datasets={datasets} relationships={relationships} adapters={adapters} mayModel={mayModel}
+              onSelect={select} onToggle={toggle} onDelete={remove} />
+            {mayModel && ready.length >= 2 && <RelateForm datasets={ready} onStart={startDraft} />}
+            <div className="model-sources">
+              <p className="eyebrow">Datasets</p>
+              <ul className="rel-list compact">{ready.map((d) => <li key={d.id}><b>{d.name}</b> <small className="muted">· {sourceOf(d, adapters) || 'unknown source'} · {(d.rowCount || 0).toLocaleString()} rows · {d.columns.length} columns</small></li>)}</ul>
+            </div>
+          </div>
+        ) : (
+        <div className="model-canvas" ref={canvas} aria-label="Model diagram (use the List view with a keyboard or screen reader)">
           <div className="model-plane" style={{ width, height }}>
             <svg className="model-lines" width={width} height={height} aria-hidden="false">
               {relationships.map(line)}
@@ -254,6 +314,7 @@ export default function ModelView({ datasets, relationships, mayModel, notify, o
               <section key={d.id} className="model-table" style={{ left: x, top: y, width: CARD_W }}>
                 <header onMouseDown={(e) => moveCard(e, d.id)} title="Drag to move">
                   <b>{d.name}</b><small>{(d.rowCount || 0).toLocaleString()} rows · {d.columns.length} columns</small>
+                  {sourceOf(d, adapters) && <small className="model-src">{sourceOf(d, adapters)}</small>}
                 </header>
                 <ul>
                   {shown.map((c) => (
@@ -274,6 +335,7 @@ export default function ModelView({ datasets, relationships, mayModel, notify, o
             {ready.length === 0 && <p className="empty model-empty">Import datasets first; each one becomes a table here.</p>}
           </div>
         </div>
+        )}
 
         <aside className="model-side">
           {draft && (
@@ -287,7 +349,7 @@ export default function ModelView({ datasets, relationships, mayModel, notify, o
                   {CARDINALITIES.map(([id, label]) => <option key={id} value={id}>{label}{check && check.cardinality === id ? ' — matches the data' : ''}</option>)}
                 </select>
               </label>
-              <label className="check"><input type="checkbox" checked={draft.active} onChange={(e) => setDraft({ ...draft, active: e.target.checked })} /> Active (used by visuals and DAX)</label>
+              <label className="check"><input type="checkbox" checked={draft.active} onChange={(e) => setDraft({ ...draft, active: e.target.checked })} /> Active (used by visuals and queries)</label>
               <div className="row">
                 <button type="button" className="btn primary" onClick={saveDraft} disabled={busy || check?.error || check?.quality === 'bad'}>Save relationship</button>
                 <button type="button" className="btn" onClick={() => startDraft({ fromDataset: draft.toDataset, fromColumn: draft.toColumn, toDataset: draft.fromDataset, toColumn: draft.fromColumn })}>⇄ Turn around</button>
@@ -309,7 +371,7 @@ export default function ModelView({ datasets, relationships, mayModel, notify, o
                       {CARDINALITIES.map(([id, label]) => <option key={id} value={id}>{label}{check && check.cardinality === id ? ' — matches the data' : ''}</option>)}
                     </select>
                   </label>
-                  <label className="check"><input type="checkbox" checked={current.active !== false} onChange={(e) => update({ active: e.target.checked })} /> Active (used by visuals and DAX)</label>
+                  <label className="check"><input type="checkbox" checked={current.active !== false} onChange={(e) => update({ active: e.target.checked })} /> Active (used by visuals and queries)</label>
                   <div className="row">
                     <button type="button" className="btn danger" onClick={() => remove(current)}>Delete</button>
                     <button type="button" className="btn" onClick={() => { setSelected(null); setCheck(null); }}>Close</button>
@@ -335,6 +397,8 @@ export default function ModelView({ datasets, relationships, mayModel, notify, o
               )}
             </section>
           )}
+
+          {mayModel && <ModelCheck onSelect={(relId) => { const rel = relationships.find((r) => r.id === relId); if (rel) select(rel); }} />}
 
           <section className="card">
             <p className="eyebrow">Relationships ({relationships.length})</p>

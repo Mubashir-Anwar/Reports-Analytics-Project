@@ -177,6 +177,11 @@ def clean_relationship(payload: dict[str, Any], current: dict[str, Any] | None =
         sides[side] = (item["id"], column)
     if sides["from"][0] == sides["to"][0]:
         raise ValueError("A relationship joins two different datasets")
+    changed = current is None or any(merged.get(name) != current.get(name) for name in ("fromDataset", "fromColumn", "toDataset", "toColumn"))
+    if changed:
+        problem = kinds_problem(column_kind(sides["from"]), column_kind(sides["to"]))
+        if problem:
+            raise ValueError(problem)
     active = merged.get("active", True) is not False
     for rel in relationships():
         if current and rel["id"] == current.get("id"):
@@ -188,7 +193,24 @@ def clean_relationship(payload: dict[str, Any], current: dict[str, Any] | None =
     if cardinality not in ("many-to-one", "one-to-one", "one-to-many", "many-to-many"):
         raise ValueError("cardinality must be many-to-one, one-to-one, one-to-many or many-to-many")
     return {"fromDataset": sides["from"][0], "fromColumn": sides["from"][1], "toDataset": sides["to"][0],
-            "toColumn": sides["to"][1], "active": active, "cardinality": cardinality}
+            "toColumn": sides["to"][1], "active": active, "cardinality": cardinality,
+            "note": _text(merged.get("note"), "Note", 300)}
+
+
+def column_kind(side: tuple[str, str]) -> str:
+    item = dataset(side[0]) or {}
+    return next((col.get("kind") or "" for col in item.get("columns") or [] if col["name"] == side[1]), "")
+
+
+def kinds_problem(left: str, right: str) -> str:
+    """Why two key columns cannot be joined ("" when they can). Text and numbers join (compared as written)."""
+    if not left or not right or left == right:
+        return ""
+    if "bool" in (left, right):
+        return f"A yes/no column cannot be joined with a {right if left == 'bool' else left} column: choose key columns"
+    if {left, right} == {"date", "number"}:
+        return "A date column cannot be joined with a number column: choose columns that hold the same key"
+    return ""
 
 
 def relationship(rel_id: str) -> dict[str, Any] | None:
@@ -262,6 +284,24 @@ def clean_filter(value: Any, where: str) -> dict[str, Any]:
     return out
 
 
+def clean_paths(raw: Any, where: str) -> dict[str, list[str]]:
+    """The relationship path a visual chose for a dataset that can be reached in more than one way:
+    {dataset id: [relationship ids, from the visual's dataset to that one]}."""
+    if raw in (None, {}):
+        return {}
+    if not isinstance(raw, dict) or len(raw) > 10:
+        raise ValueError(f"{where}.paths must be an object of at most 10 datasets")
+    out = {}
+    for dataset_id, chain in raw.items():
+        if not ID_PATTERN.fullmatch(str(dataset_id)) or not str(dataset_id).startswith("ds_"):
+            raise ValueError(f"{where}.paths: '{str(dataset_id)[:40]}' is not a dataset id")
+        if not isinstance(chain, list) or not 1 <= len(chain) <= 8 or not all(
+                isinstance(rel, str) and ID_PATTERN.fullmatch(rel) and rel.startswith("rel_") for rel in chain):
+            raise ValueError(f"{where}.paths.{dataset_id} must list 1 to 8 relationship ids")
+        out[str(dataset_id)] = list(chain)
+    return out
+
+
 def clean_visual(value: Any, where: str) -> dict[str, Any]:
     """The query part of a visual (also what POST /api/analytics/query receives)."""
     if not isinstance(value, dict):
@@ -290,8 +330,10 @@ def clean_visual(value: Any, where: str) -> dict[str, Any]:
     columns = value.get("columns") or []
     if detail and (not isinstance(columns, list) or not columns or len(columns) > 40):
         raise ValueError(f"{where}.columns: list 1 to 40 columns to show without summarising")
+    paths = clean_paths(value.get("paths"), where)
     return {
         **({"ml": analysis} if analysis else {}),
+        **({"paths": paths} if paths else {}),
         "dataset": _text(value.get("dataset"), f"{where}.dataset", 40, True),
         "groupBy": [_field(item, f"{where}.groupBy[{i}]", bucket=True) for i, item in enumerate(group_by)],
         "values": [_field(item, f"{where}.values[{i}]", agg=True) for i, item in enumerate(values)],

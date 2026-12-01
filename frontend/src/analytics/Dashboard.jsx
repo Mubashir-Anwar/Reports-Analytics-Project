@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { drillFromHash } from './links.js';
 import { bi, newTileId, tileQuery, tileReady } from './api.js';
 import Visual from './Visual.jsx';
+import { PathChooser, TileInfo } from './MultiSource.jsx';
 import VisualEditor, { TypeIcon, VISUAL_TYPES } from './VisualEditor.jsx';
 
 const ROW = 64;          // px per grid row
@@ -149,7 +150,7 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
   // drag a tile (by its head) or its corner: pointer moves are turned into grid cells
   const startDrag = (tile, mode) => (event) => {
     if (!editing || event.button !== 0) return;
-    if (mode === 'move' && event.target.closest('button, input, select')) return;
+    if (mode === 'move' && event.target.closest('button, input, select, details')) return;
     event.preventDefault();
     const box = grid.current.getBoundingClientRect();
     const col = (box.width + GAP) / 12;
@@ -255,6 +256,7 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
                 aria-label={tile.title || VISUAL_TYPES.find(([id]) => id === tile.type)?.[1]}>
                 <header className="tile-head" onPointerDown={startDrag(tile, 'move')}>
                   <h3>{tile.title || (editing ? <span className="muted">{VISUAL_TYPES.find(([id]) => id === tile.type)?.[1]} (no title)</span> : '')}</h3>
+                  <TileInfo result={results[tile.id]} />
                   {editing && <button type="button" className="btn small" onClick={() => setSelected(tile.id === selected ? null : tile.id)}>{selected === tile.id ? 'Close' : 'Fields'}</button>}
                 </header>
                 <div className="tile-body">
@@ -265,7 +267,11 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
                   ) : (
                     <div className="viz-empty">{editing ? <button type="button" className="link-btn" onClick={() => setSelected(tile.id)}>Choose the fields of this visual</button> : 'Not set up yet'}</div>
                   )}
-                  {results[tile.id]?.ignoredFilters?.length > 0 && <small className="muted ignored" title="These filters use a dataset this visual is not related to">Some filters do not apply here</small>}
+                  {editing && results[tile.id]?.ambiguous && (
+                    <PathChooser ambiguous={results[tile.id].ambiguous}
+                      onChoose={(dataset, chain) => setTile({ ...tile, paths: { ...(tile.paths || {}), [dataset]: chain } })} />
+                  )}
+                  {!editing && results[tile.id]?.ambiguous && <small className="muted">The owner of this dashboard has to choose how this visual joins its data.</small>}
                 </div>
                 {editing && <span className="tile-resize" onPointerDown={startDrag(tile, 'resize')} aria-hidden="true" title="Drag to resize" />}
               </section>

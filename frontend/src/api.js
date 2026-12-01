@@ -13,8 +13,10 @@ export async function request(path, { method = 'GET', body, raw = false } = {}) 
   if (!response.ok) {
     let detail = response.statusText;
     let extra = null;
+    let whole = null;
     try {
       const data = await response.json();
+      whole = data;
       detail = typeof data.detail === 'string' ? data.detail : (data.detail?.message || JSON.stringify(data.detail));
       if (data.detail && typeof data.detail === 'object') extra = data.detail;
     } catch { /* not json */ }
@@ -25,6 +27,7 @@ export async function request(path, { method = 'GET', body, raw = false } = {}) 
     const error = new Error(detail || `HTTP ${response.status}`);
     error.status = response.status;
     error.data = extra;          // e.g. { code: 'changed-by-someone-else', savedBy, savedAt, versionNo }
+    error.body = whole;          // the whole answer (e.g. Analytics' { detail, ambiguous: { dataset, options } })
     throw error;
   }
   return raw ? response : response.json();

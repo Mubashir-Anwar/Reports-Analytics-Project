@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AGG_LABELS, BUCKET_LABELS, KIND_ICON, bi } from './api.js';
 import MlSetup from './MlSetup.jsx';
+import { JoinPreview } from './MultiSource.jsx';
 
 export const VISUAL_TYPES = [
   ['kpi', 'Card', 'M4 6h16v12H4zM8 13h8M8 10h3'],
@@ -252,6 +253,8 @@ export default function VisualEditor({ tile, datasets, relationships, onChange, 
             )}
           </details>
 
+          {usable.length > 1 && <JoinSection tile={tile} set={set} />}
+
           {tile.type !== 'ml' && <div className="field-list">
             <div className="well-head"><b>Fields</b><small className="muted">drag into a well above</small></div>
             <input type="search" placeholder="Find a field…" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Find a field" />
@@ -269,6 +272,30 @@ export default function VisualEditor({ tile, datasets, relationships, onChange, 
         </>
       )}
     </aside>
+  );
+}
+
+/** Fields of several datasets: how they are joined (the path chosen when there was a choice) and a preview. */
+function JoinSection({ tile, set }) {
+  const [preview, setPreview] = useState(null);
+  const fields = [...(tile.detail ? tile.columns : [...tile.groupBy, ...tile.values.filter((v) => v.agg !== 'countrows')])]
+    .filter((f) => f.column).map((f) => ({ dataset: f.dataset || tile.dataset, column: f.column }));
+  const unique = fields.filter((f, i) => fields.findIndex((g) => g.dataset === f.dataset && g.column === f.column) === i).slice(0, 40);
+  const joins = unique.some((f) => f.dataset !== tile.dataset) || (tile.filters || []).some((f) => f.dataset && f.dataset !== tile.dataset);
+  const chosen = Object.keys(tile.paths || {}).length;
+  return (
+    <details className="viz-section" open={chosen > 0 || undefined}>
+      <summary>Join ({joins ? 'fields of related datasets' : 'one dataset'})</summary>
+      <p className="muted small">Fields of related datasets are joined through the model's relationships. When there is more than one way, the visual asks you to choose.</p>
+      {chosen > 0 && (
+        <p className="small">Chosen path for {chosen} dataset{chosen > 1 ? 's' : ''}.{' '}
+          <button type="button" className="link-btn" onClick={() => set({ paths: {} })}>Forget and ask again</button></p>
+      )}
+      {joins && unique.length > 0 && !preview && (
+        <button type="button" className="btn small" onClick={() => setPreview({ dataset: tile.dataset, columns: unique, filters: tile.filters || [], paths: tile.paths || {} })}>Preview the join</button>
+      )}
+      {preview && <JoinPreview visual={preview} onClose={() => setPreview(null)} />}
+    </details>
   );
 }
 

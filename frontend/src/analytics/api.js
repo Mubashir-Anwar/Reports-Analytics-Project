@@ -25,6 +25,12 @@ export const bi = {
   updateRelationship: (relId, body) => request(`/api/analytics/relationships/${id(relId)}`, { method: 'PUT', body }),
   checkRelationship: (body) => request('/api/analytics/relationships/check', { method: 'POST', body }),
   suggestRelationships: () => request('/api/analytics/relationships/suggest'),
+  /** every problem of the model; data: also compare the keys on the imported data */
+  validateModel: (data = false) => request(`/api/analytics/model/validate${data ? '?data=true' : ''}`),
+  /** {dataset, columns, filters, paths} → source rows, the relationships followed, joined rows, count, warnings */
+  previewJoin: (body) => request('/api/analytics/model/preview', { method: 'POST', body }),
+  samples: () => request('/api/analytics/samples'),
+  installSamples: (body) => request('/api/analytics/samples/install', { method: 'POST', body }),
   dashboards: () => request('/api/analytics/dashboards'),
   dashboard: (dashId) => request(`/api/analytics/dashboards/${id(dashId)}`),
   createDashboard: (body) => request('/api/analytics/dashboards', { method: 'POST', body }),
@@ -52,10 +58,12 @@ export const KIND_ICON = { number: '#', text: 'Aa', date: '📅', bool: '✓' };
 export function tileQuery(tile) {
   if (tile.type === 'slicer') {
     return { tileId: tile.id, dataset: tile.dataset, groupBy: tile.groupBy.slice(0, 1), values: [{ agg: 'countrows', column: '' }],
-      sort: [{ by: 'group:0', dir: 'asc' }], limit: 500, filters: tile.filters || [] };
+      sort: [{ by: 'group:0', dir: 'asc' }], limit: 500, filters: tile.filters || [],
+      ...(tile.paths && Object.keys(tile.paths).length ? { paths: tile.paths } : {}) };
   }
   return { tileId: tile.id, dataset: tile.dataset, groupBy: tile.groupBy || [], values: tile.values || [], filters: tile.filters || [],
-    sort: tile.sort || [], limit: tile.limit || null, detail: Boolean(tile.detail), columns: tile.columns || [], ...(tile.type === 'ml' && tile.ml ? { ml: tile.ml } : {}) };
+    sort: tile.sort || [], limit: tile.limit || null, detail: Boolean(tile.detail), columns: tile.columns || [], ...(tile.type === 'ml' && tile.ml ? { ml: tile.ml } : {}),
+    ...(tile.paths && Object.keys(tile.paths).length ? { paths: tile.paths } : {}) };
 }
 
 /** Can this tile be asked yet (has a dataset and the fields its type needs)? */
