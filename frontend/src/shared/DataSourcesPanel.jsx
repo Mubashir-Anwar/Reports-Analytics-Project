@@ -24,7 +24,7 @@ export default function DataSourcesPanel({ notify, folders: knownFolders, area =
   const load = useCallback(async () => {
     try {
       const [c, f] = await Promise.all([api.connections(area), knownFolders ? { folders: knownFolders } : !area || area === 'server' ? api.folders().catch(() => ({ folders: [] })) : { folders: [] }]);
-      setAdapters(c.connections);
+      setAdapters(c.connections.filter((item) => !item.builtIn));   // the Analytics model is built in: nothing to manage
       setFolders(f.folders);
     } catch (error) { setAdapters([]); notify(error.message, 'error'); }
   }, [notify, knownFolders, area]);

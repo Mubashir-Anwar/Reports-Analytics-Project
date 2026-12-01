@@ -47,7 +47,7 @@ def test_sql_schema_is_grouped_with_keys(monkeypatch):
     assert tables["orders"]["columns"][0]["pk"] is True and tables["orders"]["columns"][1]["nullable"] is True
     assert tables["orders"]["columns"][1]["ref"] == "customers.id"
     assert schema["foreignKeys"][0]["refTable"] == "customers"
-    assert set(sql_connector.SCHEMA_SQL) == set(sql_connector.DIALECTS)
+    assert set(sql_connector.SCHEMA_SQL) == {*sql_connector.DIALECTS, sql_connector.MODEL_DIALECT.kind}   # and the Analytics model
 
 
 def test_sql_run_refuses_writes():

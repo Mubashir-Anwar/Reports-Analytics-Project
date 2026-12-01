@@ -23,7 +23,7 @@ def add(client, area, name="Sales", uri=URI, **more):
 
 def ids(client, area=""):
     found = client.get(f"/api/data-sources{'?area=' + area if area else ''}", headers=ADMIN_HEADERS).json()["connections"]
-    return {item["id"] for item in found}
+    return {item["id"] for item in found if not item.get("builtIn")}        # the built-in Analytics model is not an adapter of a part
 
 
 @pytest.fixture
@@ -40,7 +40,7 @@ def test_each_part_sees_its_own(client, four):
     assert ids(client) == {"default", *four.values()}
     assert add(client, "designer").status_code == 409                # the same name twice in one part
     assert add(client, "kitchen").status_code == 422
-    assert {c["id"] for c in client.get("/api/admin/connections?area=query", headers=ADMIN_HEADERS).json()["connections"]} == {"default", four["query"]}
+    assert {c["id"] for c in client.get("/api/admin/connections?area=query", headers=ADMIN_HEADERS).json()["connections"] if not c.get("builtIn")} == {"default", four["query"]}
 
 
 def test_rights_go_by_part(client, four):
@@ -48,7 +48,7 @@ def test_rights_go_by_part(client, four):
     make_user(client, "ana", ["analytics"])
     make_user(client, "dee", ["designer", "analytics"])
     sign_in(client, "quinn")
-    assert {c["id"] for c in client.get("/api/data-sources").json()["connections"]} == {"default", four["query"]}
+    assert {c["id"] for c in client.get("/api/data-sources").json()["connections"] if not c.get("builtIn")} == {"default", four["query"]}
     assert client.get("/api/data-sources?area=server").status_code == 403
     assert client.post(f"/api/data-sources/{four['server']}/test", json={}).status_code == 403
     assert client.request("DELETE", f"/api/data-sources/{four['server']}", json={}).status_code == 403
@@ -58,7 +58,7 @@ def test_rights_go_by_part(client, four):
     sign_in(client, "ana")
     assert client.get("/api/data-sources?area=analytics").status_code == 403         # datasets need the Designer right too
     sign_in(client, "dee")
-    assert {c["id"] for c in client.get("/api/data-sources").json()["connections"]} == {"default", four["designer"], four["analytics"]}
+    assert {c["id"] for c in client.get("/api/data-sources").json()["connections"] if not c.get("builtIn")} == {"default", four["designer"], four["analytics"]}
     assert client.post(f"/api/data-sources/{four['designer']}/copy", json={"area": "server"}).status_code == 200    # publishing
 
 

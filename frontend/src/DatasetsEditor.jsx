@@ -5,6 +5,7 @@ import { api } from './api.js';
 import { inferColumns, mapElements, NAME_PATTERN, nextName } from './designModel.js';
 import { AdapterOptions } from './panels.jsx';
 import { cleanCollection } from './SetupForm.jsx';
+import { ModelQueryHelp } from './shared/ModelJoin.jsx';
 
 const PARAM_TYPES = ['string', 'integer', 'number', 'date', 'boolean'];
 
@@ -135,6 +136,7 @@ export default function DatasetsEditor({ state, dispatch, notify, initialName })
             <textarea className="code" rows={8} spellCheck={false} value={dataset.querySource} onChange={(e) => patch({ querySource: e.target.value })}
               placeholder={isSql ? 'SELECT item, qty, price\nFROM order_lines\nWHERE order_id = $P{OrderId}' : 'db.getCollection("OrderLines").aggregate([\n  {"$match": {"OrderId": $P{OrderId}}},\n  {"$project": {"Item": 1, "Qty": 1}}\n])'} />
           </label>
+          {adapter?.builtIn && <ModelQueryHelp sql={dataset.querySource} onSql={(text) => patch({ querySource: text, queryLanguage: 'sql' })} />}
           <div className="row">
             <button className="btn primary" disabled={busy || !dataset.querySource.trim() || (isSql && !adapterId)} onClick={readFields}>Read fields</button>
             {adapter && <span className="muted">{adapter.name}</span>}

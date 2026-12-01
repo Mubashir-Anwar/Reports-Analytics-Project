@@ -13,13 +13,13 @@ import './adapters.css';
 export function AdapterOptions({ adapters, describe = (a) => a.name, disableUnconfigured = false }) {
   const groups = new Map();
   (adapters || []).forEach((a) => {
-    const key = a.folder || '';
+    const key = a.builtIn ? '~built-in' : a.folder || '';         // built in (the Analytics model): a group of its own
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(a);
   });
   const keys = [...groups.keys()].sort((a, b) => (a === '' ? -1 : b === '' ? 1 : a.localeCompare(b)));
   return keys.map((key) => (
-    <optgroup key={key || '(top)'} label={key ? `📁 ${key.split('/').join(' / ')}` : 'Data Adapters'}>
+    <optgroup key={key || '(top)'} label={key === '~built-in' ? 'Built in' : key ? `📁 ${key.split('/').join(' / ')}` : 'Data Adapters'}>
       {groups.get(key).map((a) => <option key={a.id} value={a.id} disabled={disableUnconfigured && !a.configured}>{describe(a)}</option>)}
     </optgroup>
   ));
@@ -42,6 +42,7 @@ export const DB_STYLE = {
   duckdb: { label: 'DuckDB file', color: '#C9A200', text: 'Dk' },
   files: { label: 'Files (CSV, Excel, JSON)', color: '#1D6F42', text: 'XL' },
   gsheets: { label: 'Google Sheets', color: '#0F9D58', text: 'GS' },
+  analytics: { label: 'Analytics model (datasets from several adapters)', color: '#0E7490', text: '⋈' },
 };
 export function DbLogo({ type = 'mongodb', size = 14 }) {
   const style = DB_STYLE[type] || DB_STYLE.mongodb;

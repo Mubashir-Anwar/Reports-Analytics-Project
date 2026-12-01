@@ -13,7 +13,7 @@ from typing import Any
 from fastapi import HTTPException
 
 from backend.app.connectors.profiles import load_connection_profiles
-from backend.app.constants import OUTPUT_FORMATS, REPORT_ID_PATTERN
+from backend.app.constants import ANALYTICS_MODEL_ID, OUTPUT_FORMATS, REPORT_ID_PATTERN
 from backend.app.definitions import AmbiguousReport, ReportDefinition, _dynamic_report, clean_folder, discover_reports, resolve_default, run_form_rules
 from backend.app.logs import LOG
 from backend.app.security.permissions import MANAGE, RUN, load_rules, remove_rules_under
@@ -59,6 +59,18 @@ def admin_report_payload(ctx: SimpleNamespace, definition: ReportDefinition) -> 
     }
 
 
+def model_query_texts(definition: ReportDefinition, config: dict[str, Any]) -> list[str]:
+    """The SQL of the report's main query and datasets that read the Analytics model."""
+    out = []
+    if definition.connection_id == ANALYTICS_MODEL_ID and definition.query_language == "sql" and definition.sql is not None:
+        out.append(definition.sql.source)
+    design = config.get("design") if isinstance(config, dict) else None
+    for item in (design.get("datasets") or []) if isinstance(design, dict) and isinstance(design.get("datasets"), list) else []:
+        if isinstance(item, dict) and str(item.get("connectionId") or "") == ANALYTICS_MODEL_ID:
+            out.append(str(item.get("querySource") or ""))
+    return out
+
+
 def save_report_payload(ctx: SimpleNamespace, payload: Any, expected_id: str | None = None, *, previous: ReportDefinition | None = None,
                         action: str = "saved", user: str = "") -> ReportDefinition:
     """Publish a definition into its folder. A report is <folder>/<ID>: the same ID may be in another folder.
@@ -79,7 +91,7 @@ def save_report_payload(ctx: SimpleNamespace, payload: Any, expected_id: str | N
     if previous is not None and at_target is not None and at_target.ref != previous.ref:
         raise HTTPException(status_code=409, detail=f"/{definition.folder} already has a report with the ID {definition.report_id}")
     existing = previous if previous is not None else (at_target if expected_id else None)
-    profile_ids = {item["id"] for item in load_connection_profiles()}
+    profile_ids = {item["id"] for item in load_connection_profiles()} | {ANALYTICS_MODEL_ID}
     # a page of fixed text reads nothing: an adapter that is not there does not matter to it
     unused = definition.connection_id if definition.query_language == "none" and definition.connection_id not in profile_ids else ""
     if definition.connection_id not in profile_ids and not unused:
@@ -88,6 +100,15 @@ def save_report_payload(ctx: SimpleNamespace, payload: Any, expected_id: str | N
     for connection_id in ctx.report_connection_ids(definition.editor_config or payload):
         if connection_id != unused:
             ctx.require_area(connection_id, "server")
+    model_queries = model_query_texts(definition, definition.editor_config or payload)
+    if model_queries:
+        from backend.app.analytics import report_source  # noqa: PLC0415 - the Analytics part is optional
+        if not report_source.available():
+            raise HTTPException(status_code=422, detail="This report reads the Analytics model, and the Analytics part is off on this server")
+        try:
+            report_source.check_publisher(model_queries, user)
+        except ValueError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from None
     store = get_store()
     key = report_definition_key(definition.report_id, definition.editor_config["folder"])
     config = definition.editor_config or payload

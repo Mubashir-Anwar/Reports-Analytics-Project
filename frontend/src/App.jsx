@@ -376,7 +376,7 @@ export default function App() {
     const { report, design } = from;
     const noData = report.queryLanguage === 'none' || (!String(report.querySource || '').trim() && !String(report.collection || '').trim());
     const standIn = (language) => {
-      const fit = connections.filter((a) => a.configured && ((a.type || 'mongodb') !== 'mongodb') === (language === 'sql'));
+      const fit = connections.filter((a) => !a.builtIn && a.configured && ((a.type || 'mongodb') !== 'mongodb') === (language === 'sql'));
       return fit.length === 1 ? fit[0] : null;
     };
     const out = { state: from, used: '', missing: null };

@@ -83,6 +83,13 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
                 "usedBy": uses.get(profile["id"], {}).get("server", []),
                 "uses": {key: value for key, value in uses.get(profile["id"], {}).items() if key in mine},
             })
+        if area in ("designer", "query", "server"):
+            # the Analytics model: SQL over the Analytics datasets (several data adapters in one query); built in
+            from backend.app.analytics import report_source  # noqa: PLC0415 - the Analytics part is optional
+            from backend.app.constants import ANALYTICS_MODEL_ID  # noqa: PLC0415
+            if report_source.available():
+                found = uses.get(ANALYTICS_MODEL_ID, {})
+                result.append(report_source.adapter_entry({key: value for key, value in found.items() if key in mine}))
         return {"connections": result}
 
     @app.post("/api/data-sources")

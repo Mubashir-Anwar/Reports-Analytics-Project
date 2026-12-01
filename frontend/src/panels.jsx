@@ -351,7 +351,7 @@ export function AdaptersPanel({ notify, refreshKey, onChanged, openMenu }) {
   const load = async () => {
     try {
       const [c, f] = await Promise.all([api.connections('designer'), api.folders()]);
-      setList(c.connections);
+      setList(c.connections.filter((item) => !item.builtIn));   // the Analytics model is built in: chosen in Setup, nothing to manage
       setFolders(completeFolders(f.folders, [], c.connections));
     } catch (error) { notify(`Could not load data adapters: ${error.message}`, 'error'); }
   };

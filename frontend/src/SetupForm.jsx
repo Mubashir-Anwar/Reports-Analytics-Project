@@ -6,6 +6,7 @@ import { checkSetup, explainError, optionalFilters, placeOf } from './errorHelp.
 import { reportPayload } from './store.js';
 import { FolderDeleteDialog, FolderPicker } from './shared/folders.jsx';
 import { SavedQueryBar } from './shared/SavedQueries.jsx';
+import { ModelQueryHelp } from './shared/ModelJoin.jsx';
 import './setup-genz.css';
 import CodeArea, { languageOf, selectLine } from './CodeArea.jsx';
 import FieldsEditor from './FieldsEditor.jsx';
@@ -248,6 +249,7 @@ export function QueryEditor({ state, dispatch, notify, refreshKey, markLine, mar
       {isSql ? (
         <div className="block query-block" data-guide="query"><div className="sg-code-head"><b>SQL query</b><span><code>$P&#123;StartDate&#125;</code> a value</span><span><code>$X&#123;IN, branch, Branches&#125;</code> a list, empty = all</span></div>
           <CodeArea focusName="query" language={languageOf(report.queryLanguage)} markLine={markLine} markNote={markNote} rows={14} value={report.querySource} onChange={(e) => set({ querySource: e.target.value })} placeholder={'SELECT o.id, o.branch, o.amount, o.placed_on\nFROM orders o\nWHERE o.placed_on BETWEEN $P{StartDate} AND $P{EndDate}\n  AND $X{IN, o.branch, Branches}\nORDER BY o.placed_on'} />
+          {selected?.builtIn && <ModelQueryHelp sql={report.querySource} onSql={(text) => set({ querySource: text })} />}
         </div>
       ) : (
         <div className="block query-block" data-guide="query"><div className="sg-code-head"><b>Query</b><span><code>$P&#123;StartDate&#125;</code> a value</span><span><code>db.collection.aggregate([…])</code> or an imported query</span></div>

@@ -1,6 +1,7 @@
 """Designer tools: query parsing, JRXML import, design validate/render, draft preview and run, local bootstrap."""
 from __future__ import annotations
 
+from contextlib import AbstractContextManager, nullcontext
 from types import SimpleNamespace
 from typing import Any
 
@@ -34,6 +35,14 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
     subreport_loader = ctx.subreport_loader
     dataset_loader = ctx.dataset_loader
 
+    def model_reader(request: Request) -> AbstractContextManager:
+        """While a designer reads data, the Analytics model shows only the datasets this user may see."""
+        try:
+            from backend.app.analytics import report_source  # noqa: PLC0415 - the Analytics part is optional
+        except ImportError:  # pragma: no cover
+            return nullcontext()
+        return report_source.reader(ctx.current_session(request))
+
     @app.post("/api/admin/query/fields")
     async def admin_read_sql_fields(request: Request) -> dict[str, Any]:
         """classic "Read Fields" for a SQL query: checks it (one read-only statement) and asks the database for the
@@ -48,7 +57,8 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         ctx.require_area(connection_id, "designer")
         kind, url = sql_adapter(connection_id)
         try:
-            columns = sql_connector.describe(kind, url, prepared)
+            with model_reader(request):
+                columns = sql_connector.describe(kind, url, prepared)
         except ConnectorQueryError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from None
         return {"columns": columns, "parameterNames": list(prepared.parameter_names)}
@@ -85,7 +95,8 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
             payload = await request.json()
         except Exception:
             raise HTTPException(status_code=400, detail="Send a valid JSON body") from None
-        return preview_definition(draft_definition(payload), payload, request)
+        with model_reader(request):
+            return preview_definition(draft_definition(payload), payload, request)
 
     @app.post("/api/admin/drafts/run")
     async def admin_run_draft(request: Request) -> Response:
@@ -94,7 +105,8 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
             payload = await request.json()
         except Exception:
             raise HTTPException(status_code=400, detail="Send a valid JSON body") from None
-        return run_definition_file(draft_definition(payload), payload, request.url.path, "designer-draft", request=request)
+        with model_reader(request):
+            return run_definition_file(draft_definition(payload), payload, request.url.path, "designer-draft", request=request)
 
     @app.post("/api/admin/jrxml/import")
     async def admin_import_jrxml(request: Request) -> dict[str, Any]:
@@ -289,6 +301,10 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
     async def admin_designer_render(request: Request) -> Response:
         """Render a design for live preview as PDF, Excel or CSV. Uses supplied rows, else synthetic sample rows."""
         require_admin(request, "designer")
+        with model_reader(request):
+            return await render_design(request)
+
+    async def render_design(request: Request) -> Response:
         try:
             payload = await request.json()
             if not isinstance(payload, dict):

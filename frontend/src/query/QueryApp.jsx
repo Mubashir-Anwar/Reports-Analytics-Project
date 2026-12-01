@@ -8,6 +8,7 @@ import NavBar from '../shared/NavBar.jsx';
 import { api } from '../api.js';
 import MongoView from './MongoView.jsx';
 import SqlView from './SqlView.jsx';
+import { ModelJoinDialog } from '../shared/ModelJoin.jsx';
 import Diagram from './Diagram.jsx';
 import ContextMenu from '../ContextMenu.jsx';
 import DataSourcesPanel from '../shared/DataSourcesPanel.jsx';
@@ -25,7 +26,7 @@ const SQL_PAGE = 60;            // tables shown per schema before "Show more"
 const isSql = (a) => a && a.type && a.type !== 'mongodb';
 const TYPE_LOOK = { mongodb: ['g', 'Mongo'], postgresql: ['b', 'Postgres'], mysql: ['a', 'MySQL'], mariadb: ['a', 'MariaDB'], sqlserver: ['v', 'SQL Server'], oracle: ['c', 'Oracle'],
   snowflake: ['b', 'Snowflake'], clickhouse: ['a', 'ClickHouse'], elasticsearch: ['g', 'Elastic'], redis: ['c', 'Redis'], sqlite: ['b', 'SQLite'], duckdb: ['a', 'DuckDB'],
-  files: ['g', 'Files'], gsheets: ['g', 'Sheets'] };
+  files: ['g', 'Files'], gsheets: ['g', 'Sheets'], analytics: ['v', 'Model'] };
 let seq = 0;
 const tabId = () => `t${Date.now().toString(36)}${seq++}`;
 
@@ -72,6 +73,10 @@ function AdapterNode({ adapter, open, onToggle, data, filter, onOpen, onMenu, on
         <>
           <div className="qt-actions">
             <ObjectLegend sql />
+            {adapter.type === 'analytics' && (
+              <button type="button" className="btn sm" onClick={() => onOpen({ kind: 'join', connectionId: adapter.id })}
+                title="Pick datasets (each from its own data adapter): the SQL that joins them along the model is written for you">⋈ Join datasets</button>
+            )}
             <button type="button" className="btn sm" onClick={() => onOpen({ kind: 'builder', connectionId: adapter.id })} title="Drag tables, join them and pick the columns: the SQL is written for you">⊞ Builder</button>
             <button type="button" className="btn sm" onClick={() => onOpen({ kind: 'sql', connectionId: adapter.id })}>＋ SQL</button>
             <button type="button" className="btn sm" onClick={() => onOpen({ kind: 'diagram', connectionId: adapter.id })}>⧉ Diagram</button>
@@ -241,6 +246,7 @@ export default function QueryApp() {
   const { tabs, active } = state;
 
   const [connecting, setConnecting] = useState(false);
+  const [joining, setJoining] = useState(null);      // the Analytics model's "Join datasets" dialog
   const [managing, setManaging] = useState(() => window.location.hash === '#sources');
   const loadAdapters = useCallback(() => api.connections('query').then((r) => { setAdapters(r.connections || []); setLoadError(''); }, (e) => setLoadError(e.message)), []);
   useEffect(() => { loadAdapters(); }, [loadAdapters]);
@@ -297,8 +303,9 @@ export default function QueryApp() {
     setState({ tabs: [...tabs, tab], active: tab.id });
     if (!adapterOf(item.connectionId)) setToast(`The data source ${item.connectionId} is not in Query: ask an administrator, or connect it`);
   };
-  const openTab = ({ kind, connectionId, collection, table, schemaName, dialect, mode, run = true, fresh = false }) => {
+  const openTab = ({ kind, connectionId, collection, table, schemaName, dialect, mode, run = true, fresh = false, sql, title }) => {
     setManaging(false);
+    if (kind === 'join') { setJoining(connectionId); return; }
     const adapter = adapterOf(connectionId);
     if ((kind === 'diagram' || kind === 'builder') && adapter && !data[adapter.id]) load(adapter);
     const same = !fresh && tabs.find((t) => !t.saved && t.kind === kind && t.connectionId === connectionId && (kind === 'mongo' ? t.collection === collection : kind === 'diagram'));
@@ -310,7 +317,8 @@ export default function QueryApp() {
     if (kind === 'sql') {
       const n = tabs.filter((t) => t.kind === 'sql').length + 1;
       tab.dialect = adapter?.type;
-      Object.assign(tab, table ? { title: table.name, sql: firstRowsSql(table, schemaName, dialect || adapter?.type), autoRun: run, source: { schema: schemaName, name: table.name } } : { title: `SQL ${n}`, sql: '' });
+      Object.assign(tab, table ? { title: table.name, sql: firstRowsSql(table, schemaName, dialect || adapter?.type), autoRun: run, source: { schema: schemaName, name: table.name } }
+        : { title: title || `SQL ${n}`, sql: sql || '', autoRun: Boolean(sql) && run });
     }
     setState({ tabs: [...tabs, tab], active: tab.id });
     if (window.matchMedia?.('(max-width: 800px)').matches) setSide(false);
@@ -454,6 +462,10 @@ export default function QueryApp() {
       {editing && <SaveQueryDialog query={{ kind: editing.kind, connectionId: editing.connectionId, collection: editing.collection, text: editing.text, stages: editing.stages }}
         existing={editing} onClose={() => setEditing(null)}
         onSaved={(item) => { setEditing(null); setToast(`Saved “${item.name}”`); setState((s) => ({ ...s, tabs: s.tabs.map((t) => (t.saved?.id === item.id ? { ...t, saved: item, title: item.name } : t)) })); }} />}
+      {joining && (
+        <ModelJoinDialog onClose={() => setJoining(null)}
+          onDone={(text) => { const id = joining; setJoining(null); openTab({ kind: 'sql', connectionId: id, sql: text, title: 'Joined datasets', fresh: true }); }} />
+      )}
       {toast && <div className="q-toast" role="status">{toast}</div>}
       <SiteFooter slim />
     </div>
