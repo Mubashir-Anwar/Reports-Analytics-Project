@@ -7,6 +7,7 @@ import Grid from './Grid.jsx';
 import UseQuery from './UseQuery.jsx';
 import { SaveQueryButton } from '../shared/SavedQueries.jsx';
 import QueryHelper from './QueryHelper.jsx';
+import { ModelSources } from '../shared/ModelJoin.jsx';
 import { HelperButton } from './MongoView.jsx';
 import { buildSql, emptyHelper, fieldTypes, newFilter, quoteName } from './queryHelper.js';
 import { DIALECT_TIPS, snippets } from './snippets.js';
@@ -98,6 +99,7 @@ export default function SqlView({ tab, onChange, notify, schema, dialect }) {
       )}
       {error && <div className="q-error" role="alert">{error}</div>}
       {result && <div className="qs-status">✓ {result.rows.length}{result.more ? '+' : ''} rows · {result.columns.length} columns · {result.ms} ms{result.more ? ` · stopped at ${tab.limit || 200}` : ''}</div>}
+      {result?.sources && <ModelSources sources={result.sources} />}
       <div className={`q-work ${helperOpen ? 'with-helper' : ''}`}>
         <Grid onFilter={addFilter} columns={result?.columns} rows={result?.rows} busy={busy} name="query" empty={result ? 'The query returned no rows' : 'Write a SELECT and press Run (Ctrl+Enter)'}
           extra={!helperOpen && <HelperButton onOpen={() => onChange({ helperOpen: true })} onDropField={addFilter} />} />

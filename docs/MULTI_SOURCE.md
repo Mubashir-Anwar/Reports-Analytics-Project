@@ -32,6 +32,9 @@ from and when each dataset was last refreshed.
 | Uploaded files (.csv, .json, .xlsx, SQLite / DuckDB files), Google Sheets | any other dataset | |
 | Pipelines (ETL / ELT) and Python datasets | any other dataset | they read other datasets, not adapters |
 
+The same datasets, and so the same combinations, can be joined in a report or in the Query workspace through the
+**Analytics model** data source (see "Reports and the Query workspace" below).
+
 Key columns of different types: text and numbers are joined as text (a MongoDB `"42"` matches a SQL `42`).
 A yes/no column cannot be a key, and a date cannot be joined with a number: the relationship is refused.
 
@@ -82,12 +85,46 @@ the other side, repeated rows). The visual editor shows it under **Join → Prev
   (fast for the usual dataset sizes, not measured here for very large ones); large datasets should be summarised in
   their query or in a pipeline, and the join preview shows the joined row count before a visual is built. "Auto refresh" in the viewer asks again on a timer (at most every 10 s).
 
-## Reports and the Query workspace
+## Reports and the Query workspace: the "Analytics model" data source
 
-* The Query workspace runs one query on one data adapter (live, first rows). To combine it with another adapter,
-  press **Make a dataset** and relate it in the Analytics model.
-* Report designs keep their main query and sub-datasets per adapter (each may name its own adapter); they are not
-  joined with each other. Cross-adapter reports are a follow-up: a report would read an Analytics dataset/visual.
+Reports and the Query workspace can read several data adapters in one query through a built-in data source,
+**Analytics model** (id `analytics-model`, `backend/app/analytics/report_source.py`). Its tables are the Analytics
+datasets, each imported from its own adapter, so one SQL query can join MongoDB, SQL and file data.
+
+```
+Designer report / sub-dataset ─┐                          ┌─ Orders.parquet     (imported from a SQL adapter)
+Query workspace SQL tab ───────┼─ SQL ($P{…}, $X{IN …}) ──┤─ Customers.parquet  (imported from a MongoDB adapter)
+Report Server run / export ────┘   in-process DuckDB,     └─ Products.parquet   (uploaded file …)
+                                   read-only, locked
+```
+
+* **Choose it** like any data adapter: Designer → Setup → Data adapter (group "Built in"), a sub-dataset's adapter,
+  or Query → Data sources. It has no address and no password and is the same on every server, so publishing a report
+  needs no adapter mapping. It is listed only when the Analytics part is on.
+* **Write SQL** (DuckDB SQL): each dataset is a table under its name (or its id), e.g.
+  `SELECT c."Segment", SUM(o."Amount") FROM "Orders" o JOIN "Customers" c ON o."CustomerId" = c."CustomerId" WHERE c."Segment" = $P{Segment} GROUP BY 1`.
+  Parameters are bound as values, never pasted into the SQL.
+* **⋈ Join datasets…** (Query and Designer) writes the JOIN for you from the model's relationships: tick the dataset
+  the rows come from, then the ones to add. They are joined along the shortest chain of active relationships
+  (LEFT JOIN, keys of different kinds compared as text). When two chains are equally short the dialog asks which one
+  to follow. Datasets that are not related are refused with a message; write that JOIN by hand.
+* **Where the data comes from:** under the SQL (Query results, Designer Setup) "Data from N datasets · M data
+  adapters" lists each dataset, its adapter (name and type only) and its last refresh.
+* **Fresh as the last refresh:** the data is what each dataset imported at its last refresh (manual or scheduled in
+  Analytics), not live. A report that must be live reads its own adapter directly, as before.
+* **Safety:** one reading statement (the report SQL checks); DuckDB has no external access, may read only the
+  datasets' own Parquet files, cannot write and cannot change its settings; the report's time limit applies, and
+  the usual row limits (preview, run, background export).
+* **Who sees what:** in the Designer and the Query workspace a signed-in user sees and reads only the datasets of
+  folders where they have at least the Run permission. Publishing a report that reads the model is refused when its
+  queries name a dataset the publisher may not see. A published report then runs like a report on any other
+  adapter: the report's own folder permission decides who may run it (API keys, schedules and embedded reports have
+  no user whose dataset rights could be checked).
+
+API: `POST /api/query/sql/schema|run` with `connectionId: "analytics-model"` (the run answer adds `sources`),
+`POST /api/query/model/datasets`, `POST /api/query/model/join {datasets: [ids], paths}` (answers `{sql}` or
+`{ambiguous: {dataset, options}}`), `POST /api/query/model/sources {sql}`. A report definition simply has
+`"connectionId": "analytics-model", "queryLanguage": "sql"`.
 
 ## Sample dashboards
 

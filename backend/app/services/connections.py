@@ -15,6 +15,7 @@ from backend.app.connectors.errors import ConnectorQueryError
 from backend.app.connectors.mongodb import _mongo_database_from_uri, _safe_mongo_error
 from backend.app.connectors.profiles import _profile_credentials, load_connection_profiles, profile_extra
 from backend.app.connectors.tunnel import UnknownHostKey
+from backend.app.constants import ANALYTICS_MODEL_ID as MODEL_ID, ANALYTICS_MODEL_KIND as MODEL_KIND, ANALYTICS_MODEL_URL as MODEL_URL
 from backend.app.definitions import ReportDefinition
 from backend.app.logs import LOG
 
@@ -179,6 +180,8 @@ def chosen_connection(ctx: SimpleNamespace, payload: dict[str, Any], definition:
         if not published and definition.query_language != "none":
             ctx.require_area(definition.connection_id, "designer")
         return definition.connection_id
+    if requested == MODEL_ID:
+        return requested
     if requested not in {item["id"] for item in load_connection_profiles()}:
         raise ValueError(f"Data adapter is not registered: {requested}")
     ctx.require_area(requested, "designer")
@@ -233,12 +236,19 @@ def test_adapter_by_id(ctx: SimpleNamespace, connection_id: str) -> dict[str, An
 
 def adapter_kind(ctx: SimpleNamespace, connection_id: str) -> str:
     """"mongodb" or a SQL kind (postgresql, mysql, sqlserver, oracle) (unknown adapters count as MongoDB: get_connection reports them)."""
+    if connection_id == MODEL_ID:
+        return MODEL_KIND
     profile = next((item for item in load_connection_profiles() if item["id"] == connection_id), None)
     return (profile or {}).get("type", "mongodb")
 
 
 def sql_adapter(ctx: SimpleNamespace, connection_id: str) -> tuple[str, str]:
     """(kind, url) of a SQL data adapter, or an HTTP error that says what is wrong."""
+    if connection_id == MODEL_ID:
+        from backend.app.analytics import report_source  # noqa: PLC0415 - the Analytics part is optional
+        if not report_source.available():
+            raise HTTPException(status_code=422, detail="The Analytics model is not available on this server (the Analytics part is off)")
+        return MODEL_KIND, MODEL_URL
     profile = next((item for item in load_connection_profiles() if item["id"] == connection_id), None)
     if profile is None:
         raise HTTPException(status_code=400, detail=f"Data adapter is not registered: {connection_id}")

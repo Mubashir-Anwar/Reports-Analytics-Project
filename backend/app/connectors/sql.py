@@ -72,6 +72,10 @@ DIALECTS: dict[str, Dialect] = {
     "gsheets": Dialect("gsheets", "Google Sheets", ("gsheets://",), 0, "duckdb", "duckdb",
                        "dollar", "expand", lambda sql: f"SELECT * FROM ({sql}) AS report_query LIMIT 0", "file"),  # nosec B608
 }
+# The Analytics model (analytics/report_source.py): SQL over the Analytics datasets. Not a kind of data adapter one
+# adds (so not in DIALECTS, which the wizard lists); reports and the Query workspace reach it by its fixed id.
+MODEL_DIALECT = Dialect("analytics", "Analytics model", ("analytics://",), 0, "duckdb", "duckdb",
+                        "dollar", "expand", lambda sql: f"SELECT * FROM ({sql}) AS report_query LIMIT 0", "model")  # nosec B608
 # No database name in the URL (Elasticsearch, Redis): the wizard may leave the path empty.
 NO_DATABASE = {"elasticsearch", "redis"}
 LOCAL_KINDS = {"sqlite", "duckdb", "files", "gsheets"}   # uploaded files or a Google Sheet: no database login
@@ -80,7 +84,7 @@ URL_PREFIXES = {kind: d.prefixes for kind, d in DIALECTS.items()}
 
 
 def dialect(kind: str) -> Dialect:
-    found = DIALECTS.get(kind)
+    found = MODEL_DIALECT if kind == MODEL_DIALECT.kind else DIALECTS.get(kind)
     if found is None:
         raise ConnectorQueryError(f"Unknown SQL data adapter type: {kind}")
     return found
@@ -166,6 +170,9 @@ class _Session:
             return sources.open_redis(self.url, timeout_ms)
         if kind in ("sqlite", "duckdb"):
             return sources.open_database_file(kind, self.url, timeout_ms)
+        if kind == MODEL_DIALECT.kind:
+            from backend.app.analytics import report_source  # noqa: PLC0415 - the Analytics part is optional
+            return report_source.open_model(self.url, timeout_ms)
         return sources.open_files(kind, self.url, timeout_ms)
 
     def _open_mariadb(self, timeout_ms: int):
@@ -473,6 +480,7 @@ SCHEMA_SQL.update({
     "duckdb": _DUCK, "redis": _DUCK,
     "elasticsearch": {},     # read by SHOW TABLES / SHOW COLUMNS (sources.elastic_schema)
     "files": {**_DUCK, "columns": _DUCK["columns"].replace("t.table_type", "'BASE TABLE'")},
+    "analytics": {"columns": _DUCK["columns"]},
     "gsheets": {**_DUCK, "columns": _DUCK["columns"].replace("t.table_type", "'BASE TABLE'")},
 })
 SCHEMA_MAX_COLUMNS = 50_000

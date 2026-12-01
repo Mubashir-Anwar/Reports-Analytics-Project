@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { api } from '../api.js';
 import { useMe } from '../shared/session.js';
 import TakeAdapter from '../shared/TakeAdapter.jsx';
+import { isModel } from '../shared/ModelJoin.jsx';
 import { sendToAnalytics, sendToDesigner } from './handoff.js';
 
 const SEND = { designer: sendToDesigner, analytics: sendToAnalytics };
@@ -16,6 +17,8 @@ export default function UseQuery({ query, disabled }) {
   const take = async (area) => {
     const value = query();
     setError('');
+    // the Analytics model is the same everywhere (built in): a report reads it as it is
+    if (isModel(value.connectionId)) { SEND[area](value); return; }
     try {
       const source = await api.connectionTargets(value.connectionId, area);
       if (source.suggested) SEND[area]({ ...value, connectionId: source.suggested });
@@ -25,7 +28,7 @@ export default function UseQuery({ query, disabled }) {
   return (
     <>
       {rights.includes('designer') && <button type="button" className="btn sm" disabled={disabled} onClick={() => take('designer')} title="A new report in the Designer with this query">New report ↗</button>}
-      {analytics && <button type="button" className="btn sm" disabled={disabled} onClick={() => take('analytics')} title="A new dataset in Analytics with this query: dashboards, maps, machine learning">Use in Analytics ↗</button>}
+      {analytics && !isModel(query().connectionId) && <button type="button" className="btn sm" disabled={disabled} onClick={() => take('analytics')} title="A new dataset in Analytics with this query: dashboards, maps, machine learning">Use in Analytics ↗</button>}
       {error && <span className="q-error inline">{error}</span>}
       {asking && <TakeAdapter source={asking.source} area={asking.area} onClose={() => setAsking(null)}
         onDone={(id) => { SEND[asking.area]({ ...asking.value, connectionId: id }); setAsking(null); }} />}

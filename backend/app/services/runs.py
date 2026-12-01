@@ -15,7 +15,7 @@ from pymongo.errors import PyMongoError
 from backend.app.connectors import mongodb, sql as sql_connector
 from backend.app.connectors.errors import ConnectorQueryError, MongoReadAccessError
 from backend.app.connectors.mongo_fallback import _row_value
-from backend.app.constants import METADATA_KEYS, OUTPUT_FORMATS
+from backend.app.constants import ANALYTICS_MODEL_ID, METADATA_KEYS, OUTPUT_FORMATS
 from backend.app.definitions import AmbiguousReport, ReportDefinition, _dynamic_report, _safe_value, compile_dataset, validate_parameters
 from backend.app.logs import LOG
 from backend.app.queries.mongo_query import resolve_collection
@@ -47,7 +47,7 @@ def run_report_rows(ctx: SimpleNamespace, definition: ReportDefinition, paramete
             raise HTTPException(status_code=413, detail=too_many_rows(ctx, max_rows))
         return rows[:max_rows] if limit_rows else rows
     if ctx.adapter_kind(connection_id) != "mongodb":
-        raise HTTPException(status_code=422, detail=f"Data adapter '{connection_id}' is a SQL database; this report has a MongoDB query")
+        raise HTTPException(status_code=422, detail=wrong_language(connection_id))
     pipeline = [*definition.pipeline_builder(parameters), {"$limit": max_rows if limit_rows else max_rows + 1}]
     client, database = ctx.get_connection(connection_id)
     rows = mongodb._execute_report_pipeline(
@@ -60,6 +60,12 @@ def run_report_rows(ctx: SimpleNamespace, definition: ReportDefinition, paramete
     if not limit_rows and len(rows) > max_rows:
         raise HTTPException(status_code=413, detail=too_many_rows(ctx, max_rows))
     return rows
+
+
+def wrong_language(connection_id: str) -> str:
+    if connection_id == ANALYTICS_MODEL_ID:
+        return "The Analytics model is read with SQL (over its datasets); this report has a MongoDB query: choose SQL"
+    return f"Data adapter '{connection_id}' is a SQL database; this report has a MongoDB query"
 
 
 def too_many_rows(ctx: SimpleNamespace, max_rows: int) -> str:
@@ -82,7 +88,7 @@ def iter_report_rows(ctx: SimpleNamespace, definition: ReportDefinition, paramet
         rows: Iterator[dict[str, Any]] = sql_connector.iter_query(kind, url, definition.sql, parameters, timeout_ms=timeout)
     else:
         if ctx.adapter_kind(connection_id) != "mongodb":
-            raise ValueError(f"Data adapter '{connection_id}' is a SQL database; this report has a MongoDB query")
+            raise ValueError(wrong_language(connection_id))
         client, database = ctx.get_connection(connection_id)
         pipeline = [*definition.pipeline_builder(parameters), {"$limit": limit + 1}]
         rows = mongodb.iter_report_pipeline(client[database][resolve_collection(definition.collection, parameters)], pipeline,

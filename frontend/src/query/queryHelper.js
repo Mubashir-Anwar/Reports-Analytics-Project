@@ -195,7 +195,7 @@ function sqlCondition(f, dialect) {
 export function buildSql(helper, { source, base, dialect, types = {} }) {
   const cols = helper.fields.length ? helper.fields.map((f) => quoteName(f, dialect)).join(', ') : '*';
   let from;
-  if (source) from = `${source.schema && !['public', 'dbo'].includes(source.schema) ? `${quoteName(source.schema, dialect)}.` : ''}${quoteName(source.name, dialect)}`;
+  if (source) from = `${source.schema && !['public', 'dbo', 'main'].includes(source.schema) ? `${quoteName(source.schema, dialect)}.` : ''}${quoteName(source.name, dialect)}`;
   else from = `(\n  ${String(base || '').trim().replace(/;\s*$/, '').replace(/\n/g, '\n  ')}\n) q`;
   const where = helper.filters.filter(ready).map((f) => sqlCondition(withType(f, types), dialect));
   const order = helper.sort.map((s) => `${quoteName(s.field, dialect)}${s.dir === 'desc' ? ' DESC' : ''}`);

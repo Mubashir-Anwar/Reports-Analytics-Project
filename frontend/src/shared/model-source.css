@@ -1,0 +1,42 @@
+/* The Analytics model as a data source (ModelJoin.jsx): the join dialog and the "data from" line. */
+.ms-join { width: min(560px, 100%); max-height: min(88vh, 760px); overflow: auto; }
+.ms-mark { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--accent-soft, var(--soft)); color: var(--accent); font-weight: 800; }
+.ms-steps { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; counter-reset: ms; font-size: 12.5px; color: var(--muted); }
+.ms-steps li { display: flex; align-items: center; gap: 8px; counter-increment: ms; }
+.ms-steps li::before { content: counter(ms); display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--line-strong); font-size: 11px; font-weight: 700; }
+.ms-steps li.now { color: var(--text); font-weight: 600; }
+.ms-steps li.now::before { border-color: var(--accent); color: var(--accent); }
+.ms-steps li.done::before { content: "✓"; background: var(--accent); border-color: var(--accent); color: var(--on-accent, #fff); }
+.ms-pick { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.ms-pick label { display: grid; grid-template-columns: auto 38px minmax(0, 1fr) auto; grid-template-areas: "box order name chip" "box order info info";
+  align-items: center; gap: 2px 8px; padding: 8px 10px; min-height: 44px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer;
+  transition: border-color .15s, background-color .15s; }
+.ms-pick label:hover { border-color: var(--line-strong); }
+.ms-pick label.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, var(--panel)); }
+.ms-pick label:focus-within { box-shadow: var(--focus); }
+.ms-pick input { grid-area: box; width: 18px; height: 18px; accent-color: var(--accent); }
+.ms-pick b { grid-area: name; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-pick .ms-chip { grid-area: chip; }
+.ms-pick .ms-small { grid-area: info; }
+.ms-order { grid-area: order; font-size: 11px; font-weight: 700; color: var(--accent); text-align: center; }
+.ms-chip { display: inline-block; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle;
+  padding: 1px 8px; border-radius: 99px; border: 1px solid var(--line); background: var(--soft); font-size: 11.5px; color: var(--muted); }
+.ms-empty { margin: 0; padding: 12px; border: 1px dashed var(--line-strong); border-radius: 10px; font-size: 13px; }
+.ms-paths { display: grid; gap: 6px; margin: 0; padding: 10px; border: 1px solid #d97706; border-radius: 10px; }
+.ms-paths legend { padding: 0 4px; font-weight: 600; font-size: 13px; }
+.ms-paths .btn { justify-content: flex-start; text-align: left; white-space: normal; height: auto; min-height: 36px; padding: 6px 10px; }
+.ms-sources { margin: 6px 0; font-size: 12.5px; }
+.ms-sources summary { cursor: pointer; width: fit-content; border-radius: 6px; }
+.ms-sources summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ms-sources ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 3px; }
+.ms-small { font-size: 12px; }
+@media (max-width: 640px) {
+  .ms-pick label { grid-template-columns: auto 34px minmax(0, 1fr); grid-template-areas: "box order name" "box order chip" "box order info"; }
+  .ms-chip { max-width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) { .ms-pick label { transition: none; } }
+.ms-help { display: grid; gap: 6px; margin: 8px 0; padding: 10px 12px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 10px; background: var(--panel); }
+.ms-help-text { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+.ms-help-text b { color: var(--text); }
+.ms-help-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.ms-help-row .ms-sources { margin: 0; }

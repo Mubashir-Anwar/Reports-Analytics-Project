@@ -6,6 +6,12 @@
     POST /api/query/mongo/fields        {connectionId, collection}                       -> fields in a sample
     POST /api/query/sql/schema          {connectionId}                                   -> schemas, tables, columns, keys
     POST /api/query/sql/run             {connectionId, sql, parameters, limit}           -> columns, rows
+    POST /api/query/model/join          {datasets: [ids], paths}                         -> SQL joining them along the model
+    POST /api/query/model/sources       {sql}                                            -> the datasets it reads, their adapters
+    POST /api/query/model/datasets      {}                                               -> the datasets and relationships one may see
+
+The Analytics model (connectionId "analytics-model") is one more SQL source: its tables are the Analytics datasets
+the user may see, so one query can join data from several data adapters (analytics/report_source.py).
 """
 from __future__ import annotations
 
@@ -18,6 +24,7 @@ from pymongo.errors import PyMongoError
 from starlette.concurrency import run_in_threadpool
 
 from backend.app.connectors.errors import ConnectorQueryError
+from backend.app.constants import ANALYTICS_MODEL_ID
 from backend.app.services import explorer
 
 COLLECTION_NAME = re.compile(r"^[^\x00$][^\x00]{0,254}$")
@@ -90,12 +97,74 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         kind, url = ctx.sql_adapter(connection_id)
         return kind, url, payload
 
+    def model():
+        from backend.app.analytics import report_source  # noqa: PLC0415 - the Analytics part is optional
+        if not report_source.available():
+            raise HTTPException(status_code=404, detail="The Analytics model is not available on this server")
+        return report_source
+
+    async def as_reader(request: Request, work: Callable[[], Any]) -> Any:
+        """Run `work` while the Analytics model shows only the datasets of this user (the context goes with the thread)."""
+        source = model()
+        with source.reader(ctx.current_session(request)):
+            return await call(work)
+
+    def designer_or_query(request: Request) -> None:
+        try:
+            require_admin(request, "query")
+        except HTTPException:
+            require_admin(request, "designer")
+
     @app.post("/api/query/sql/schema")
     async def query_sql_schema(request: Request) -> dict[str, Any]:
-        kind, url, _payload = await sql(request)
+        kind, url, payload = await sql(request)
+        if str(payload.get("connectionId") or "").strip() == ANALYTICS_MODEL_ID:
+            return await as_reader(request, lambda: model().schema())
         return await call(lambda: explorer.sql_schema(kind, url))
 
     @app.post("/api/query/sql/run")
     async def query_sql_run(request: Request) -> dict[str, Any]:
         kind, url, payload = await sql(request)
+        if str(payload.get("connectionId") or "").strip() == ANALYTICS_MODEL_ID:
+            def run() -> dict[str, Any]:
+                found = explorer.sql_run(kind, url, payload, limit_ms())
+                return {**found, "sources": model().sources(str(payload.get("sql") or ""))}
+            return await as_reader(request, run)
         return await call(lambda: explorer.sql_run(kind, url, payload, limit_ms()))
+
+    @app.post("/api/query/model/join")
+    async def query_model_join(request: Request) -> dict[str, Any]:
+        """SQL that joins the chosen Analytics datasets along the model's relationships (Query workspace and Designer)."""
+        designer_or_query(request)
+        payload = await json_body(request)
+        ids = payload.get("datasets")
+        paths = payload.get("paths")
+        if not isinstance(ids, list) or not all(isinstance(item, str) for item in ids):
+            raise HTTPException(status_code=422, detail="datasets must be a list of dataset ids")
+        if paths is not None and not (isinstance(paths, dict) and all(
+                isinstance(k, str) and isinstance(v, list) and all(isinstance(x, str) for x in v) for k, v in paths.items())):
+            raise HTTPException(status_code=422, detail="paths must be {dataset id: [relationship ids]}")
+        from backend.app.analytics.engine import QueryError  # noqa: PLC0415
+        source = model()
+        with source.reader(ctx.current_session(request)):
+            try:
+                return await call(lambda: source.join_sql(ids, paths))
+            except QueryError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from None
+
+    @app.post("/api/query/model/sources")
+    async def query_model_sources(request: Request) -> dict[str, Any]:
+        """Which datasets a model query reads: the adapter each came from (name and type) and its last refresh."""
+        designer_or_query(request)
+        payload = await json_body(request)
+        source = model()
+        text = str(payload.get("sql") or "")[:100_000]
+        with source.reader(ctx.current_session(request)):
+            return {"sources": await call(lambda: source.sources(text))}
+
+    @app.post("/api/query/model/datasets")
+    async def query_model_datasets(request: Request) -> dict[str, Any]:
+        """The datasets (tables) and relationships of the model this user may see: the Designer's join helper."""
+        designer_or_query(request)
+        await json_body(request)
+        return await as_reader(request, lambda: model().schema())

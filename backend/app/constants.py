@@ -44,3 +44,9 @@ ENV_KEY_PATTERN = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
 # The product name shown on pages and in the Postman environment (frontend: src/shared/brand.js).
 BRAND_NAME = "Analysis"             # the default; Admin → Branding renames it (backend/app/branding.py)
 BRAND_TAGLINE = "Design · Publish · Deliver"
+
+# The Analytics model as a data source of reports and the Query workspace (analytics/report_source.py): a fixed id,
+# not a stored data adapter. Kept here so the rest of the service need not import the optional Analytics part.
+ANALYTICS_MODEL_ID = "analytics-model"
+ANALYTICS_MODEL_KIND = "analytics"
+ANALYTICS_MODEL_URL = "analytics://model"

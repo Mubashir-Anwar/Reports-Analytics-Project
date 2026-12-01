@@ -126,6 +126,9 @@ export const api = {
   mongoFields: (connectionId, collection) => request('/api/query/mongo/fields', { method: 'POST', body: { connectionId, collection } }),
   sqlSchema: (connectionId) => request('/api/query/sql/schema', { method: 'POST', body: { connectionId } }),
   sqlRun: (body) => request('/api/query/sql/run', { method: 'POST', body }),
+  modelDatasets: () => request('/api/query/model/datasets', { method: 'POST', body: {} }),
+  modelJoin: (datasets, paths) => request('/api/query/model/join', { method: 'POST', body: { datasets, paths } }),
+  modelSources: (sql) => request('/api/query/model/sources', { method: 'POST', body: { sql } }),
   /** The report (+ design) as a .jrxml → { xml, fileName, warnings }. */
   exportJrxml: (definition) => request('/api/admin/jrxml/export', { method: 'POST', body: definition }),
   /** An existing design (PDF, .ai, Word, PNG/JPEG as a data URL) → { page, background, elements, fields, notes, pageCount }. */
