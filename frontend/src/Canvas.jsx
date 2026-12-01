@@ -247,7 +247,8 @@ function RulerTicks({ from, to, zoom, vertical }) {
     <svg className="ruler-svg" width={vertical ? 18 : size} height={vertical ? size : 18} aria-hidden="true">
       <path d={parts.join('')} />
       {labels.map(([pos, value]) => (vertical
-        ? <text key={value} x={2} y={pos + 3} transform={`rotate(-90 2 ${pos + 3})`} textAnchor="end">{value}</text>
+        // turned text grows to the left of its x: x=9 keeps the whole number inside the 18px ruler (x=2 cut it in half)
+        ? <text key={value} x={9} y={pos + 3} transform={`rotate(-90 9 ${pos + 3})`} textAnchor="end">{value}</text>
         : <text key={value} x={pos + 2} y={8}>{value}</text>))}
     </svg>
   );
