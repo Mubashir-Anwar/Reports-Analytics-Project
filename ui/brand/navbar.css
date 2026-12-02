@@ -222,11 +222,10 @@ details.fx-user > summary::-webkit-details-marker { display: none; }
 .fx-nav.slim .fx-link.on::after { bottom: -5px; }
 .fx-nav.slim .fx-name { position: relative; }
 /* Open: a label rail slides out under the icons. The bar grows 24px down over the page (negative margin: the page
-   does not move) and every icon stays where it was. The rail is a darker band with a hairline; each name is a small
-   tag centred under its icon, the current part in the accent colour; a hard PixelFX shadow under the rail. */
-.fx-nav.slim.wide { height: 64px; margin-bottom: -24px;
-  background-image: linear-gradient(to bottom, transparent 40px, var(--fx-line) 40px, var(--fx-line) 41px, rgb(0 0 0 / .16) 41px);
-  box-shadow: 0 3px 0 0 color-mix(in srgb, var(--fx-accent) 70%, transparent), 0 14px 28px rgb(12 20 37 / .32); }
+   does not move) and every icon stays where it was. The bar keeps its own colour (no band, no accent line: opening
+   must not look like a colour change); only a soft neutral shadow shows that it hangs over the page. Each name is a
+   small tag centred under its icon, the current part in the accent colour. */
+.fx-nav.slim.wide { height: 64px; margin-bottom: -24px; box-shadow: 0 10px 24px rgb(12 20 37 / .28); }
 /* the tags take no room: they hang under their icon, centred */
 .fx-nav.slim.wide .fx-link span, .fx-nav.slim.wide .fx-user-name {
   position: absolute; top: 100%; left: 50%; margin: 9px 0 0; translate: -50% 0; max-width: none;
@@ -261,7 +260,7 @@ details.fx-user > summary::-webkit-details-marker { display: none; }
 .fx-daynight.is-dark .dn-moon { opacity: 1; transform: none; }
 
 @media (max-width: 640px) {
-  .fx-nav.slim, .fx-nav.slim.wide { height: 52px; margin-bottom: 0; box-shadow: none; background-image: none; padding-top: 0; align-items: center; }
+  .fx-nav.slim, .fx-nav.slim.wide { height: 52px; margin-bottom: 0; box-shadow: none; padding-top: 0; align-items: center; }
   .fx-nav.slim .fx-links { top: 52px; gap: 2px; }
   .fx-nav.slim .fx-link span, .fx-nav.slim.wide .fx-link span { display: inline; position: static; translate: none; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; font-size: inherit; color: inherit; animation: none; }
   .fx-nav.slim.wide .fx-user-name, .fx-nav.slim.wide .fx-name small { display: none; }

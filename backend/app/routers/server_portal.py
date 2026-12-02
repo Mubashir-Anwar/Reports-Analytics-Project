@@ -177,6 +177,12 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
             raise HTTPException(status_code=401, detail="Sign in first")
         return session_view(session)
 
+    def samples_only(used: set[str]) -> set[str]:
+        """The Analytics samples folder, when nothing but the demo dashboards is in it: the Server does not show it."""
+        from backend.app.analytics import samples  # noqa: PLC0415 - the Analytics part is optional
+        folder = samples.FOLDER
+        return set() if any(f == folder or f.startswith(f"{folder}/") for f in used) else {folder}
+
     @app.get("/api/server/repository")
     def server_repository(request: Request) -> dict[str, Any]:
         """Only the folders and reports this user may see (folder permissions); each with the user's access."""
@@ -194,6 +200,8 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         dashboards = []
         if "analytics" in enabled_areas() and access.sees_dashboards(session):   # dashboards: the Analytics right; same folders and permissions
             for item in analytics_store.dashboards():
+                if item.get("sample"):                   # demo dashboards (synthetic data) stay in Analytics only
+                    continue
                 folder = item.get("folder") or "Analytics"
                 have = permissions.level(session, folder, rules)
                 if have >= permissions.RUN:
@@ -201,7 +209,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
                                        "tiles": len(item.get("tiles") or []), "owner": item.get("owner"), "updatedAt": item.get("updatedAt"),
                                        "access": permissions.NAMES[have]})
         seen_folders = {r["folder"] for r in reports} | {d["folder"] for d in dashboards}
-        folders = sorted((set(folders) | {d["folder"] for d in dashboards}) - {"General"})   # General = the top level
+        folders = sorted((set(folders) | {d["folder"] for d in dashboards}) - {"General"} - samples_only(seen_folders))   # General = the top level
         visible = [f for f in folders if permissions.level(session, f, rules) >= permissions.RUN
                    or any(s == f or s.startswith(f"{f}/") for s in seen_folders)]
         return {"folders": visible, "reports": sorted(reports, key=lambda item: item["title"].casefold()),
@@ -408,8 +416,9 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
             {"folder": item.get("folder") or "Analytics", "id": item["id"], "title": item.get("name") or item["id"],
              "datasets": ", ".join((found or {}).get("name", "") for found in map(analytics_store.dataset, analytics_bundle.used_datasets(item)) if found),
              "content": lambda item=item: json.dumps(analytics_bundle.export(item), ensure_ascii=False, indent=1)}
-            for item in analytics_store.dashboards() if wanted(item.get("folder") or "Analytics")]
-        folders = sorted({path for path in list_saved_folders() if wanted(path)} | {item["folder"] for item in (*report_items, *boards)})
+            for item in analytics_store.dashboards() if not item.get("sample") and wanted(item.get("folder") or "Analytics")]
+        folders = sorted(({path for path in list_saved_folders() if wanted(path)} - samples_only({item["folder"] for item in (*report_items, *boards)}))
+                         | {item["folder"] for item in (*report_items, *boards)})
         handle = tempfile.NamedTemporaryFile(prefix="report-server-export-", suffix=".zip", delete=False)
         try:
             with handle:

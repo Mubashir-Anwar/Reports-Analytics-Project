@@ -69,25 +69,17 @@ describe('sample dashboards and data sources', () => {
     assert.deepEqual(page.errors, []);
   }));
 
-  it('the Query workspace joins datasets of two data adapters through the Analytics model', () => withPage(browser, 'query-model', async (page) => {
+  // The demo data stays in Analytics: the Query workspace's Analytics model does not offer the sample datasets (a join
+  // of datasets from two data adapters is tested with real datasets in tests/test_reports_analytics_model.py).
+  it('the demo datasets stay in Analytics: the Query workspace does not list them', () => withPage(browser, 'query-model', async (page) => {
     await signIn(page, service, service.accounts.boss, '/query');
     await settle(page);
     await openQuerySource(page, 'Analytics model');
-    await page.waitFor(`[...document.querySelectorAll('.qt-actions button')].some((b) => b.innerText.includes('Join datasets'))`, { what: 'the join button', timeout: 20000 });
-    await page.eval(`[...document.querySelectorAll('.qt-actions button')].find((b) => b.innerText.includes('Join datasets')).click()`);
-    await page.waitFor(`document.querySelectorAll('.ms-pick label').length >= 4`, { what: 'the datasets to pick', timeout: 20000 });
-    const tick = (name) => page.eval(`[...document.querySelectorAll('.ms-pick label')].find((l) => l.querySelector('b').innerText === ${JSON.stringify(name)}).querySelector('input').click()`);
-    await tick('Orders');                 // the rows come from here
-    await tick('Customers');              // a MongoDB dataset joined to the SQL one
-    await page.waitFor(`[...document.querySelectorAll('.ms-pick label.on')].map((l) => l.querySelector('b').textContent + ':' + l.querySelector('.ms-order').textContent).sort().join() === 'Customers:+1,Orders:rows'`, { what: 'Orders to give the rows, Customers added' });
-    // keyboard: the button takes Enter
-    await page.eval(`[...document.querySelectorAll('.ms-join button')].find((b) => b.innerText === 'Write the SQL').focus()`);
-    await page.press('Enter');
-    await page.waitFor(`/rows ·/.test(document.querySelector('.qs-status')?.innerText || '')`, { what: 'the joined rows', timeout: 30000 });
-    const text = await page.text();
-    assert.match(text, /LEFT JOIN "Customers"/);
-    assert.match(text, /Data from 2 datasets · 2 data adapters/);
-    assert.doesNotMatch(text, /mongodb:\/\/|password/i, 'no address or password on screen');
+    await new Promise((done) => setTimeout(done, 1500));          // the table tree of the model has been read
+    const tree = await page.eval(`[...document.querySelectorAll('.qt-adapter.connected')].map((el) => el.innerText).join(' | ')`);
+    for (const name of ['Orders', 'Customers', 'Support tickets', 'Monthly targets']) {
+      assert.doesNotMatch(tree, new RegExp(`\\b${name}\\b`), `${name} (demo data) is not offered in Query`);
+    }
     assert.deepEqual(page.errors, [], 'JavaScript errors');
     assert.deepEqual(page.failedRequests, [], 'server errors');
   }));

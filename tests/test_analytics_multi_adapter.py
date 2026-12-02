@@ -229,6 +229,19 @@ def test_sample_dashboards(model):
     restored = client.post("/api/analytics/samples/install", json={"keys": ["customers"]}).json()
     assert "Orders" in restored["datasets"]["created"]
     assert client.post("/api/analytics/samples/install", json={"keys": ["nope"]}).status_code == 422
+    # the demo data stays in Analytics: not in Query / the Designer (the Analytics model), the Server or Home's Recent
+    sample_names = {"Orders", "Products", "Branches", "Customers", "Support tickets", "Monthly targets"} - {
+        d["name"] for d in store.datasets() if not d.get("sample")}
+    from test_access_rights import make_user, sign_in
+    assert make_user(client, "sami", ["query", "analytics", "server", "designer"], super_admin=True).status_code in (200, 201)
+    sign_in(client, "sami")
+    tables = {t["name"] for t in client.post("/api/query/sql/schema", json={"connectionId": "analytics-model"}).json().get("tables", [])}
+    assert not tables & sample_names, tables
+    repository = client.get("/api/server/repository").json()
+    assert not any(d["name"].endswith("(demo)") for d in repository["dashboards"]) and samples.FOLDER not in repository["folders"]
+    home = client.get("/api/home").json()["analytics"]
+    assert home["recent"] == [] and home["dashboards"] == 0, home
+    assert any(d["name"].endswith("(demo)") for d in client.get("/api/analytics/dashboards").json()["dashboards"])   # still in Analytics
 
 
 # 9: API backward compatibility: old relationships (no note, no id in the file) and old visuals still work

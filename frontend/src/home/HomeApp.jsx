@@ -74,7 +74,8 @@ const NEWS = [
   ['Analytics', 'Hover filter: point at a bar or a row and every other visual shows only that.', '/analytics'],
   ['Analytics', 'Filters pane: as many filters as you need, by list with search, range or text.', '/analytics'],
   ['Analytics', 'Look of a visual: shadow, rounded corners, a turn, see-through, locked in place, hidden on phones.', '/analytics'],
-  ['Everywhere', 'Team chat opens above the page again, and the bar shows its names under the icons.', null],
+  ['Everywhere', 'Team chat opens above the page; the bar shows its names under the icons and keeps its colour.', null],
+  ['Docs', 'The guides are also PDFs, with a cover, contents and page numbers (docs/pdf).', null],
 ];
 
 function greeting() {

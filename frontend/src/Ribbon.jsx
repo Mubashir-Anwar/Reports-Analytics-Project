@@ -181,7 +181,7 @@ function readPrefs() {
  */
 export default function Ribbon({
   state, dispatch, actions, zoom, setZoom, prefs, setPrefs, view, setView, drawer, setDrawer, panels, setPanels, hasClipboard,
-  onNew, onOpenFile, onImportDesign, onSave, onSaveFile, onSaveJrxml, onSupported, onPublish, onDemo, onTemplates, onQuery, onAdapters, onResetLayout, panelSide, onEditExpression, onGo,
+  onNew, onOpenFile, onImportDesign, onSave, onSaveFile, onSaveJrxml, onSupported, onPublish, onTemplates, onQuery, onAdapters, onResetLayout, panelSide, onEditExpression, onGo,
 }) {
   const [ui, setUi] = useState(readPrefs);
   const [dialog, setDialog] = useState(null);
@@ -698,7 +698,6 @@ export default function Ribbon({
       <button type="button" role="menuitem" onClick={() => { setMenu(null); onTemplates('save'); }} title="Keep this design (no data, query or adapter) as a layout for you or your team"><RIcon name="save" /><span>Save as my layout…</span></button>
       <button type="button" role="menuitem" onClick={() => { setMenu(null); onImportDesign(); }} title="Rebuild an existing design — PDF, Illustrator .ai, Word, or a PNG/JPEG scan — as this report's layout"><RIcon name="importDesign" /><span>Import design (PDF, AI, Word, scan)</span></button>
       <button type="button" role="menuitem" onClick={() => { setMenu(null); setDialog('fonts'); }} title="Add your own fonts, e.g. Urdu ones, for the canvas, PDF and Excel"><RIcon name="layouts" /><span>Fonts (add Urdu and others)</span></button>
-      <button type="button" role="menuitem" onClick={() => { setMenu(null); onDemo(); }} title="A demo design with sample fields"><RIcon name="demo" /><span>Demo design</span></button>
     </>
   );
   const helpItems = HELP_ITEMS.map(([icon, id, label]) => (

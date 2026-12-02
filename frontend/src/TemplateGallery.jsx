@@ -79,8 +79,8 @@ export function MiniPage({ design, className = '' }) {
 }
 
 const pageOf = (id, columns, title) => {
-  // no fields yet: a few sample columns, so the Table report has something to draw
-  const sample = columns.length ? columns : (id === 'table' ? ['Date', 'Customer', 'Product', 'Amount'] : []);
+  // no fields yet: placeholder columns (no made-up data), so the Table picture has something to draw
+  const sample = columns.length ? columns : (id === 'table' ? ['Field 1', 'Field 2', 'Field 3', 'Field 4'] : []);
   try { return TEMPLATES.find((t) => t.id === id).build(sample, title, { fieldFormats: {}, variables: [], calculatedFields: [], functions: [], sort: [], groups: [], bands: {} }, { ...TABLE_OPTIONS }); } catch { return null; }
 };
 

@@ -51,9 +51,10 @@ def test_table_reads_its_own_dataset_with_mapped_and_report_parameters():
     assert calls == [("Orders", {"Branch": "KHI", "Year": 2025}), ("Orders", {"Branch": "LHR", "Year": 2025})]
 
 
-def test_without_a_loader_the_designer_shows_sample_records():
+def test_without_a_loader_the_table_is_empty_not_made_up():
+    # The Designer never makes up rows (demo data stays in Analytics): no data adapter → only the header.
     lines = csv_lines(design(), None)
-    assert lines[0] == ["Item", "Qty"] and len(lines) >= 7
+    assert lines[0] == ["Item", "Qty"] and len(lines) == 1
 
 
 def test_a_failing_dataset_prints_a_message_instead_of_failing_the_report():

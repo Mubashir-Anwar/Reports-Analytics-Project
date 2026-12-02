@@ -39,6 +39,7 @@ export default function DatasetEditor({ datasetId, info, folders = [], notify, o
   const load = useCallback(async () => {
     if (isNew) return;
     const { dataset } = await bi.dataset(datasetId);
+    if (!dataset) throw new Error('This dataset was not found: it may have been deleted, or you may not open it.');
     setItem(dataset);
     setColumns(dataset.columns);
     setForm((f) => (f.__id === dataset.id ? f : { __id: dataset.id, ...Object.fromEntries(Object.keys(EMPTY).map((k) => [k, dataset[k] ?? EMPTY[k]])) }));

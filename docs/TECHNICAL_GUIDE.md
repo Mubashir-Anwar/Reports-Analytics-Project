@@ -250,6 +250,11 @@ API:
 - **Python scripts** (`pyscript.py`, sandboxed in `pysandbox.py`; right `python`).
 - **Pipelines** (`pipeline.py`; right `pipelines`).
 - **Embedding** (`routers/embed.py`, `ui/embed/`).
+- **Demo data** (`samples.py`): four sample dashboards and six datasets with synthetic rows, flagged `sample`.
+  They stay in Analytics: `report_source.readable()` leaves them out of the Analytics model (Query, Designer,
+  report runs), `/api/server/repository` and the ZIP export leave out the sample dashboards and the *Samples* folder
+  while only they are in it, and `/api/home` neither counts them nor lists them. The Designer never makes up rows:
+  a preview without data has no rows, and a table's own dataset without a data adapter is empty.
 - **Files:**
   - `.mdash` bundles in and out (`bundle.py`);
   - `.pbit` / `.pbix` dashboard import (`importer.py`, `powerbi.py`);
@@ -287,6 +292,7 @@ versions and shares them.
 | Automations | `automations.py` (route + `backend/app/automations.py`) | signed webhooks per event; [AUTOMATIONS.md](AUTOMATIONS.md) |
 | Flows | `flows.py` | trigger + up to 20 steps; [FLOWS.md](FLOWS.md) |
 | API & Postman | `public_api.py` | `postman/` collection |
+| AI & MCP | `ai.py`, `backend/app/ai/` | the model for Ask AI and the outside MCP servers per right; [ASK_AI_AND_MCP.md](ASK_AI_AND_MCP.md) |
 | Data sources | `connections.py` | every area's data sources |
 | Analytics | `analytics.py` | storage and limits |
 | System database | `system.py`, `backend/app/db/` | backups and restore (`db/recovery.py`) |

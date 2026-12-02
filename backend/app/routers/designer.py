@@ -299,7 +299,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
 
     @app.post("/api/admin/designer/render")
     async def admin_designer_render(request: Request) -> Response:
-        """Render a design for live preview as PDF, Excel or CSV. Uses supplied rows, else synthetic sample rows."""
+        """Render a design for live preview as PDF, Excel or CSV, with the rows sent (none: the report prints without data)."""
         require_admin(request, "designer")
         with model_reader(request):
             return await render_design(request)
@@ -320,15 +320,15 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
                 raise ValueError("parameters must be a JSON object")
             design = designer_render.validate_design(payload.get("design"), columns, {str(k) for k in raw_parameters})
             rows = payload.get("rows")
-            if rows is None:
-                rows = designer_render.sample_rows(columns)
+            if rows is None:                       # no made-up rows: dummy data lives only in Analytics (its samples)
+                rows = []
             if not isinstance(rows, list) or not all(isinstance(item, dict) for item in rows):
                 raise ValueError("rows must be a list of objects")
             title = str(payload.get("title", "Report"))
             rows = rows[:2000]
             # Subreports run their published report (first the one in the same folder as this report)
             token = designer_render.SUBREPORT_LOADER.set(subreport_loader(None, clean_folder(payload.get("folder"))))
-            # Tables / Crosstabs with their own dataset: run it on the chosen adapter; without one, sample records
+            # Tables / Crosstabs with their own dataset: run it on the chosen adapter; without one, they stay empty
             adapter = str(payload.get("connectionId") or "").strip()
             dataset_token = designer_render.DATASET_LOADER.set(
                 dataset_loader(adapter, str(payload.get("reportId") or "preview")) if adapter else None)
