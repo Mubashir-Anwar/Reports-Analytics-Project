@@ -314,6 +314,11 @@ export default function QueryApp() {
   // the data sources that were open last time come back (and are read again) when Query opens
   const [reopen] = useState(readOpened);
   useEffect(() => {
+    const made = (e) => { const a = adapters.find((x) => x.id === e.detail?.connectionId); if (a && data[a.id]) load(a, true); };
+    window.addEventListener('q-view-created', made);
+    return () => window.removeEventListener('q-view-created', made);
+  });
+  useEffect(() => {
     loadAdapters().then((list) => {
       const again = list.filter((a) => reopen.includes(a.id));
       if (!again.length) return;

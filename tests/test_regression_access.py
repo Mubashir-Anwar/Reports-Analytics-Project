@@ -86,7 +86,7 @@ ALSO = {"admin": {"/api/admin/workspace", "/api/query/saved"}, "designer": {"/ap
 EVERY_URL = sorted({url for urls in PARTS.values() for url, _ in urls} | {"/api/query/saved"})
 
 
-@pytest.mark.parametrize("right", ["admin", "designer", "query", "server", "analytics", "python", "pipelines", "runner", None])
+@pytest.mark.parametrize("right", ["admin", "designer", "query", "views", "ai", "server", "analytics", "python", "pipelines", "runner", None])
 def test_one_right_opens_only_its_own_part(client, right):  # noqa: F811
     name = f"user_{right or 'none'}"
     assert make_user(client, name, [right] if right else []).status_code == 200

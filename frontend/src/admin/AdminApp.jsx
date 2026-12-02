@@ -4,6 +4,8 @@ import { api } from '../api.js';
 import AnalyticsTab from './AnalyticsTab.jsx';
 import ApiKeysTab from './ApiKeysTab.jsx';
 import AutomationsTab from './AutomationsTab.jsx';
+import AiTab from './AiTab.jsx';
+import '../shared/ask-ai.css';
 import FlowsTab from './FlowsTab.jsx';
 import { Notice, Topbar } from '../portal/Shell.jsx';
 import DataSourcesPanel from '../shared/DataSourcesPanel.jsx';
@@ -18,7 +20,7 @@ import UsersTab from './UsersTab.jsx';
 import { SetupAdminBanner } from '../shared/SetupAdmin.jsx';
 import { signOut, useMe } from '../shared/session.js';
 
-const TABS = [['overview', 'Overview'], ['users', 'Users & rights'], ['keys', 'API keys'], ['automations', 'Automations'], ['flows', 'Flows'], ['developer', 'API & Postman'], ['sources', 'Data sources'], ['analytics', 'Analytics'], ['systemdb', 'System database'], ['limits', 'Limits'], ['monitoring', 'Monitoring'], ['branding', 'Name & look'], ['logs', 'Logs']];
+const TABS = [['overview', 'Overview'], ['users', 'Users & rights'], ['keys', 'API keys'], ['automations', 'Automations'], ['flows', 'Flows'], ['developer', 'API & Postman'], ['ai', 'AI & MCP'], ['sources', 'Data sources'], ['analytics', 'Analytics'], ['systemdb', 'System database'], ['limits', 'Limits'], ['monitoring', 'Monitoring'], ['branding', 'Name & look'], ['logs', 'Logs']];
 /** Side navigation of the new look: icon (SVG path), colour tint and the group a tab sits in. */
 export const TAB_LOOK = {
   overview: { tint: 'b', group: '', path: 'M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-4H4zM14 7h6V4h-6z' },
@@ -27,6 +29,7 @@ export const TAB_LOOK = {
   automations: { tint: 'g', group: 'Apps', path: 'M13 3L4 14h7l-1 7 9-11h-7l1-7z' },
   flows: { tint: 'b', group: 'Apps', path: 'M5 4h6v5H5zM13 15h6v5h-6zM8 9v4h8v2' },
   developer: { tint: 'b', group: 'Apps', path: 'M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14' },
+  ai: { tint: 'v', group: 'Apps', path: 'M12 3l1.8 4.6L18.5 9l-4.7 1.6L12 15l-1.8-4.4L5.5 9l4.7-1.4zM18 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z' },
   sources: { tint: 'g', group: 'Data', path: 'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6' },
   analytics: { tint: 'c', group: 'Data', path: 'M4 20V10M10 20V4M16 20v-7M22 20H2' },
   systemdb: { tint: 'c', group: 'Service', path: 'M3 5h18v6H3zM3 13h18v6H3zM7 8h.01M7 16h.01' },
@@ -112,6 +115,7 @@ export default function AdminApp() {
               {tab === 'sources' && <DataSourcesPanel notify={notify} />}
               {tab === 'analytics' && <AnalyticsTab notify={notify} />}
               {tab === 'developer' && <DeveloperTab notify={notify} />}
+              {tab === 'ai' && <AiTab notify={notify} />}
               {tab === 'systemdb' && <SystemDbTab notify={notify} />}
               {tab === 'limits' && <LimitsTab notify={notify} />}
               {tab === 'branding' && <BrandingTab who={who} notify={notify} />}

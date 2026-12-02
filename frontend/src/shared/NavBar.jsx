@@ -7,6 +7,7 @@ import { signOut, useMe } from './session.js';
 import AccountDialog from './AccountDialog.jsx';
 import ThemeMenu, { useLook } from './ThemeMenu.jsx';
 import TeamBar from './TeamBar.jsx';
+import AskAi from './AskAi.jsx';
 import { SetupAdminChip } from './SetupAdmin.jsx';
 import { copyrightLine } from './SiteFooter.jsx';
 import './motion3d.js';
@@ -172,6 +173,7 @@ export default function NavBar({ current, context, children }) {
       <div className="fx-actions">
         {children}
         {me?.temporary && <SetupAdminChip me={me} />}
+        <AskAi me={me} />
         {me && <TeamBar app={here?.icon || 'server'} />}
         <DayNight />
         <ThemeMenu />

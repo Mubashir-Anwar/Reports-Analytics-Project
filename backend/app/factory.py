@@ -19,6 +19,7 @@ from backend.app.offload import ThreadedRoute
 from backend.app.routers import (
     accounts,
     admin_tools,
+    ai as ai_router,
     analytics,
     api_keys,
     automations as automations_router,
@@ -164,6 +165,7 @@ def make_app() -> FastAPI:
     server_logs.register(app, ctx)
     team.register(app, ctx)
     query_workspace.register(app, ctx)
+    ai_router.register(app, ctx)
     saved_queries.register(app, ctx)
     report_layouts.register(app, ctx)
     return app
