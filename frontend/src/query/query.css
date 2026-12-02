@@ -601,3 +601,18 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 .q-open-list .is-open .q-open-state { color: var(--ok, #1a7f37); }
 .q-open-none { padding: 12px; font-size: 13px; }
 .q-open-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; }
+
+/* Create view: the one write Query makes (CreateView.jsx) */
+.q-view-dialog { width: min(600px, calc(100vw - 32px)); }
+.q-view-dialog h3 { margin: 0; font-family: var(--font-head); }
+.q-view-warn { margin: 0; padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--warn, #9a6700) 55%, var(--line)); border-radius: var(--radius, 4px);
+  background: color-mix(in srgb, var(--warn, #9a6700) 10%, transparent); font-size: 12.5px; line-height: 1.5; }
+.q-view-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.q-view-fields label { display: grid; gap: 4px; font-size: 12.5px; font-weight: 600; }
+.q-view-fields small { color: var(--muted); font-weight: 400; }
+.q-view-statement { display: grid; gap: 4px; }
+.q-view-statement small { color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; }
+.q-view-statement pre { margin: 0; max-height: 180px; overflow: auto; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius, 4px); background: var(--soft); font-size: 12px; white-space: pre-wrap; }
+.q-view-sure { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.q-view-actions { display: flex; justify-content: flex-end; gap: 8px; }
+@media (max-width: 560px) { .q-view-fields { grid-template-columns: 1fr; } }

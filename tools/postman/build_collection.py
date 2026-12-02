@@ -713,6 +713,30 @@ req("Flow: pause it", "PUT", "/api/admin/flows/{{flowId}}", body={**FLOW_BODY, "
 req("Flow: a paused flow does not start (409)", "POST", "/api/v1/flows/{{flowId}}/trigger", auth="key", body={}, expect=(409,))
 req("Flow: delete", "DELETE", "/api/admin/flows/{{flowId}}")
 
+AI_NOTE = ("Ask AI runs on a model server of your own (Admin → AI & MCP: Ollama or an OpenAI-style chat API) and answers "
+           "only with the tools of the asker's rights. /mcp is this service as an MCP server for outside AI tools, with an API key: "
+           "the report tools within the key's folders. See docs/ASK_AI_AND_MCP.md.")
+folder("12f Ask AI and MCP", AI_NOTE)
+req("Ask AI: is it on, may I use it, which tools", "GET", "/api/ai/status")
+req("Admin → AI: settings (no keys or tokens shown)", "GET", "/api/admin/ai",
+    checks="pm.test('lists the tools', function () { pm.expect(pm.response.json().tools.map(t => t.name)).to.include('report_data'); });")
+req("Admin → AI: a cloud metadata address is refused", "PUT", "/api/admin/ai", body={"url": "http://169.254.169.254/latest"}, expect=(422,))
+req("Ask AI: a question (503 while Ask AI is off)", "POST", "/api/ai/chat",
+    body={"messages": [{"role": "user", "content": "Which reports can I run?"}]}, expect=(200, 403, 503))
+req("MCP: initialize (API key)", "POST", "/mcp", auth="key",
+    body={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                                                                      "clientInfo": {"name": "postman", "version": "1"}}},
+    checks="pm.test('protocol version', function () { pm.expect(pm.response.json().result.protocolVersion).to.eql('2025-06-18'); });")
+req("MCP: tools of the key", "POST", "/mcp", auth="key", body={"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+    checks="pm.test('report tools', function () { pm.expect(pm.response.json().result.tools.map(t => t.name)).to.include('list_reports'); });")
+req("MCP: call list_reports", "POST", "/mcp", auth="key",
+    body={"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "list_reports", "arguments": {}}},
+    checks="pm.test('not an error', function () { pm.expect(pm.response.json().result.isError).to.eql(false); });")
+req("MCP: a tool outside the key is refused", "POST", "/mcp", auth="key",
+    body={"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "run_sql", "arguments": {}}},
+    checks="pm.test('refused', function () { pm.expect(pm.response.json().result.isError).to.eql(true); });")
+req("MCP: refused without a key", "POST", "/mcp", auth="none", body={"jsonrpc": "2.0", "id": 5, "method": "tools/list"}, expect=(401,))
+
 folder("14 Clean up")
 req("Delete schedule", "DELETE", "/api/server/schedules/{{scheduleId}}")
 req("Delete background run", "DELETE", "/api/server/runs/{{serverRunId}}", expect=(200, 409))

@@ -9,6 +9,11 @@
     POST /api/query/model/join          {datasets: [ids], paths}                         -> SQL joining them along the model
     POST /api/query/model/sources       {sql}                                            -> the datasets it reads, their adapters
     POST /api/query/model/datasets      {}                                               -> the datasets and relationships one may see
+    POST /api/query/sql/view            {connectionId, schema, name, sql}                -> CREATE VIEW in that database
+    POST /api/query/mongo/view          {connectionId, collection, name, stages}         -> db.createView in that database
+
+Creating a view is the one action here that writes to a database: it needs the Query and the "Create views" rights
+(services/views.py says what is checked), and it is recorded in the audit trail.
 
 The Analytics model (connectionId "analytics-model") is one more SQL source: its tables are the Analytics datasets
 the user may see, so one query can join data from several data adapters (analytics/report_source.py).
@@ -25,7 +30,7 @@ from starlette.concurrency import run_in_threadpool
 
 from backend.app.connectors.errors import ConnectorQueryError
 from backend.app.constants import ANALYTICS_MODEL_ID
-from backend.app.services import explorer
+from backend.app.services import explorer, views
 
 COLLECTION_NAME = re.compile(r"^[^\x00$][^\x00]{0,254}$")
 
@@ -168,3 +173,35 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         designer_or_query(request)
         await json_body(request)
         return await as_reader(request, lambda: model().schema())
+
+    # ------------------------------------------------------------------ views (writes to the database)
+    def require_views(request: Request) -> None:
+        require_admin(request, "query")
+        session = getattr(request.state, "session", None)
+        if session is not None and not ({"views", "admin"} & set(session.get("rights") or ())):
+            raise HTTPException(status_code=403, detail="Creating a view needs the Create views right (ask an administrator)")
+
+    @app.post("/api/query/sql/view")
+    async def query_sql_view(request: Request) -> dict[str, Any]:
+        require_views(request)
+        payload = await json_body(request)
+        connection_id = str(payload.get("connectionId") or "").strip()
+        ctx.require_area(connection_id, "query")
+        if connection_id == ANALYTICS_MODEL_ID:
+            raise HTTPException(status_code=422, detail="The Analytics model is read-only: a view there is a dataset (Analytics)")
+        kind, url = ctx.sql_adapter(connection_id)
+        schema, name, text = str(payload.get("schema") or ""), str(payload.get("name") or ""), str(payload.get("sql") or "")[:100_000]
+        made = await call(lambda: views.create_sql_view(kind, url, schema, name, text, limit_ms()))
+        ctx.audit_event(request, "query.view.created", f"{connection_id}:{made['schema'] + '.' if made['schema'] else ''}{made['name']}",
+                        {"connectionId": connection_id, "kind": kind, "select": made["select"][:2000]})
+        return {**made, "connectionId": connection_id}
+
+    @app.post("/api/query/mongo/view")
+    async def query_mongo_view(request: Request) -> dict[str, Any]:
+        require_views(request)
+        db, collection, payload = await mongo(request)
+        connection_id = str(payload.get("connectionId") or "").strip()
+        made = await call(lambda: views.create_mongo_view(db, str(payload.get("name") or ""), collection, payload.get("stages", [])))
+        ctx.audit_event(request, "query.view.created", f"{connection_id}:{made['name']}",
+                        {"connectionId": connection_id, "viewOn": collection, "stages": made["stages"]})
+        return {**made, "connectionId": connection_id}

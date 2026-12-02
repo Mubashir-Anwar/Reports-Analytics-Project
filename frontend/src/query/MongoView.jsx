@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import Grid, { shellJson } from './Grid.jsx';
 import UseQuery from './UseQuery.jsx';
+import { CreateViewButton } from './CreateView.jsx';
 import { SaveQueryButton } from '../shared/SavedQueries.jsx';
 import QueryHelper from './QueryHelper.jsx';
 import { FIELD_MIME, addToText, buildMongo, emptyHelper, fieldTypes, newFilter, readDrag } from './queryHelper.js';
@@ -212,6 +213,8 @@ function Aggregate({ tab, onChange, notify }) {
           <div className="qm-stages-actions">
           <SaveQueryButton saved={tab.saved} notify={notify} onSaved={(item) => onChange({ saved: item, title: item.name })}
             query={() => ({ kind: 'mongo', connectionId: tab.connectionId, collection: tab.collection, text: code, stages: stages.map(({ op, body, on }) => ({ op, body, on })) })} />
+          <CreateViewButton kind="mongo" connectionId={tab.connectionId} collection={tab.collection} notify={notify}
+            stages={stages.filter((s) => s.on).map((s) => stageText(s))} disabled={!stages.some((s) => s.on)} />
           <UseQuery query={() => ({ connectionId: tab.connectionId, collection: tab.collection, queryLanguage: 'mongosh', querySource: code })} />
           </div>
         </div>

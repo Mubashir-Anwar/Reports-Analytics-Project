@@ -5,6 +5,7 @@ import { api } from '../api.js';
 import CodeArea from '../CodeArea.jsx';
 import Grid from './Grid.jsx';
 import UseQuery from './UseQuery.jsx';
+import { CreateViewButton } from './CreateView.jsx';
 import { SaveQueryButton } from '../shared/SavedQueries.jsx';
 import QueryHelper from './QueryHelper.jsx';
 import { ModelSources } from '../shared/ModelJoin.jsx';
@@ -84,6 +85,7 @@ export default function SqlView({ tab, onChange, notify, schema, dialect }) {
         <button type="button" className="btn sm" disabled={!sql.trim()} onClick={() => { navigator.clipboard?.writeText(sql); notify('Copied the SQL'); }}>Copy</button>
         <SaveQueryButton disabled={!sql.trim()} saved={tab.saved} notify={notify} onSaved={(item) => onChange({ saved: item, title: item.name })}
           query={() => ({ kind: 'sql', connectionId: tab.connectionId, text: sql })} />
+        <CreateViewButton kind="sql" dialect={dialect || tab.dialect} connectionId={tab.connectionId} sql={sql} disabled={!sql.trim()} notify={notify} />
         <UseQuery disabled={!sql.trim()} query={() => ({ connectionId: tab.connectionId, queryLanguage: 'sql', querySource: sql })} />
       </div>
       <CodeArea ref={area} language="sql" rows={9} value={sql} onChange={(e) => onChange({ sql: e.target.value })}
