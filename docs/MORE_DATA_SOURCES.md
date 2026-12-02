@@ -3,15 +3,24 @@
 ## More data sources (report Setup, step 5)
 
 A report has its own data adapter and query (steps 2–4). Step 5, **More data sources**, adds further queries to the
-same report. Each data source has:
+same report. Most reports read one data adapter, so this step is **hidden** until the **More data sources** switch
+at the top of Setup is ticked (the choice is remembered in this browser). While a report has a data source the step
+always shows and the switch cannot be turned off. Each data source has:
 
 - its own **data adapter** (any adapter you may use in the designer, or the report's own),
 - its own **query** (SQL, or a MongoDB aggregation in any of the usual forms), its **fields** (Read fields) and its
   **parameters**,
 - a choice of **how the report uses it**:
-  - **Join into the report's records.** Match one to three key fields, e.g. `CustomerId = id`. Choose the fields to
-    add and their names in the report (`name` → `CustomerName`). They become fields of the report: text fields,
-    groups, sorting, charts and the Excel/CSV columns can use them like any other field.
+  - **Relate it to the report's records.** The **Relation** says which report field matches which field of the
+    data source, e.g. `OrderId = order_id` (up to three pairs, all must match). Choose the fields to add and their
+    names in the report (`name` → `CustomerName`). They become fields of the report: text fields, groups, sorting,
+    charts and the Excel/CSV columns can use them like any other field.
+    - A small drawing shows the relation: **1 · Main data** (the report's adapter and query) → the matching fields →
+      **2 · the data source** (its adapter, and how many fields it adds).
+    - **How it runs** lists the order of the reads for this relation (below).
+    - **▶ Try the relation** reads the first records (up to 20, with the parameters' test values) and shows how many
+      found a match, with five of them. "0 found a match" usually means the two fields hold different things (an ID
+      on one side, a name on the other).
   - **For a Table, Crosstab or Chart.** A component reads the data source's records instead of the report's: the
     Dataset tab of a Table or Crosstab, or **Reads** on the Chart tab.
 
@@ -56,15 +65,28 @@ In the report definition a joined data source is a dataset with a `join`:
 The report's `columns` list the joined fields after its own fields. A chart element with `"datasetName"` draws that
 data source's records (its category and value fields are then the data source's fields).
 
-## Query: disconnecting data adapters
+## Design canvas: the data line
 
-In Query, opening a data adapter connects it: a green dot appears on its database icon and the line above the tree
-says how many are connected.
+The strip above the page (with the design steps) starts with a line about the report's data: the data adapter and
+its type, the collection (MongoDB), the first line of the query (point at it for the whole query, click it to open
+the query) and how many fields and joined data sources there are. **Change** opens Setup. A report without data says
+so and offers **Choose data in Setup**.
 
-- **⏏** next to a connected adapter (or right-click → **Disconnect**) closes it: its tree folds and what Query read
-  from it (collections, tables, schema) is forgotten. Open tabs stay open; a builder or diagram tab of that adapter
+## Query: open and disconnect data sources
+
+The list on the left shows only the data sources that are **open** in Query. **▤ Open** (or **Open data source**
+when the list is empty, or a card on the start page) lists every saved data source with a search; choosing one
+connects it and adds it to the list. **＋ New** adds a new database, file or sheet. The open data sources come back
+(and are read again) when Query is opened next time in the same browser.
+
+Opening a data source connects it: a green dot appears on its database icon and the line above the tree says how many
+are connected.
+
+- **⏏** next to a connected adapter (or right-click → **Disconnect**) closes it: it leaves the list and what Query
+  read from it (collections, tables, schema) is forgotten. A data source that failed to connect has ⏏ too. Open tabs stay open; a builder or diagram tab of that adapter
   shows **Connect** to read it again.
 - **Disconnect all** (above the tree, or right-click → **Disconnect all**) does this for every connected adapter.
+- A disconnected data source is still saved: open it again from **▤ Open**.
 
 ## Navigation bar
 

@@ -668,6 +668,51 @@ req("Audit trail", "GET", "/api/admin/audit-events?limit=50")
 req("Verify the audit chain", "GET", "/api/admin/audit-events/verify",
     checks="pm.test('chain intact', function () { pm.expect(pm.response.json().ok).to.eql(true); });")
 
+AUTOMATION_NOTE = ("An automation sends a signed POST (X-Reporting-Signature, X-Reporting-Event) to a URL when something happens, "
+                   "for example report.published. The receiver checks the signature with the secret shown once at create.")
+FLOW_NOTE = ("A flow is a trigger (manual, schedule, event, or webhook with an API key) and steps (run_report, condition, email, "
+             "webhook). Step values may use {{trigger.body.x}}, {{steps.s1.rowCount}}, {{now.date}}, {{flow.name}}, {{run.id}}.")
+folder("12e Automations and flows (Admin)", AUTOMATION_NOTE + "\n\n" + FLOW_NOTE)
+req("Automations: list (and the events you can choose)", "GET", "/api/admin/automations")
+req("Automation: create (the secret is shown once)", "POST", "/api/admin/automations",
+    body={"name": "Postman hook", "url": "https://example.org/pm-hook", "events": ["report.published"], "folders": ["Postman"],
+          "enabled": True},
+    save={"automationId": "pm.response.json().automation.id"}, description=AUTOMATION_NOTE,
+    checks="pm.test('secret shown once', function () { pm.expect(pm.response.json().secret).to.be.a('string'); });")
+req("Automation: an unknown event is refused", "POST", "/api/admin/automations",
+    body={"name": "Postman bad", "url": "https://example.org/pm-hook", "events": ["report.eaten"]}, expect=(422,))
+req("Automation: pause it", "PUT", "/api/admin/automations/{{automationId}}",
+    body={"name": "Postman hook", "url": "https://example.org/pm-hook", "events": ["report.published"], "folders": ["Postman"],
+          "enabled": False})
+req("Automation: new signing secret (the old one stops)", "POST", "/api/admin/automations/{{automationId}}/secret", body={})
+req("Automation: send a test call", "POST", "/api/admin/automations/{{automationId}}/test", body={},
+    description="Sends automation.test to the URL now. ok is false when the receiver did not answer 2xx (example.org does not).")
+req("Automation: deliveries (last calls and answers)", "GET", "/api/admin/automations/{{automationId}}/deliveries")
+req("Automation: delete", "DELETE", "/api/admin/automations/{{automationId}}")
+
+FLOW_STEPS = [
+    {"id": "s1", "type": "run_report", "reportId": REPORT, "folder": "Postman", "format": "csv",
+     "parameters": {"Branch": "{{trigger.body.branch}}"}, "label": "Orders"},
+    {"id": "s2", "type": "condition", "left": "{{steps.s1.rowCount}}", "operator": "greater", "right": "0"},
+]
+FLOW_BODY = {"name": "Postman flow", "trigger": {"type": "webhook", "apiKeys": ["{{apiKeyId}}"]}, "steps": FLOW_STEPS, "enabled": True}
+req("Flows: list (events, operators, API keys, limits)", "GET", "/api/admin/flows")
+req("Flow: create (webhook trigger for the Postman API key)", "POST", "/api/admin/flows", body=FLOW_BODY,
+    save={"flowId": "pm.response.json().flow.id"}, description=FLOW_NOTE)
+req("Flow: a webhook trigger without API keys is refused", "POST", "/api/admin/flows",
+    body={"name": "Postman bad", "trigger": {"type": "webhook"}, "steps": FLOW_STEPS}, expect=(422,))
+req("Flow: run by hand (with test data)", "POST", "/api/admin/flows/{{flowId}}/run", body={"data": {"branch": "LHR"}},
+    save={"flowRunId": "pm.response.json().runId"})
+req("Flow: run history", "GET", "/api/admin/flows/{{flowId}}/runs")
+req("Flow: new signing secret", "POST", "/api/admin/flows/{{flowId}}/secret", body={})
+req("Flow: start it from outside (API key, JSON body)", "POST", "/api/v1/flows/{{flowId}}/trigger", auth="key",
+    body={"branch": "KHI"}, expect=(202,), description="The body (JSON, up to 64 KB) is {{trigger.body}} in the steps.",
+    checks="pm.test('a run started', function () { pm.expect(pm.response.json().runId).to.be.a('string'); });")
+req("Flow: an unknown flow is not found", "POST", "/api/v1/flows/fl_000000000000/trigger", auth="key", body={}, expect=(404,))
+req("Flow: pause it", "PUT", "/api/admin/flows/{{flowId}}", body={**FLOW_BODY, "enabled": False})
+req("Flow: a paused flow does not start (409)", "POST", "/api/v1/flows/{{flowId}}/trigger", auth="key", body={}, expect=(409,))
+req("Flow: delete", "DELETE", "/api/admin/flows/{{flowId}}")
+
 folder("14 Clean up")
 req("Delete schedule", "DELETE", "/api/server/schedules/{{scheduleId}}")
 req("Delete background run", "DELETE", "/api/server/runs/{{serverRunId}}", expect=(200, 409))

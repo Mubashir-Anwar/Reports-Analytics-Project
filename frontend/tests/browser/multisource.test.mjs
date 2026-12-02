@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { launch } from './chrome.mjs';
-import { signIn, startService, withPage } from './harness.mjs';
+import { openQuerySource, signIn, startService, withPage } from './harness.mjs';
 
 let service;
 let browser;
@@ -72,9 +72,7 @@ describe('sample dashboards and data sources', () => {
   it('the Query workspace joins datasets of two data adapters through the Analytics model', () => withPage(browser, 'query-model', async (page) => {
     await signIn(page, service, service.accounts.boss, '/query');
     await settle(page);
-    const head = `[...document.querySelectorAll('.qt-head')].find((b) => b.innerText.includes('Analytics model'))`;
-    await page.waitFor(`Boolean(${head})`, { what: 'the Analytics model in the data sources', timeout: 20000 });
-    await page.eval(`${head}.click()`);
+    await openQuerySource(page, 'Analytics model');
     await page.waitFor(`[...document.querySelectorAll('.qt-actions button')].some((b) => b.innerText.includes('Join datasets'))`, { what: 'the join button', timeout: 20000 });
     await page.eval(`[...document.querySelectorAll('.qt-actions button')].find((b) => b.innerText.includes('Join datasets')).click()`);
     await page.waitFor(`document.querySelectorAll('.ms-pick label').length >= 4`, { what: 'the datasets to pick', timeout: 20000 });

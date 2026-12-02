@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { addElementToBand, bandKeys, bandPresent, bandWidth, defaultElement, getBand, placeField } from './designModel.js';
 import { applyTemplate } from './templates.js';
 import Voxel3D from './shared/Voxel3D.jsx';
+import { api } from './api.js';
 
 const HIDE_KEY = 'design-guide-hidden';
 const readHidden = () => { try { return localStorage.getItem(HIDE_KEY) === '1'; } catch { return false; } };
@@ -113,8 +114,54 @@ export function DesignStart({ report, dispatch, onTemplates, onImportDesign, onS
   );
 }
 
+/* ---------- the data line: which data adapter and query fill this report ---------- */
+let adaptersOnce = null;      // the data adapters, read once per page (names and types for the line)
+const readAdapters = () => {
+  if (!adaptersOnce) adaptersOnce = api.connections('designer').then((r) => r.connections || [], () => { adaptersOnce = null; return []; });
+  return adaptersOnce;
+};
+const firstLine = (text) => String(text || '').split('\n').map((l) => l.trim()).find(Boolean) || '';
+
+export function DataLine({ report, design, onSetup, onQuery }) {
+  const [adapters, setAdapters] = useState([]);
+  useEffect(() => { let live = true; readAdapters().then((list) => { if (live) setAdapters(list); }); return () => { live = false; }; }, []);
+  const noData = report.queryLanguage === 'none' || (!String(report.querySource || '').trim() && !String(report.collection || '').trim());
+  if (noData) {
+    return (
+      <div className="data-line none" role="status">
+        <span className="data-line-ico" aria-hidden="true">⛁</span>
+        <span>No data: this report prints once as fixed text.</span>
+        <button type="button" className="btn sm" onClick={onSetup}>Choose data in Setup →</button>
+      </div>
+    );
+  }
+  const adapter = adapters.find((a) => a.id === report.connectionId);
+  const name = adapter?.name || report.connectionId || 'Default data adapter';
+  const type = adapter?.type || (report.queryLanguage === 'sql' ? 'sql' : 'mongodb');
+  const sql = report.queryLanguage === 'sql';
+  const query = firstLine(report.querySource);
+  const more = (design?.datasets || []).filter((d) => d.join).length;
+  const missing = report.connectionId && adapters.length > 0 && !adapter;
+  return (
+    <div className={`data-line${missing ? ' missing' : ''}`} role="group" aria-label="Data of this report">
+      <span className="data-line-ico" aria-hidden="true">⛁</span>
+      <span className="data-line-src" title={missing ? `${report.connectionId} is not one of your data adapters` : `${name} (${type})`}>
+        <i className={`data-dot${missing ? '' : ' on'}`} aria-hidden="true" /><b>{name}</b><small>{type}</small>
+      </span>
+      {!sql && report.collection && <><span className="sep" aria-hidden="true">›</span><span className="data-line-coll" title="Collection">{report.collection}</span></>}
+      {query && (
+        <button type="button" className="data-line-query" title={`${report.querySource}\n\n(click to open the query)`} onClick={onQuery || onSetup}>
+          <code>{query}</code>
+        </button>
+      )}
+      <span className="data-line-meta">{report.columns.length} field{report.columns.length === 1 ? '' : 's'}{more ? ` · +${more} joined source${more === 1 ? '' : 's'}` : ''}</span>
+      <button type="button" className="btn sm quiet" onClick={onSetup} title="Change the data adapter or the query (Setup)">Change</button>
+    </div>
+  );
+}
+
 /* ---------- the steps strip above the page ---------- */
-export function DesignSteps({ report, design, dispatch, previewed, onPreview, onSetup, notify }) {
+export function DesignSteps({ report, design, dispatch, previewed, onPreview, onSetup, onQuery, notify }) {
   const [hidden, setHidden] = useState(readHidden);
   const [open, setOpen] = useState(false);
   const fields = report.columns;
@@ -154,10 +201,16 @@ export function DesignSteps({ report, design, dispatch, previewed, onPreview, on
   const next = steps.find((s) => !s.done);
 
   if (hidden) {
-    return <div className="design-steps mini"><button type="button" className="link-btn" onClick={() => { writeHidden(false); setHidden(false); }}>? Design steps ({doneCount}/{steps.length})</button></div>;
+    return (
+      <div className="design-steps mini">
+        <DataLine report={report} design={design} onSetup={onSetup} onQuery={onQuery} />
+        <button type="button" className="link-btn" onClick={() => { writeHidden(false); setHidden(false); }}>? Design steps ({doneCount}/{steps.length})</button>
+      </div>
+    );
   }
   return (
     <div className={`design-steps ${open ? 'open' : ''}`}>
+      <DataLine report={report} design={design} onSetup={onSetup} onQuery={onQuery} />
       <div className="design-steps-head">
         <span className="steps-count" title={`${doneCount} of ${steps.length} done`}>{doneCount}/{steps.length}</span>
         <div className="steps-chips" role="list">

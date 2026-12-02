@@ -781,17 +781,17 @@ function guidedTasks(report, all, elements, { set, onTemplates, sourcesCount }) 
 }
 
 /** Guided mode: one small task at a time, with an example and the field to fill highlighted below. */
-function Coach({ step, tasks, taskIndex, onTask, onBack, onNext, onShow, allDone }) {
-  const index = SEGMENTS.findIndex(([id]) => id === step);
-  const [, title] = SEGMENTS[index];
+function Coach({ step, tasks, taskIndex, onTask, onBack, onNext, onShow, allDone, segments = SEGMENTS }) {
+  const index = segments.findIndex(([id]) => id === step);
+  const [, title] = segments[index];
   const task = tasks[Math.min(taskIndex, tasks.length - 1)];
   const lastTask = taskIndex >= tasks.length - 1;
-  const lastStep = index === SEGMENTS.length - 1;
+  const lastStep = index === segments.length - 1;
   const doneCount = tasks.filter((t) => t.done).length;
   return (
     <section className="coach" aria-live="polite">
       <div className="coach-top">
-        <span className="coach-count">Step {index + 1} of {SEGMENTS.length} · {title}</span>
+        <span className="coach-count">Step {index + 1} of {segments.length} · {title}</span>
         {tasks.length > 1 && (
           <span className="coach-dots" aria-label={`${doneCount} of ${tasks.length} done`}>
             {tasks.map((t, i) => (
@@ -896,6 +896,14 @@ export default function SetupForm({ state, dispatch, notify, onTemplates, refres
   const [current, setCurrent] = useState(() => SEGMENTS.find(([id]) => byPart[id].some((p) => p.level === 'error'))?.[0] || 'details');
   const guided = mode === 'guided';
   const [taskIndex, setTaskIndex] = useState(0);
+  // "More data sources" is for the few reports that read a second database: hidden until it is switched on
+  // (it always shows while the report has a data source).
+  const [moreSources, setMoreSources] = useState(() => { try { return localStorage.getItem('setup.moreSources') === 'on'; } catch { return false; } });
+  const sourcesInUse = (state.design?.datasets || []).length > 0;
+  const showSources = moreSources || sourcesInUse;
+  const switchSources = (on) => { setMoreSources(on); try { localStorage.setItem('setup.moreSources', on ? 'on' : 'off'); } catch { /* private window */ } };
+  const SEG = showSources ? SEGMENTS : SEGMENTS.filter(([id]) => id !== 'sources');
+  useEffect(() => { if (!showSources && current === 'sources') setCurrent('parameters'); }, [showSources, current]);
 
   const countElements = (band) => (Array.isArray(band?.elements)
     ? band.elements.length + (band.more || []).reduce((m, part) => m + countElements(part), 0)
@@ -918,7 +926,7 @@ export default function SetupForm({ state, dispatch, notify, onTemplates, refres
     issues: [...byPart[id], ...(queryMeta[id]?.issues || [])], tested: queryMeta[id]?.tested,
   }]));
   const tasks = guidedTasks(report, all, elements, { set, onTemplates, sourcesCount: (state.design?.datasets || []).length });
-  const stepIndex = SEGMENTS.findIndex(([id]) => id === current);
+  const stepIndex = SEG.findIndex(([id]) => id === current);
   const stepTasks = tasks[current];
   const task = stepTasks[Math.min(taskIndex, stepTasks.length - 1)];
   const target = () => (task?.guide ? root.current?.querySelector(`[data-guide="${task.guide}"]`) : null);
@@ -944,12 +952,12 @@ export default function SetupForm({ state, dispatch, notify, onTemplates, refres
   const nextTask = () => {
     const ahead = stepTasks.findIndex((t, i) => i > taskIndex && todo(t));
     if (ahead >= 0) { setTaskIndex(ahead); return; }
-    if (stepIndex < SEGMENTS.length - 1) goStep(SEGMENTS[stepIndex + 1][0]);
+    if (stepIndex < SEG.length - 1) goStep(SEG[stepIndex + 1][0]);
     else if (taskIndex < stepTasks.length - 1) setTaskIndex(stepTasks.length - 1);
   };
   const prevTask = () => {
     if (taskIndex > 0) { setTaskIndex(taskIndex - 1); return; }
-    if (stepIndex > 0) { const prev = SEGMENTS[stepIndex - 1][0]; goStep(prev, tasks[prev].length - 1); }
+    if (stepIndex > 0) { const prev = SEG[stepIndex - 1][0]; goStep(prev, tasks[prev].length - 1); }
   };
   // On opening: start at the first task still to do.
   useEffect(() => { const first = stepTasks.findIndex((t) => !t.done); if (first > 0) setTaskIndex(first); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -962,8 +970,9 @@ export default function SetupForm({ state, dispatch, notify, onTemplates, refres
   useEffect(() => { if (guided) showTarget(false); }, [guided, current, taskIndex]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const segment = (id, content, extra = {}) => {
-    const index = SEGMENTS.findIndex(([k]) => k === id);
-    const [, title, hint] = SEGMENTS[index];
+    const index = SEG.findIndex(([k]) => k === id);
+    if (index < 0) return null;                    // a part that is switched off
+    const [, title, hint] = SEG[index];
     const issues = [...byPart[id], ...(extra.issues || [])];
     return (
       <Segment key={id} id={id} index={index} title={title} hint={hint} summary={extra.summary || summaries[id]} issues={issues}
@@ -1017,13 +1026,13 @@ export default function SetupForm({ state, dispatch, notify, onTemplates, refres
   const errors = Object.values(all).reduce((n, m) => n + m.issues.filter((p) => p.level === 'error').length + (m.tested === 'error' ? 1 : 0), 0);
   const warns = Object.values(all).reduce((n, m) => n + m.issues.filter((p) => p.level === 'warn').length, 0);
   const todos = Object.values(all).reduce((n, m) => n + m.issues.filter((p) => p.level === 'todo').length, 0);
-  const allOpen = open.size === SEGMENTS.length;
+  const allOpen = open.size === SEG.length;
 
   return (
     <div className={`setup ${guided ? 'is-guided' : ''}`} data-step={guided ? current : undefined} ref={root}>
       <nav className="seg-nav" aria-label="Setup parts">
         <ol>
-          {SEGMENTS.map(([id, title], i) => {
+          {SEG.map(([id, title], i) => {
             const m = all[id] || { issues: [] };
             const status = statusOf(m.issues, m.tested);
             return (
@@ -1043,7 +1052,11 @@ export default function SetupForm({ state, dispatch, notify, onTemplates, refres
               : todos ? 'Ready to preview · the grey parts are not filled in yet (without data it prints once, as fixed text)' : 'All parts look fine: the report is ready to run'}
           </span>}
           <span className="seg-tools">
-            {!guided && <button type="button" className="btn sm" onClick={() => setOpen(new Set(allOpen ? [] : SEGMENTS.map(([id]) => id)))}>{allOpen ? 'Collapse all' : 'Expand all'}</button>}
+            {!guided && <button type="button" className="btn sm" onClick={() => setOpen(new Set(allOpen ? [] : SEG.map(([id]) => id)))}>{allOpen ? 'Collapse all' : 'Expand all'}</button>}
+            <label className={`seg-switch${showSources ? ' on' : ''}`} title={sourcesInUse ? 'This report reads another data source, so the part stays shown' : 'Show the part for reading a second database (joined on a key, or for a Table or Chart)'}>
+              <input type="checkbox" checked={showSources} disabled={sourcesInUse} onChange={(e) => switchSources(e.target.checked)} />
+              <span>More data sources</span>
+            </label>
             <span className="seg-mode" role="group" aria-label="How to show the setup">
               <button type="button" className={guided ? 'on' : ''} aria-pressed={guided} onClick={() => setMode('guided')} title="One step at a time, with a checklist and hints">Guided</button>
               <button type="button" className={!guided ? 'on' : ''} aria-pressed={!guided} onClick={() => setMode('all')} title="Every part on one page">All parts</button>
@@ -1058,7 +1071,7 @@ export default function SetupForm({ state, dispatch, notify, onTemplates, refres
         )}
       </nav>
       {guided && (
-        <Coach step={current} tasks={stepTasks} taskIndex={Math.min(taskIndex, stepTasks.length - 1)} onTask={setTaskIndex} allDone={errors === 0}
+        <Coach segments={SEG} step={current} tasks={stepTasks} taskIndex={Math.min(taskIndex, stepTasks.length - 1)} onTask={setTaskIndex} allDone={errors === 0}
           onBack={prevTask} onNext={nextTask} onShow={() => showTarget(true)} />
       )}
       <div className="setup-body" key={guided ? current : 'all'}>{body}</div>
