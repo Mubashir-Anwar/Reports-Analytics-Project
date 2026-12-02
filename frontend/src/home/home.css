@@ -61,3 +61,34 @@
 .hm-data.none { background: none; outline: 1.5px dashed var(--line-strong); outline-offset: -1px; }
 .hm-data a { color: var(--muted); text-decoration: none; }
 .hm-data button { border: 0; padding: 5px 10px; border-radius: 999px; background: var(--t); color: var(--tx); font: inherit; font-weight: 700; cursor: pointer; white-space: nowrap; }
+
+/* Quick actions: one row of chips under the greeting (a hard offset shadow on hover, PixelFX style) */
+.hm-quick { display: flex; flex-wrap: wrap; gap: 8px; }
+.hm-quick a, .hm-quick button { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px 6px 6px; border: 1.5px solid var(--line-strong); border-radius: 999px;
+  background: var(--panel); color: var(--text); font: inherit; font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer;
+  transition: transform .15s var(--ease), box-shadow .15s, border-color .15s; }
+.hm-quick a:hover, .hm-quick button:hover, .hm-quick a:focus-visible, .hm-quick button:focus-visible { transform: translate(-2px, -2px); border-color: var(--text); box-shadow: 3px 3px 0 0 var(--accent); }
+.hm-qi { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--t); color: var(--tx); font-size: 13px; font-weight: 800; }
+
+/* Steps: keep long text to two lines */
+.hm-steps small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* How the parts fit together + New lately */
+.hm-split { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 14px; }
+.hm-flow, .hm-news { padding: 18px 20px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel); }
+.hm-flow > p { margin: 4px 0 12px; font-size: 13px; }
+.hm-flow ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; counter-reset: none; position: relative; }
+.hm-flow ol::before { content: ''; position: absolute; left: 27px; top: 22px; bottom: 22px; border-left: 2px dashed var(--line-strong); }
+.hm-flow li > a, .hm-flow li > span { position: relative; display: flex; gap: 12px; align-items: center; padding: 8px 10px; border-radius: 10px; color: var(--text); text-decoration: none; }
+.hm-flow li > a:hover { background: var(--soft); }
+.hm-flow li b { display: block; font-size: 13px; }
+.hm-flow li small { display: block; color: var(--muted); font-size: 12px; }
+.hm-flow li.off { opacity: .45; }
+.hm-news ul { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 10px; }
+.hm-news li { font-size: 13px; line-height: 1.4; padding-left: 12px; border-left: 3px solid var(--accent); }
+.hm-news em { display: block; font-style: normal; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.hm-news a { color: var(--text); text-decoration: none; }
+.hm-news a:hover { text-decoration: underline; }
+@media (max-width: 860px) { .hm-split { grid-template-columns: 1fr; } }
+@media (max-width: 520px) { .hm-quick a, .hm-quick button { flex: 1 1 calc(50% - 8px); } }
+@media (prefers-reduced-motion: reduce) { .hm-quick a, .hm-quick button { transition: none; } }

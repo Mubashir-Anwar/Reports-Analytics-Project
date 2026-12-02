@@ -221,22 +221,31 @@ details.fx-user > summary::-webkit-details-marker { display: none; }
 .fx-nav.slim .fx-divider { height: 18px; align-self: center; }
 .fx-nav.slim .fx-link.on::after { bottom: -5px; }
 .fx-nav.slim .fx-name { position: relative; }
-.fx-nav.slim.wide { height: 58px; margin-bottom: -18px; box-shadow: 0 14px 0 -8px rgb(12 20 37 / .35), 0 18px 30px rgb(12 20 37 / .28); }
-/* the captions take no room: they hang under their icon, centred */
+/* Open: a label rail slides out under the icons. The bar grows 24px down over the page (negative margin: the page
+   does not move) and every icon stays where it was. The rail is a darker band with a hairline; each name is a small
+   tag centred under its icon, the current part in the accent colour; a hard PixelFX shadow under the rail. */
+.fx-nav.slim.wide { height: 64px; margin-bottom: -24px;
+  background-image: linear-gradient(to bottom, transparent 40px, var(--fx-line) 40px, var(--fx-line) 41px, rgb(0 0 0 / .16) 41px);
+  box-shadow: 0 3px 0 0 color-mix(in srgb, var(--fx-accent) 70%, transparent), 0 14px 28px rgb(12 20 37 / .32); }
+/* the tags take no room: they hang under their icon, centred */
 .fx-nav.slim.wide .fx-link span, .fx-nav.slim.wide .fx-user-name {
-  position: absolute; top: 100%; left: 50%; margin: 7px 0 0; translate: -50% 0; max-width: none;
-  font-size: 10.5px; font-weight: 700; letter-spacing: .02em; white-space: nowrap; color: var(--fx-muted); pointer-events: none; }
-.fx-nav.slim.wide .fx-link.on span { color: var(--fx-text); }
-.fx-nav.slim.wide .fx-name small { position: absolute; top: 100%; left: 0; margin-top: 5px; white-space: nowrap; }
-/* opening: the names fold down out of the bar, one after the other (a small 3D turn on the X axis) */
+  position: absolute; top: 100%; left: 50%; margin: 9px 0 0; translate: -50% 0; max-width: none;
+  padding: 1px 6px; border: 1px solid transparent; border-radius: 3px; background: none;
+  font-size: 10.5px; font-weight: 700; letter-spacing: .03em; line-height: 15px; white-space: nowrap; color: var(--fx-muted); pointer-events: none;
+  transition: color .15s, border-color .15s, background .15s; }
+.fx-nav.slim.wide .fx-link:hover span, .fx-nav.slim.wide .fx-link:focus-visible span { color: var(--fx-text); background: var(--fx-hover); }
+.fx-nav.slim.wide .fx-link.on span { color: #fff; background: color-mix(in srgb, var(--fx-accent) 75%, #000); border-color: var(--fx-accent);
+  box-shadow: 2px 2px 0 rgb(0 0 0 / .35); }
+.fx-nav.slim.wide .fx-name small { position: absolute; top: 100%; left: 0; margin-top: 9px; white-space: nowrap; }
+/* opening: the tags slide down out of the bar, one after the other */
 .fx-nav.slim.wide .fx-link span, .fx-nav.slim.wide .fx-name small, .fx-nav.slim.wide .fx-user-name {
-  display: inline-block; transform-origin: 50% 0; animation: fx-fold-in .28s cubic-bezier(.2,.8,.2,1) backwards; }
-.fx-nav.slim.wide .fx-link:nth-child(2) span { animation-delay: 30ms; }
-.fx-nav.slim.wide .fx-link:nth-child(3) span { animation-delay: 60ms; }
-.fx-nav.slim.wide .fx-link:nth-child(4) span { animation-delay: 90ms; }
-.fx-nav.slim.wide .fx-link:nth-child(5) span { animation-delay: 120ms; }
-.fx-nav.slim.wide .fx-link:nth-child(6) span { animation-delay: 150ms; }
-@keyframes fx-fold-in { from { opacity: 0; transform: rotateX(-80deg) translateY(-4px); } }
+  display: inline-block; animation: fx-fold-in .24s cubic-bezier(.2,.8,.2,1) backwards; }
+.fx-nav.slim.wide .fx-link:nth-child(2) span { animation-delay: 25ms; }
+.fx-nav.slim.wide .fx-link:nth-child(3) span { animation-delay: 50ms; }
+.fx-nav.slim.wide .fx-link:nth-child(4) span { animation-delay: 75ms; }
+.fx-nav.slim.wide .fx-link:nth-child(5) span { animation-delay: 100ms; }
+.fx-nav.slim.wide .fx-link:nth-child(6) span { animation-delay: 125ms; }
+@keyframes fx-fold-in { from { opacity: 0; transform: translateY(-7px); } }
 /* links lift in 3D under the mouse */
 .fx-nav .fx-link { transform-style: preserve-3d; transition: background .15s, color .15s, transform .18s; }
 .fx-nav .fx-link:hover { transform: translateZ(14px) rotateX(8deg); }
@@ -252,9 +261,9 @@ details.fx-user > summary::-webkit-details-marker { display: none; }
 .fx-daynight.is-dark .dn-moon { opacity: 1; transform: none; }
 
 @media (max-width: 640px) {
-  .fx-nav.slim, .fx-nav.slim.wide { height: 52px; margin-bottom: 0; box-shadow: none; padding-top: 0; align-items: center; }
+  .fx-nav.slim, .fx-nav.slim.wide { height: 52px; margin-bottom: 0; box-shadow: none; background-image: none; padding-top: 0; align-items: center; }
   .fx-nav.slim .fx-links { top: 52px; gap: 2px; }
-  .fx-nav.slim .fx-link span, .fx-nav.slim.wide .fx-link span { display: inline; position: static; translate: none; margin: 0; font-size: inherit; color: inherit; animation: none; }
+  .fx-nav.slim .fx-link span, .fx-nav.slim.wide .fx-link span { display: inline; position: static; translate: none; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; font-size: inherit; color: inherit; animation: none; }
   .fx-nav.slim.wide .fx-user-name, .fx-nav.slim.wide .fx-name small { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -4,6 +4,7 @@
 //  - the notice "your account signed in on another browser: this one is signed out in 10 s".
 // Pages say what they have open with setTeamPlace({ place, title }) (e.g. the report ID and its name).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import './team.css';
 
 const listeners = new Set();
@@ -285,14 +286,15 @@ export default function TeamBar({ app }) {
         </svg>
         {unread > 0 && <span className="tm-badge">{unread > 99 ? '99+' : unread}</span>}
       </button>
-      {open && <ChatPanel me={me} people={people} users={users} messages={messages} chat={chat} setChat={setChat} onSend={send} onClose={() => setOpen(false)} place={place} />}
-      {toast && !open && (
+      {/* the panel and notes go to <body>: inside the bar a fixed box is held by the bar's own box and hides behind it */}
+      {open && createPortal(<ChatPanel me={me} people={people} users={users} messages={messages} chat={chat} setChat={setChat} onSend={send} onClose={() => setOpen(false)} place={place} />, document.body)}
+      {toast && !open && createPortal(
         <button type="button" className="tm-toast" onClick={() => { talkTo(toast.to ? toast.from : ''); setToast(null); }}>
           <Avatar name={toast.from} size={22} /><span><b>{toast.from}{toast.to ? ' (to you)' : ''}</b>{toast.text.slice(0, 140)}</span>
-        </button>
+        </button>, document.body
       )}
-      {note && <div className="tm-toast info" role="status"><span>{note}</span><button type="button" className="tm-x" onClick={() => setNote(null)}>✕</button></div>}
-      {replaced && <Replaced notice={replaced} />}
+      {note && createPortal(<div className="tm-toast info" role="status"><span>{note}</span><button type="button" className="tm-x" onClick={() => setNote(null)}>✕</button></div>, document.body)}
+      {replaced && createPortal(<Replaced notice={replaced} />, document.body)}
     </>
   );
 }

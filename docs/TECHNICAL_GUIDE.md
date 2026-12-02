@@ -1,0 +1,306 @@
+# Technical guide — each part defined
+
+This guide defines every part of **Analysis** for the people who build and run it: what the part is, where its code
+lives, which API it uses, where it keeps its data, and which right opens it. What the parts do for a user is in
+[USER_GUIDE.md](USER_GUIDE.md); the layers, the rules for new code and the security model are in
+[../ARCHITECTURE.md](../ARCHITECTURE.md); settings in [SETTINGS.md](SETTINGS.md).
+
+## 0. The whole in one page
+
+- **One service:** FastAPI (`backend/app/`) serves the API and the built React pages (`ui/app/`, built from
+  `frontend/`). `backend/app/main.py` builds the app through `factory.py`; each area registers its router from
+  `backend/app/routers/`.
+- **Two kinds of storage:**
+  - the **system storage** (`REPORTING_STORAGE`: `files`, `sql`, `mongodb` or `postgresql`) holds the product's
+    own records: users, reports, dashboards, schedules, logs;
+  - the **data sources** are the customer's databases and files, read only, never written.
+- **Every route is behind sign-in.** `security/access.py` checks the session cookie (or an API key / signed link for
+  the public routes) and the right of the area before a router runs.
+
+| Part | Page | Frontend | Backend routers | Right |
+|---|---|---|---|---|
+| Home | `/home` | `src/home/` | `home.py` | any signed-in user |
+| Navigation bar, Team chat, Ask AI | every page | `src/shared/NavBar.jsx`, `TeamBar.jsx`, `AskAi.jsx` | `team.py`, `ai.py` | any / `ai` |
+| Data sources | in each part, Admin | `src/shared/adapters.jsx`, `DataSourcesPanel.jsx`, `SourceForm.jsx` | `connections.py` | the area's right; `admin`: all |
+| Query | `/query` | `src/query/` | `query_workspace.py`, `saved_queries.py` | `query` (+ `views`) |
+| Designer | `/designer` | `src/` (top level) | `designer.py`, `workspace.py`, `repository.py`, `report_layouts.py` | `designer` |
+| Analytics | `/analytics` | `src/analytics/` | `analytics.py`, `embed.py` | `analytics` (+ `python`, `pipelines`) |
+| Server | `/server` | `src/server/` | `server_portal.py`, `jobs.py`, `deliveries.py` | `server` |
+| Admin | `/admin` | `src/admin/` | `users.py`, `api_keys.py`, `automations.py`, `flows.py`, `monitoring.py`, `server_logs.py`, `admin_tools.py`, `system.py` | `admin` |
+| Report access | `/generate/…`, `/ui` | `ui/` (runner) | `generate.py`, `public_api.py` | signed link, API key, `runner` |
+
+Rights (`backend/app/constants.py`, `USER_RIGHTS`): `admin`, `designer`, `query`, `views`, `ai`, `server`,
+`analytics`, `python`, `pipelines`, `runner`. A super admin has every right and alone manages administrators.
+
+---
+
+## 1. Home
+
+**What:** the landing page after sign-in. It shows only what the account's rights allow.
+
+- **Frontend:** `src/home/HomeApp.jsx`, `home.css`.
+  - `PARTS`: one card per part (right, text, a fact line, links).
+  - `stepsFor(rights, data, lastPart)`: the next step and the step list.
+  - `QUICK`: quick actions. Ask AI and Team chat press the bar's own buttons; Shortcuts calls `showShortcuts()`.
+  - `FLOW`: "How the parts fit together"; a part without its right is greyed and not a link.
+  - `NEWS`: the "New lately" lines. Add a line when a release changes what users see.
+  - `last-part` in `localStorage` marks "Last used".
+- **Backend:** `GET /api/home` (`routers/home.py`) returns one block per right the account has: counts, recent
+  items, data-source counts; for admins the user count and failed runs in 24 hours.
+- **Tests:** `frontend/tests/browser/signin.test.mjs` (each test account sees only its parts),
+  `look.test.mjs` (the bar opens without moving the page).
+
+## 2. Navigation bar, Team chat and Ask AI
+
+**What:** the bar on every page, with the parts, the team, the assistant, day/night, theme and the account menu.
+
+- **`src/shared/NavBar.jsx`** with `ui/brand/navbar.css`.
+  - The bar is 40 px. On hover it gets the class `wide` and shows each icon's name under it (a "label rail").
+    Its height grows to 64 px with a `-24px` bottom margin, so the page below does not move.
+  - The order on the right is Team chat, then Ask AI, so opening the bar moves no button
+    (checked by `look.test.mjs`).
+- **Panels open with `createPortal(…, document.body)`.** The bar has `perspective` for its 3D tilt, which would make a
+  `position: fixed` child fixed to the bar instead of the window. That is why the Team chat and Ask AI panels live
+  in `<body>`.
+- **Team chat:** `TeamBar.jsx` + `routers/team.py`.
+  - A heartbeat every few seconds (`POST /api/team/heartbeat`) says who is on which page.
+  - Messages: `GET/POST /api/team/messages`, to everyone or to one person.
+  - The heartbeat also tells a browser that the same user signed in elsewhere.
+- **Ask AI:** `AskAi.jsx` + `routers/ai.py` + `backend/app/ai/`.
+  - A local model (Ollama, or a server with the OpenAI-style chat API).
+  - Only the tools the person's rights allow are offered (`ai/tools.py`), and each call is checked again.
+  - Outside MCP servers are offered per right (`ai/mcp_client.py`). The service is itself an MCP server at `/mcp`.
+  - Details: [ASK_AI_AND_MCP.md](ASK_AI_AND_MCP.md).
+- **Shortcuts:** `src/shared/shortcuts.jsx` (the `?` list, `g` + letter, `/`), and KeyTips on the ribbons.
+  Details: [LOOK_AND_SHORTCUTS.md](LOOK_AND_SHORTCUTS.md).
+
+## 3. Data sources (data adapters)
+
+**What:** a saved connection to a customer database or file, used by one area.
+
+- **Kinds** (`ADAPTER_TYPES`): MongoDB, PostgreSQL, MySQL, MariaDB, SQL Server, Oracle, Snowflake, ClickHouse,
+  Elasticsearch, Redis, SQLite, DuckDB, files (CSV, Excel, JSON, Parquet), Google Sheets.
+- **Code:**
+  - `backend/app/connectors/`: one reader per kind;
+  - `routers/connections.py`: `/api/data-sources…`;
+  - frontend: `src/shared/adapters.jsx` (the wizard), `SourceForm.jsx`, `ConnectionOptions.jsx` (SSH tunnel, TLS),
+    `DataSourcesPanel.jsx`.
+- **Read only, always:**
+  - SQL runs one SELECT in a read-only transaction, with a time-out and a row limit;
+  - MongoDB pipelines are parsed as data and writing stages are refused;
+  - files go through DuckDB with outside file access turned off.
+  - The table per kind is in ARCHITECTURE.md §3.7.
+- **One area each:** a data source belongs to Designer, Query, Server or Analytics. Admin sees all of them and can
+  share one.
+- **Secrets:** they are kept encrypted (`REPORTING_SECRETS_KEY`) in the secrets table. A page only ever sees
+  "URL saved".
+- **More kinds:** [MORE_DATA_SOURCES.md](MORE_DATA_SOURCES.md). **Several sources in one place:**
+  [MULTI_SOURCE.md](MULTI_SOURCE.md).
+
+## 4. Query
+
+**What:** a read-only workspace to browse a data source and try queries.
+
+- **Frontend:** `src/query/QueryApp.jsx` (tabs, typed filters, the result grid and document view),
+  `src/shared/SavedQueries.jsx`.
+  - Only data sources that were opened are listed (Open, Disconnect, Disconnect all).
+  - Changed tabs ask before closing.
+- **Backend:** `routers/query_workspace.py`:
+  - `/api/query/mongo/collections | find | aggregate | fields`;
+  - `/api/query/sql/schema | run`;
+  - saved queries in `saved_queries.py`.
+- **Join across sources:** Query can join datasets of two data sources through the Analytics model
+  (`analytics/engine.py`).
+- **Create view** (right `views`): `CREATE VIEW` on SQL or `db.createView` on MongoDB, in the customer's database,
+  after a confirm step. This is the only action that creates anything there.
+
+## 5. Designer
+
+**What:** a band-based report designer. Its output is a report definition that the engine fills with data and draws
+as PDF, Excel or CSV.
+
+- **Frontend** (`frontend/src/`):
+  - `App.jsx`: layout; tabs Setup / Design / Source / Preview;
+  - `Ribbon.jsx`: the ribbon, with KeyTips;
+  - `store.js`: state and undo;
+  - `designModel.js`: pure design functions;
+  - `Canvas.jsx`, `Properties.jsx`, `SetupForm.jsx`, `TableEditor.jsx`, `Preview.jsx`.
+- **Backend:**
+  - `routers/designer.py` and `workspace.py` (drafts, `/api/admin/workspace…`, `/api/admin/drafts…`);
+  - `repository.py` (publish into folders);
+  - `report_layouts.py` (the layout gallery and team layouts);
+  - `importers/` (`.jrxml` in) and `exporters/jrxml_export.py` (`.jrxml` out).
+- **Report engine** (`backend/app/rendering/`):
+  - the fill engine walks the bands over the query rows;
+  - `pdf.py` draws the PDF, with right-to-left and text shaping (`rtl.py`, `shaping.py`);
+  - Excel and CSV writers;
+  - expressions in `backend/app/expressions/`.
+- **Data in a report:**
+  - the main data source and query;
+  - parameters `$P{…}`, bound by the driver, never pasted into the SQL;
+  - other data sources joined in from Setup, whose fields become report fields.
+
+## 6. Analytics
+
+**What:** datasets, a model that relates them, and interactive dashboards.
+
+### 6.1 Datasets and the model
+
+- A **dataset** is a query result imported into Parquet files and read with DuckDB (`analytics/store.py`,
+  `analytics/refresher.py`).
+  - Its columns have a kind: `number`, `text`, `date` or `bool`.
+  - Tables: `rs_analytics_datasets` and `rs_analytics_refreshes`.
+- The **model** (`rs_analytics_relationships`, `analytics/model.py`) says dataset A's column equals dataset B's
+  column.
+  - The engine joins along the shortest path (LEFT JOIN).
+  - So one visual can combine, for example, a MongoDB dataset with a SQL Server one.
+  - Editor: the Relation editor in Analytics → Model.
+
+### 6.2 The query engine
+
+`analytics/engine.py` turns a visual into DuckDB SQL:
+
+- **Input:** the fields to group by, the values to summarise, and the filters.
+- **Safety:** names are checked against the dataset's columns and quoted. Every value is a bound parameter, cast to
+  the column's type.
+- **Limits:** memory, threads, a time-out and a row limit per query.
+- **Filter operators:** `in`, `not_in`, `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `between`, `contains`, `starts`,
+  `is_null`, `not_null`.
+- **Not reachable:** a filter on a dataset the visual cannot reach through the model is ignored. The dashboard says
+  why.
+- **Own filter skipped:** a filter whose `fromTile` is the visual's own id is not applied to that visual. That is how
+  a clicked bar keeps showing every bar.
+
+API:
+- `POST /api/analytics/query-batch`: every visual of a dashboard in one request.
+- On the Server, the viewer route `/api/server/dashboards/{id}/query-batch` allows only the datasets that dashboard
+  uses.
+
+### 6.3 Dashboards
+
+**Saved:** `rs_analytics_dashboards` (tiles and dashboard filters, as JSON).
+
+**Frontend** (`src/analytics/`):
+- `Dashboard.jsx`: the grid, editing, and all the filtering state;
+- `Visual.jsx`: the visuals, drawn with ECharts (chart, table, slicer, map, card);
+- `VisualEditor.jsx`: the field and format panel;
+- `FilterPane.jsx`: the Filters pane;
+- `analytics.css`.
+
+**The filters each visual gets** (one `useMemo` in `Dashboard.jsx`, sent with `queryBatch(queries, filters)`):
+
+| Source | Made from | Kept |
+|---|---|---|
+| Dashboard filters | the dashboard's saved filters | with the dashboard |
+| Slicers | the values chosen in a slicer tile | in the page |
+| Click (cross-filter) | `picks[tileId]` → `in [value]`, `fromTile` = that tile | in the page |
+| Hover | `hover = {tile, value}` → `in [value]`, `fromTile` = that tile, `hover: true` | in the page |
+| Drill | the drill path of a visual | in the page |
+| Filters pane | `paneFilters(items)` | `localStorage` `dash-pane-<dashboardId>`, per browser |
+
+**Hover filter:**
+- `Visual.jsx` reports the category under the mouse:
+  - ECharts `mouseover` / `mouseout` / `globalout`;
+  - table rows `mouseenter` / `mouseleave`;
+  - map regions.
+- `Dashboard.jsx` debounces it: 140 ms before it filters, 260 ms before it clears. Moving across bars does not send a
+  request per bar.
+- A click wins over a hover on the same visual.
+- Hover filters make no filter chip, so the page never jumps.
+- It can be turned off: `localStorage` `dash-hover-filter = off`.
+- **Answer cache:** a `Map` of `JSON.stringify([queries, filters])` → results.
+  - It keeps up to 40 entries, each for 60 s.
+  - Moving back over a bar is answered from it at once.
+  - Reload (button, `Ctrl+Enter`, ribbon) always asks again.
+
+**Filters pane** (`FilterPane.jsx`): each item is
+`{dataset, column, kind, mode: list|range|text, values, exclude, min, max, op, text}`.
+- `paneFilters()` turns an item into one engine filter:
+  - list mode → `in` / `not_in`;
+  - range mode → `between` / `gte` / `lte`, numbers cast to numbers;
+  - text mode → `contains` / `starts` / `eq` / `ne`.
+- The list mode reads the column's distinct values through a slicer query. That query is filtered by every *other*
+  filter, so the list shows only values still possible.
+
+**Look of a visual:**
+- Saved in `tile.options.style`: `{shadow 0–4 (none: the theme's), shadowColor, radius 0–28, rotate −180–180, background
+  'none' | '#rrggbb', border: false, locked, hideOnPhone}`.
+- The backend keeps `options` as given, so no backend change is needed for a new look option.
+- `tileLook(style)` makes the inline style:
+  - `box-shadow` from the `SHADOW` table and `--sh` (the shadow colour);
+  - `--tile-radius` with the class `own-radius`;
+  - `--tile-rotate` with the class `turned`.
+- Why CSS variables: the theme's `pixelfx.css` forces the tile radius with `!important`, and the tiles' entry
+  animation holds `transform`. So the corners use a more specific `!important` rule, and the turn uses the separate
+  `rotate` property.
+- `locked` removes drag and resize. `hideOnPhone` hides the visual at ≤ 820 px.
+
+**Screen sizes** (`analytics.css`):
+
+| Width | Layout |
+|---|---|
+| over 1100 px | the saved 12-column layout; the Filters pane is a 290 px column |
+| 821–1100 px | visuals span 6 columns (two per row, `grid-auto-flow: row dense`); `tile-wide` (width ≥ 7) takes the row; the pane stacks above |
+| up to 820 px | one visual per row; `turned` visuals stand straight; `phone-hide` visuals are hidden |
+
+### 6.4 The rest of Analytics
+
+- **Maps.**
+- **ML lab** (`analytics/ml.py`).
+- **Python scripts** (`pyscript.py`, sandboxed in `pysandbox.py`; right `python`).
+- **Pipelines** (`pipeline.py`; right `pipelines`).
+- **Embedding** (`routers/embed.py`, `ui/embed/`).
+- **Files:**
+  - `.mdash` bundles in and out (`bundle.py`);
+  - `.pbit` / `.pbix` dashboard import (`importer.py`, `powerbi.py`);
+  - samples (`samples.py`).
+
+## 7. Server
+
+**What:** the report server. It holds the published reports and dashboards in folders, and runs, schedules,
+versions and shares them.
+
+- **Frontend:** `src/server/ServerApp.jsx`: folders, reports, dashboards, the resource panel, schedules, uploads and
+  permissions.
+- **Backend:**
+  - `routers/server_portal.py` (`/api/server/…`): the repository, runs, versions, dashboards;
+  - `routers/jobs.py` and `backend/app/jobs/`: the scheduler (`schedule.py`, `runner.py`), e-mail (`mailer.py`) and
+    other delivery targets (`delivery.py`);
+  - `routers/deliveries.py`.
+- **Access:**
+  - the right `server`, then the **folder permissions** (viewer / designer / admin per folder);
+  - API keys reach only their own folders;
+  - `/generate/{ID}.{pdf,xlsx,csv}` serves signed links and API keys;
+  - `/ui` is the runner for the `runner` right.
+- **Runs:** each run is logged in `rs_report_runs`; every change is logged in the audit trail `rs_audit_events`
+  (append-only, hash chain).
+
+## 8. Admin
+
+**What:** the administration pages. One tab per file in `src/admin/`.
+
+| Tab | Backend | Notes |
+|---|---|---|
+| Overview | `monitoring.py` | health and counts |
+| Users & rights | `users.py`, `accounts.py` | bulk add from pasted cells; passwords PBKDF2-SHA256 (600 000 iterations); a lock after failed sign-ins |
+| API keys | `api_keys.py` | folders, addresses, expiry, rate limit |
+| Automations | `automations.py` (route + `backend/app/automations.py`) | signed webhooks per event; [AUTOMATIONS.md](AUTOMATIONS.md) |
+| Flows | `flows.py` | trigger + up to 20 steps; [FLOWS.md](FLOWS.md) |
+| API & Postman | `public_api.py` | `postman/` collection |
+| Data sources | `connections.py` | every area's data sources |
+| Analytics | `analytics.py` | storage and limits |
+| System database | `system.py`, `backend/app/db/` | backups and restore (`db/recovery.py`) |
+| Limits, Monitoring, Logs | `admin_tools.py`, `monitoring.py`, `server_logs.py` | |
+| Name & look | `branding.py` | product name, logo, colours |
+
+Security of the whole: [SECURITY_TESTING.md](SECURITY_TESTING.md) and ARCHITECTURE.md §3.9.
+
+## 9. Tests
+
+| What | Where | Run |
+|---|---|---|
+| Backend | `tests/` | `python -m pytest -q` (with `REPORTING_SKIP_ENV_FILE=1`, `REPORTING_STORAGE=files`; `MONGO_TEST_URL` adds the MongoDB tests) |
+| Lint | | `ruff check .` |
+| Browser | `frontend/tests/browser/*.test.mjs` | `npm run test:browser` (starts its own service on a scratch data folder) |
+
+Manual steps: [../TESTING.md](../TESTING.md). Design checks: [design-testing/](design-testing/).
