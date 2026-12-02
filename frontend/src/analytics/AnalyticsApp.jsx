@@ -27,6 +27,7 @@ import { readPbixReport } from './pbix.js';
 const readHash = () => {
   const [kind, rest = ''] = window.location.hash.slice(1).split('/');
   const [id, query = ''] = rest.split('?');            // #dash/ID?Column=Value: opened from another dashboard's link
+  if (['dash', 'ds'].includes(kind) && !id) return { kind: 'home', id: '', query: '' };   // #ds or #dash with no id: the start page
   return ['dash', 'ds', 'model', 'q', 'ml', 'py', 'etl', 'embed', 'sources'].includes(kind) ? { kind, id: id || '', query } : { kind: 'home', id: '', query: '' };
 };
 
