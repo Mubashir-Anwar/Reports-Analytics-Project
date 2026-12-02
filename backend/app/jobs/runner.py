@@ -77,6 +77,8 @@ class JobRunner:
                 refresher = getattr(self.ctx, "analytics_refresher", None)
                 if refresher is not None:
                     refresher.tick()                   # analytics datasets with a refresh schedule
+                from backend.app import flows  # noqa: PLC0415
+                flows.tick()                           # flows started by a schedule
                 if time.monotonic() - last_cleanup > 3600:
                     last_cleanup = time.monotonic()
                     self.remove_old_outputs()
@@ -123,7 +125,8 @@ class JobRunner:
 
     # ------------------------------------------------------------- running
     def enqueue(self, report_id: str, output_format: str, parameters: dict[str, str], owner: str, kind: str,
-                job: dict[str, Any] | None = None, folder: str | None = None) -> dict[str, Any]:
+                job: dict[str, Any] | None = None, folder: str | None = None, *, wait: bool = False) -> dict[str, Any]:
+        """Queue a run (wait=True: run it now in this thread and return the finished run, for flows)."""
         try:
             definition = self.report(report_id, folder)
         except AmbiguousReport:
@@ -138,7 +141,7 @@ class JobRunner:
             "_sensitive": sorted(self.ctx.sensitive_parameters(definition)) if definition else [],
         }
         store.save_run(run)
-        if self.inline:
+        if self.inline or wait:
             self.execute(run, job)
             return next((r for r in store.load_runs() if r["id"] == run["id"]), run)
         self.executor.submit(self.execute, run, job)
@@ -217,6 +220,7 @@ class JobRunner:
             run["email"] = self._mail(job, run, body)
             if run["email"].startswith("not sent"):
                 monitoring.note("schedule_email", f"{run['reportId']}: {run['email']}")
+                self._delivery_failed(job, run, "email", "e-mail", run["email"])
         if job and job.get("deliver"):                      # SFTP / an API / a network folder
             source: Any = None
             if run["status"] == "success":
@@ -225,6 +229,7 @@ class JobRunner:
             for result in run["delivered"]:
                 if not result.get("ok") and not result.get("skipped"):
                     monitoring.note("schedule_delivery", f"{run['reportId']} → {result.get('label')}: {result.get('result')}")
+                    self._delivery_failed(job, run, str(result.get("type") or "target"), str(result.get("label") or ""), str(result.get("result") or ""))
         store.save_run(run, keep_for_job=job.get("keep", 10) if job else None)
         if job:
             self._record_last_run(job["id"], run)
@@ -264,6 +269,13 @@ class JobRunner:
         if output_format == "csv":
             return spool.write_csv(path, columns, labels, plain)
         return spool.write_xlsx(path, str(layout.get("title") or definition.title), columns, labels, plain)
+
+    def _delivery_failed(self, job: dict[str, Any], run: dict[str, Any], kind: str, label: str, result: str) -> None:
+        from backend.app import events  # noqa: PLC0415
+        definition = self._quiet_report(run)
+        events.publish("schedule.delivery.failed", {
+            "scheduleId": job.get("id"), "runId": run.get("id"), "reportId": run.get("reportId"), "title": run.get("title"),
+            "folder": getattr(definition, "folder", "") or "", "target": kind, "label": label, "result": result[:300]})
 
     @staticmethod
     def _notify_key(run: dict[str, Any]) -> None:

@@ -319,5 +319,8 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         record_history(report_id, "published", request.state.actor or f"designer ({role})", f"{'replaced' if existing is not None else 'new'} in {folder}",
                        folder=saved.folder)
         LOG.info("Report %s published to the server folder %s", report_id, folder)
+        from backend.app import events  # noqa: PLC0415
+        events.publish("report.published", {"reportId": report_id, "title": saved.title, "folder": folder,
+                                              "by": request.state.actor or f"designer ({role})", "replaced": existing is not None})
         return {"report": admin_report_payload(saved), "replaced": existing is not None,
                 "workspace": {**workspace_summary(data), **draft_state(path, actor(request))}}

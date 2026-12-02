@@ -71,11 +71,14 @@ def create_context() -> SimpleNamespace:
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         set_worker_threads()
+        from backend.app import background, flows  # noqa: PLC0415 - background: automations, flows, API-key webhooks
+        flows.recover()                    # flow runs cut off by a restart
         ctx.analytics_refresher.recover()  # imports cut off by a restart
         ctx.job_runner.start()  # scheduled reports and background runs (its loop also starts due dataset refreshes)
         ctx.monitor.start()     # system database check and alert rules (monitoring.py)
         yield
         ctx.monitor.stop()
+        background.shutdown()
         ctx.job_runner.stop()
         ctx.analytics_refresher.stop()
         for client in state["clients"].values():

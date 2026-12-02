@@ -53,6 +53,7 @@ def log_run(ctx: SimpleNamespace, *, channel: str, actor: str, actor_type: str, 
     }
     from backend.app.monitoring import observe_run  # noqa: PLC0415
     observe_run(record)                       # counted even when the database below is down
+    from backend.app import events  # noqa: PLC0415
     try:
         if run_id:
             stored = get_records().put_run({**record, "id": run_id})
@@ -60,9 +61,11 @@ def log_run(ctx: SimpleNamespace, *, channel: str, actor: str, actor_type: str, 
             stored = get_records().add_run({**record, "runType": "interactive"})
         if channel in API_CHANNELS:
             _api_call(stored, request)
+        events.run_event(stored or {**record, "id": run_id})
         return stored
     except Exception:  # noqa: BLE001 - the database may be down; the report decides below whether that blocks it
         LOG.exception("The run record could not be saved")
+        events.run_event({**record, "id": run_id})
         if required:
             raise HTTPException(status_code=503, detail="The run record could not be saved; because AUDIT_REQUIRED is on, the report was not released") from None
         return None

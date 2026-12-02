@@ -516,10 +516,15 @@ def open_redis(url: str, timeout_ms: int) -> DuckConnection:
 # ------------------------------------------------------------------ HTTP databases (ClickHouse, Elasticsearch)
 def _http(method: str, url: str, body: bytes | None, headers: dict[str, str], timeout: float) -> Any:
     from urllib.error import HTTPError, URLError
-    from urllib.request import Request, urlopen
+    from urllib.request import Request
+
+    from backend.app.security import outbound
     try:
-        with urlopen(Request(url, data=body, method=method, headers=headers), timeout=timeout) as response:  # nosec B310 - the adapter's own server
+        # the host comes from the data source: no cloud metadata address, and no redirect to another address
+        with outbound.open_url(Request(url, data=body, method=method, headers=headers), timeout) as response:
             return json.loads(response.read() or b"null")
+    except ValueError as exc:
+        raise ConnectorQueryError(str(exc)) from None
     except HTTPError as exc:
         text = exc.read().decode("utf-8", "replace")
         try:

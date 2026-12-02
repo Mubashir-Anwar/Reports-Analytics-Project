@@ -3,6 +3,8 @@ import SiteFooter from '../shared/SiteFooter.jsx';
 import { api } from '../api.js';
 import AnalyticsTab from './AnalyticsTab.jsx';
 import ApiKeysTab from './ApiKeysTab.jsx';
+import AutomationsTab from './AutomationsTab.jsx';
+import FlowsTab from './FlowsTab.jsx';
 import { Notice, Topbar } from '../portal/Shell.jsx';
 import DataSourcesPanel from '../shared/DataSourcesPanel.jsx';
 import DeveloperTab from './DeveloperTab.jsx';
@@ -16,12 +18,14 @@ import UsersTab from './UsersTab.jsx';
 import { SetupAdminBanner } from '../shared/SetupAdmin.jsx';
 import { signOut, useMe } from '../shared/session.js';
 
-const TABS = [['overview', 'Overview'], ['users', 'Users & rights'], ['keys', 'API keys'], ['developer', 'API & Postman'], ['sources', 'Data sources'], ['analytics', 'Analytics'], ['systemdb', 'System database'], ['limits', 'Limits'], ['monitoring', 'Monitoring'], ['branding', 'Name & look'], ['logs', 'Logs']];
+const TABS = [['overview', 'Overview'], ['users', 'Users & rights'], ['keys', 'API keys'], ['automations', 'Automations'], ['flows', 'Flows'], ['developer', 'API & Postman'], ['sources', 'Data sources'], ['analytics', 'Analytics'], ['systemdb', 'System database'], ['limits', 'Limits'], ['monitoring', 'Monitoring'], ['branding', 'Name & look'], ['logs', 'Logs']];
 /** Side navigation of the new look: icon (SVG path), colour tint and the group a tab sits in. */
 export const TAB_LOOK = {
   overview: { tint: 'b', group: '', path: 'M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-4H4zM14 7h6V4h-6z' },
   users: { tint: 'v', group: 'People', path: 'M16 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1M9.5 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6M21 19v-1a4 4 0 0 0-3-3.8M15.5 4.2a3 3 0 0 1 0 5.6' },
   keys: { tint: 'b', group: 'Apps', path: 'M15 7a4 4 0 1 1-3.9 4.9L4 19v-3h3v-2h2l1.1-1.1A4 4 0 0 1 15 7zM16 10h.01' },
+  automations: { tint: 'g', group: 'Apps', path: 'M13 3L4 14h7l-1 7 9-11h-7l1-7z' },
+  flows: { tint: 'b', group: 'Apps', path: 'M5 4h6v5H5zM13 15h6v5h-6zM8 9v4h8v2' },
   developer: { tint: 'b', group: 'Apps', path: 'M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14' },
   sources: { tint: 'g', group: 'Data', path: 'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6' },
   analytics: { tint: 'c', group: 'Data', path: 'M4 20V10M10 20V4M16 20v-7M22 20H2' },
@@ -103,6 +107,8 @@ export default function AdminApp() {
               {tab === 'overview' && <OverviewTab who={who} notify={notify} onOpen={(id) => { setTab(id); setMessage(null); }} />}
               {tab === 'users' && <UsersTab notify={notify} />}
               {tab === 'keys' && <ApiKeysTab notify={notify} />}
+              {tab === 'automations' && <AutomationsTab notify={notify} />}
+              {tab === 'flows' && <FlowsTab notify={notify} />}
               {tab === 'sources' && <DataSourcesPanel notify={notify} />}
               {tab === 'analytics' && <AnalyticsTab notify={notify} />}
               {tab === 'developer' && <DeveloperTab notify={notify} />}
