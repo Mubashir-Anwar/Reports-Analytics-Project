@@ -11,7 +11,7 @@ small, .muted { color: var(--muted); }
 .pad { padding: 8px 10px; }
 .ok { color: var(--ok); } .err { color: var(--danger); }
 
-.btn { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 5px 11px; cursor: pointer; white-space: nowrap; font-weight: 500; transition: border-color .15s var(--ease), background .15s var(--ease); }
+.btn { border: 1px solid var(--line); background: var(--panel); border-radius: var(--radius); padding: 5px 11px; cursor: pointer; white-space: nowrap; font-weight: 500; transition: border-color .15s var(--ease), background .15s var(--ease); }
 .btn:hover:not(:disabled) { border-color: var(--accent); }
 .btn:disabled { opacity: .45; cursor: default; }
 .btn.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
@@ -1361,7 +1361,7 @@ kbd { font: 11.5px ui-monospace, monospace; background: var(--bg); border: 1px s
 .setup.is-guided .seg.bare .seg-issues { margin-bottom: 12px; }
 .setup.is-guided .coach { display: flex; flex-direction: column; gap: 12px; }
 .setup.is-guided .coach-buttons { justify-content: space-between; }
-.setup.is-guided .coach-buttons .btn { border-radius: var(--radius-pill); transition: transform .25s var(--spring); }
+.setup.is-guided .coach-buttons .btn { border-radius: var(--radius); transition: transform .25s var(--spring); }
 .setup.is-guided .coach-buttons .btn:hover:not(:disabled) { transform: translateY(-2px); }
 .setup.is-guided .coach-buttons .btn.primary { padding-left: 22px; padding-right: 22px; box-shadow: 0 8px 20px color-mix(in srgb, var(--accent) 28%, transparent); }
 .setup.is-guided .guide-target input, .setup.is-guided .guide-target select, .setup.is-guided .guide-target textarea { box-shadow: 0 0 0 4px var(--accent-soft); border-color: var(--accent); }

@@ -30,6 +30,43 @@
 
 /* (cross-page view transitions were tried and removed: during the swing the page does not take clicks) */
 
+/* the cards of every app (AUTO_TILT in motion3d.js): they turn only while the pointer is on them, so at rest they
+   are plain boxes (no 3D layer that could cover a menu). Stronger than the PixelFX hover lift, and keeps a lift. */
+.fx-auto.fx-tilting {
+  transform: perspective(1000px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(-3px) !important;
+  transition: transform .08s linear, box-shadow .3s !important;
+  box-shadow: 6px 8px 0 0 color-mix(in srgb, var(--accent, #3355ff) 22%, transparent) !important;
+  will-change: transform;
+}
+.fx-auto.fx-settling { transition: transform .5s cubic-bezier(.2, .9, .25, 1), box-shadow .3s !important; }
+
+/* the report page on the Design canvas and the filled report in Preview: a sheet with depth (pixel layers under it)
+   that folds down onto the desk when it first appears. At rest it has no transform, so the canvas maths is plain. */
+.viewer:has(> .pdf-frame) { padding: 14px 22px 24px 14px; }
+.page:has(> .page-size), .viewer .pdf-frame {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--text, #12131a) 10%, transparent),
+    5px 5px 0 0 color-mix(in srgb, var(--text, #12131a) 9%, transparent),
+    10px 10px 0 0 color-mix(in srgb, var(--accent, #3355ff) 16%, transparent),
+    0 26px 50px -12px rgb(0 0 0 / .35) !important;
+  animation: fx-paper .7s cubic-bezier(.2, .9, .25, 1.08) both;
+  transform-origin: 50% 0;
+}
+@keyframes fx-paper {
+  from { opacity: 0; transform: perspective(1400px) rotateX(28deg) translateY(36px) scale(.96); }
+  to { opacity: 1; transform: none; }
+}
+
+/* dialogs of every app open with a short 3D fold-in (dialogs with their own entry animation keep it) */
+:where(.modal, .fd-modal, .pbi-dialog, .pat-dialog, .error-dialog, .pop) {
+  animation: fx-fold-in .34s cubic-bezier(.2, .9, .25, 1.12) both;
+  transform-origin: 50% 0;
+}
+@keyframes fx-fold-in {
+  from { opacity: 0; transform: perspective(1000px) rotateX(-16deg) translateY(14px) scale(.97); }
+  to { opacity: 1; transform: none; }
+}
+
 /* the 3D pixel chart (Voxel3D.jsx) fills its box */
 canvas.vx3d { display: block; width: 100%; height: 100%; touch-action: pan-y; }
 
@@ -37,6 +74,8 @@ canvas.vx3d { display: block; width: 100%; height: 100%; touch-action: pan-y; }
   .fx-tilt, [data-tilt] { transform: none !important; transition: none; }
   .fx-tilt::after, [data-tilt]::after { display: none; }
   .fx-rise { opacity: 1; transform: none; }
+  .fx-auto.fx-tilting { transform: none !important; }
+  .page:has(> .page-size), .viewer .pdf-frame, :where(.modal, .fd-modal, .pbi-dialog, .pat-dialog, .error-dialog, .pop) { animation: none !important; }
 }
 @media (hover: none) { .fx-tilt::after, [data-tilt]::after { display: none; } }
 @media print { .fx-rise { opacity: 1 !important; transform: none !important; } }

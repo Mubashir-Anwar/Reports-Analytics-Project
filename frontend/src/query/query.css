@@ -12,7 +12,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 .q-page .muted { color: var(--muted); }
 .q-page .mono, .q-page textarea.code { font-family: var(--mono, ui-monospace, Consolas, monospace); font-size: 12.5px; }
 .q-page .btn.sm { min-height: 28px; padding: 4px 10px; font-size: 12px; }
-.q-page .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent, #fff); border-radius: var(--radius-pill); padding-left: 18px; padding-right: 18px;
+.q-page .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent, #fff); border-radius: var(--radius); padding-left: 18px; padding-right: 18px;
   box-shadow: 0 6px 16px color-mix(in srgb, var(--accent) 28%, transparent); transition: transform .2s var(--spring), box-shadow .2s; }
 .q-page .btn.primary:hover:not(:disabled) { transform: translateY(-1px); background: var(--accent-hover, var(--accent)); }
 .q-page .icon-btn { border: 0; background: transparent; color: var(--muted); width: 26px; height: 26px; border-radius: 8px; cursor: pointer; font-size: 13px; }
@@ -21,7 +21,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 .q-page .linkish { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; text-decoration: underline; font: inherit; }
 .q-page input, .q-page select, .q-page textarea { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 6px 9px; }
 .q-page input:focus, .q-page select:focus, .q-page textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.q-chip { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: var(--radius-pill); font-size: 10.5px; font-weight: 800; letter-spacing: .02em; white-space: nowrap; background: var(--soft); color: var(--muted); }
+.q-chip { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: var(--radius-pill); font-size: 11px; font-weight: 800; letter-spacing: .02em; white-space: nowrap; background: var(--soft); color: var(--muted); }
 .q-chip.tint-b { background: var(--tint-b); color: var(--tint-b-tx); } .q-chip.tint-g { background: var(--tint-g); color: var(--tint-g-tx); }
 .q-chip.tint-a { background: var(--tint-a); color: var(--tint-a-tx); } .q-chip.tint-v { background: var(--tint-v); color: var(--tint-v-tx); }
 .q-chip.tint-c { background: var(--tint-c); color: var(--tint-c-tx); }

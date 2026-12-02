@@ -211,6 +211,12 @@ const RULES = [
     steps: [`Open the Design tab and select the element in the ${m[1]} band.`, 'Change it as the message says (its expression, field or image).'],
     focus: go('design', { name: m[1] }), actions: [['design', 'Open Design']],
   })],
+  [/^This layout needs data first/i, () => ({
+    title: 'This layout needs data first',
+    hint: 'The layout shows fields such as $F{…}, but the report has no data yet. Nothing is wrong with the design.',
+    steps: ['Open Setup → 2 Data adapter and pick where the data comes from.', 'Write the query in 3 Query and press “Read fields” in 4 Fields.', 'Or, for a page of fixed text, remove the $F{…} fields on the Design tab.'],
+    focus: go('adapter'), actions: [['design', 'Open Design']],
+  })],
   [/The field of (?:group|variable) '(\w+)' does not exist: '?(\w+)|The sort field|chart categoryField|existing fields/i, (m) => ({
     title: 'A group, sort or chart uses a field the report does not have',
     hint: m[2] ? `${m[1]} uses ${m[2]}.` : 'A field was renamed or removed.',

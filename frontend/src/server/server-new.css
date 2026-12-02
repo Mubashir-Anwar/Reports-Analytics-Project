@@ -24,7 +24,7 @@ body:has(.srv-new) { background: var(--bg); }
   transition: background .2s, color .2s, transform .25s var(--spring); }
 .srv-new .view-switch button:hover { color: var(--text); transform: translateY(-1px); }
 .srv-new .view-switch button.on { background: var(--panel); color: var(--accent); box-shadow: var(--shadow-sm); }
-.srv-new .btn { border-radius: var(--radius-pill); transition: transform .25s var(--spring), background .15s, border-color .15s; }
+.srv-new .btn { border-radius: var(--radius); transition: transform .25s var(--spring), background .15s, border-color .15s; }
 .srv-new .btn:hover:not(:disabled) { transform: translateY(-2px); }
 .srv-new .btn.primary { box-shadow: 0 8px 20px color-mix(in srgb, var(--accent) 30%, transparent); }
 

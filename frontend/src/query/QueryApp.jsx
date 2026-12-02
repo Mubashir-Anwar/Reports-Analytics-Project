@@ -204,7 +204,7 @@ export default function QueryApp() {
   const [filter, setFilter] = useState('');
   const [state, setState] = useState(loadTabs);
   const [toast, setToast] = useState('');
-  const [side, setSide] = useState(true);
+  const [side, setSide] = useState(() => !window.matchMedia?.('(max-width: 800px)').matches);   // phones start on the page, the list behind ☰
   const [sideWidth, setSideWidth] = useStoredWidth('q-side-width', 290, 200, 600);
   const [menu, setMenu] = useState(null);
   const [sideView, setSideView] = useState(() => (window.location.hash === '#mine' ? 'mine' : 'sources'));   // sources | mine
@@ -340,7 +340,9 @@ export default function QueryApp() {
     if (kind === 'join') { setJoining(connectionId); return; }
     const adapter = adapterOf(connectionId);
     if ((kind === 'diagram' || kind === 'builder') && adapter && !data[adapter.id]) load(adapter);
-    const same = !fresh && tabs.find((t) => !t.saved && t.kind === kind && t.connectionId === connectionId && (kind === 'mongo' ? t.collection === collection : kind === 'diagram'));
+    const same = !fresh && tabs.find((t) => !t.saved && t.kind === kind && t.connectionId === connectionId && (kind === 'mongo' ? t.collection === collection
+      : kind === 'sql' && table ? t.source?.name === table.name && (t.source?.schema || '') === (schemaName || '')   // a table opens once (a double-click too)
+      : kind === 'diagram'));
     if (same) { setState({ tabs: mode ? tabs.map((t) => (t.id === same.id ? { ...t, mode } : t)) : tabs, active: same.id }); return; }
     const tab = { id: tabId(), kind, connectionId };
     if (kind === 'mongo') Object.assign(tab, { collection, title: collection, mode: mode || 'docs' });
