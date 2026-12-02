@@ -91,7 +91,7 @@ export default function AiTab({ notify }) {
         <table className="ai-tools">
           <thead><tr><th>Tool</th><th>Who</th><th>What it does</th></tr></thead>
           <tbody>{data.tools.map((t) => (
-            <tr key={t.name}><td><code>{t.name}</code></td><td>{t.rights.map((r) => RIGHT_NAME[r] || r).join(', ')}{t.forKeys && <small className="muted"> · API keys (MCP)</small>}</td><td>{t.description}</td></tr>
+            <tr key={t.name}><td><code>{t.name}</code></td><td>{t.rights.map((r) => RIGHT_NAME[r] || r).join(' or ')}{t.alsoNeeds?.length > 0 && ` + ${t.alsoNeeds.map((r) => RIGHT_NAME[r] || r).join(' + ')}`}{t.forKeys && <small className="muted"> · API keys (MCP)</small>}{t.proposes && <small className="muted"> · proposes a change: the person presses Yes</small>}</td><td>{t.description}</td></tr>
           ))}</tbody>
         </table>
       </section>

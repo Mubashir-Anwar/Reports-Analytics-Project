@@ -89,6 +89,11 @@ export default function AnalyticsApp() {
   useEffect(() => {
     bi.info().then((value) => { setInfo(value); return reload(); }).catch((error) => setDenied(error.message));
   }, [reload]);
+  useEffect(() => {                         // Ask AI made a change (its card's Yes): show the new lists
+    const changed = () => { reload().catch(() => {}); };
+    window.addEventListener('ask-ai-changed', changed);
+    return () => window.removeEventListener('ask-ai-changed', changed);
+  }, [reload]);
   useEffect(() => {
     const follow = () => { setView(readHash()); setMessage(null); };
     window.addEventListener('hashchange', follow);

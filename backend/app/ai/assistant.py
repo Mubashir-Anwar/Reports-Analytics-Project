@@ -26,8 +26,11 @@ def system_prompt(caller: tools.Caller, offered: list[dict[str, Any]]) -> str:
         "report IDs or table names. When a question needs data, look it up with a tool first (list before you "
         "describe, describe before you run). Keep answers short; use a small Markdown table for rows. "
         f"You are answering {caller.name}. The tools you have: {names}. If none of them can answer, say which right "
-        "would be needed (Run reports for reports, Query for databases) and that an administrator can give it. "
-        "Never change data: every tool is read-only."
+        "would be needed (Run reports for reports, Query for databases, Analytics for datasets and dashboards, "
+        "Pipelines for pipelines, Designer for drafts, Report Server for schedules and runs) and that an administrator "
+        "can give it. You never change anything yourself. A tool named propose_… only puts a card with Yes / No in "
+        "front of the person; tell them what it will do and that they press Yes to do it. Never say a proposed change "
+        "is done. Propose only what the person asked for."
     )
 
 
@@ -94,5 +97,6 @@ def ask(ctx: Any, caller: tools.Caller, messages: Any) -> dict[str, Any]:
         raise AssistantError(str(exc)) from None
     finally:
         ctx.audit_event(caller.request, "ai.ask", config["model"],
-                        {"tools": [f"{s['tool']}{'' if s['ok'] else ' (refused)'}" for s in caller.trail][:40]})
-    return {"reply": reply.strip() or "(The model gave no answer.)", "steps": caller.trail, "notes": notes}
+                        {"tools": [f"{s['tool']}{'' if s['ok'] else ' (refused)'}" for s in caller.trail][:40],
+                         **({"proposed": [a["title"] for a in caller.actions]} if caller.actions else {})})
+    return {"reply": reply.strip() or "(The model gave no answer.)", "steps": caller.trail, "notes": notes, "actions": caller.actions}

@@ -22,12 +22,37 @@ your organisation hosts itself, so questions and data stay on your network.
 | list_reports, describe_report, report_data | Run reports | The reports this person may run (folder permissions), at most 200 rows |
 | list_data_sources, list_tables, run_sql, mongo_find, mongo_aggregate | Query | The Query databases, read-only, at most 200 rows |
 | list_users | Admin | Accounts and their rights (no passwords) |
+| list_datasets, dataset_rows, analytics_query, list_dashboards, describe_dashboard | Analytics | Datasets and dashboards in folders this person may see; numbers like a chart (group by, sum, count …) |
+| list_pipelines, pipeline_history | Pipelines + Analytics | Pipelines, their last runs, errors and steps |
+| list_drafts, describe_draft, list_designer_sources | Designer (or Admin) | Draft reports in the Designer workspace: data source, query, columns, bands, ready to publish or not |
+| list_schedules, list_runs | Report Server | This person's schedules and runs (an administrator sees everybody's) |
 | Outside MCP tools | The rights Admin chose for that server | See below |
 
 Every tool checks the right again when it runs. A model that names a tool or a report the person may not use gets
 "refused", and the person sees that under the answer. Every question goes in the audit trail as `ai.ask`, with the
 tools it used. The question and the data are not stored there. A report run by the assistant is in the run log with
 channel `ai`.
+
+**Changes: only after Yes.** The assistant never changes anything itself. When someone asks for a change, it
+proposes one, and Ask AI shows it as a card: what will happen, the details, and **Yes, do it** / **No**. Only Yes
+sends the request, from that person's own browser to the same endpoint the app's own button uses. So the rights and
+folder permissions are checked again at that moment, and the change is in the audit trail under their name (for
+example `analytics.dashboard.created`). Pressing No changes nothing. Either way the answer goes back into the chat,
+so the next question knows what was done.
+
+| Proposal | Right | What Yes does |
+|---|---|---|
+| propose_dashboard | Analytics | A new dashboard with the proposed visuals |
+| propose_add_tiles | Analytics (own dashboard, or Admin) | Adds visuals below the ones already there |
+| propose_refresh_dataset | Analytics + Designer or Admin (Python / Pipelines for those datasets) | Imports the data again |
+| propose_run_pipeline | Pipelines + Analytics (Python scripts for a Python step) | Runs the pipeline now |
+| propose_draft | Designer (or Admin) | Saves a new draft report (data source, query, columns); nothing is published |
+| propose_publish | Designer (or Admin) + Manage on the folder | Publishes a draft to the Report Server |
+| propose_background_run | Report Server | Makes a report's file in the background (under Server → Runs) |
+| propose_schedule_on_off, propose_run_schedule | Report Server (designer or administrator account) | Pauses / turns on a schedule, or runs it now |
+
+At most 5 changes are proposed per question. Proposals are never offered to API keys or the MCP server below:
+there is nobody there to press Yes.
 
 **Settings.** *Steps per question* is how many rounds of tool calls one question may use (1-12). *Time-out* is per
 call to the model server.

@@ -51,3 +51,15 @@
 .ai-config pre { margin: 6px 0 0; padding: 10px; background: var(--soft); border: 1px solid var(--line); border-radius: var(--radius, 4px); font-size: 12px; overflow: auto; }
 .ai-config .btn { position: absolute; top: 12px; right: 8px; }
 @media (max-width: 640px) { .ai-tools th:nth-child(3), .ai-tools td:nth-child(3) { display: none; } }
+
+/* A change the assistant proposes (AskAi.jsx ActionCard): nothing happens before Yes. */
+.ask-ai-action { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--line-strong); border-left: 4px solid var(--accent);
+  border-radius: var(--radius, 4px); background: var(--panel); font-size: 13px; box-shadow: 3px 3px 0 color-mix(in srgb, var(--text) 10%, transparent); }
+.ask-ai-action p { margin: 0; }
+.ask-ai-action ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+.ask-ai-action-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.ask-ai-action-area { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; padding: 1px 6px; border: 1px solid var(--line); border-radius: 2px; color: var(--muted); }
+.ask-ai-action-buttons { display: flex; gap: 8px; }
+.ask-ai-action.done { border-left-color: var(--ok, #1a7f37); }
+.ask-ai-action.failed { border-left-color: var(--danger, #b42318); }
+.ask-ai-action.declined { border-left-color: var(--line-strong); opacity: .8; }

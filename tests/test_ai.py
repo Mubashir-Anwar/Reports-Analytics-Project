@@ -253,7 +253,7 @@ def test_outside_mcp_server_tools_only_for_the_rights_admin_chose(client, model_
     answer = ask(client, "Weather in Lahore?")
     assert answer.status_code == 200, answer.text
     assert answer.json()["reply"] == "Lahore: sunny"
-    assert offered(fake.seen) == ["weather__forecast"]
+    assert "weather__forecast" in offered(fake.seen) and "list_reports" not in offered(fake.seen)
     make_user(client, "bob", ["runner", "ai"])
     sign_in(client, "bob")
     answer = ask(client, "Weather in Lahore?")

@@ -69,6 +69,9 @@ Rights (`backend/app/constants.py`, `USER_RIGHTS`): `admin`, `designer`, `query`
 - **Ask AI:** `AskAi.jsx` + `routers/ai.py` + `backend/app/ai/`.
   - A local model (Ollama, or a server with the OpenAI-style chat API).
   - Only the tools the person's rights allow are offered (`ai/tools.py`), and each call is checked again.
+  - Analytics, Pipelines, Designer and Report Server tools are in `ai/areas.py`. A `propose_*` tool changes nothing:
+    it returns an action (method, path, body) that `AskAi.jsx` shows as a Yes / No card. Yes sends that request
+    from the browser to the normal endpoint, where the rights are checked again.
   - Outside MCP servers are offered per right (`ai/mcp_client.py`). The service is itself an MCP server at `/mcp`.
   - Details: [ASK_AI_AND_MCP.md](ASK_AI_AND_MCP.md).
 - **Shortcuts:** `src/shared/shortcuts.jsx` (the `?` list, `g` + letter, `/`), and KeyTips on the ribbons.
