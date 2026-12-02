@@ -32,6 +32,7 @@ class Caller:
     key: dict[str, Any] | None = None
     kind: str = "user"                       # user | api-key | token
     trail: list[dict[str, Any]] = field(default_factory=list)
+    actions: list[dict[str, Any]] = field(default_factory=list)   # changes proposed in this answer (areas.py)
 
     @classmethod
     def of_session(cls, request: Request, session: dict[str, Any] | None) -> "Caller":
@@ -53,11 +54,15 @@ class Tool:
     rights: tuple[str, ...]                   # any one of them
     run: Callable[[Any, Caller, dict[str, Any]], Any]
     for_keys: bool = False                    # also offered to API keys (the MCP server)
+    all_rights: tuple[str, ...] = ()          # needed as well, every one of them
+    writes: bool = False                      # proposes a change the person confirms (never for API keys)
 
     def allowed(self, caller: Caller) -> bool:
         if caller.kind == "api-key":
-            return self.for_keys
-        return bool(caller.rights & set(self.rights))
+            return self.for_keys and not self.writes
+        if self.writes and caller.kind != "user":     # a proposal needs a person in a browser to press Yes
+            return False
+        return bool(caller.rights & set(self.rights)) and set(self.all_rights) <= caller.rights
 
     def spec(self) -> dict[str, Any]:
         return {"name": self.name, "description": self.description, "parameters": self.parameters}
@@ -291,6 +296,10 @@ TOOLS: tuple[Tool, ...] = (
               ["connectionId", "collection", "pipeline"]), ("query",), mongo_aggregate),
     Tool("list_users", "User accounts with their rights (Admin only; no passwords).", _obj({}), ("admin",), list_users),
 )
+
+from backend.app.ai import areas  # noqa: E402 - areas uses the helpers above
+
+TOOLS = TOOLS + areas.TOOLS
 
 
 def allowed_tools(caller: Caller) -> list[Tool]:

@@ -80,7 +80,8 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
     def admin_ai(request: Request) -> dict[str, Any]:
         ctx.require_admin(request, "admin")
         return {**ai_settings.view(), "styles": list(ai_settings.STYLES),
-                "tools": [{"name": t.name, "description": t.description, "rights": list(t.rights), "forKeys": t.for_keys} for t in tools.TOOLS]}
+                "tools": [{"name": t.name, "description": t.description, "rights": list(t.rights), "alsoNeeds": list(t.all_rights),
+                          "proposes": t.writes, "forKeys": t.for_keys} for t in tools.TOOLS]}
 
     @app.put("/api/admin/ai")
     async def admin_ai_save(request: Request) -> dict[str, Any]:
@@ -179,9 +180,11 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
             return rpc(message_id, {})
         if method == "tools/list":
             return rpc(message_id, {"tools": [{"name": t.name, "description": t.description, "inputSchema": t.parameters}
-                                              for t in tools.allowed_tools(caller)]})
+                                              for t in tools.allowed_tools(caller) if not t.writes]})
         if method == "tools/call":
             name = str(params.get("name") or "")
+            if any(t.name == name and t.writes for t in tools.TOOLS):       # proposals need Ask AI's Yes / No card
+                name = f"{name} (only in Ask AI)"
             text = tools.run_tool(ctx, caller, name, params.get("arguments") or {})
             failed = not caller.trail[-1]["ok"]
             ctx.audit_event(caller.request, "ai.mcp.call", name, {"ok": not failed})

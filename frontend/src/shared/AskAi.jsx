@@ -52,8 +52,30 @@ function AskAiPanel({ onClose }) {
     setItems(next); setText(''); setBusy(true); setError('');
     try {
       const answer = await request('/api/ai/chat', { method: 'POST', body: { messages: next.map(({ role, content }) => ({ role, content })) } });
-      setItems([...next, { role: 'assistant', content: answer.reply, steps: answer.steps, notes: answer.notes }]);
+      setItems([...next, { role: 'assistant', content: answer.reply, steps: answer.steps, notes: answer.notes,
+        actions: (answer.actions || []).map((a) => ({ ...a, state: 'waiting' })) }]);
     } catch (failure) { setError(failure.message); } finally { setBusy(false); }
+  };
+
+  // A proposed change: only Yes sends it, from this browser to the app's own endpoint (rights are checked there again).
+  // The outcome is added to the conversation, so the next question knows what was done.
+  const decide = async (at, action, yes) => {
+    const mark = (changes, note) => setItems((now) => {
+      const copy = now.map((item, index) => (index !== at ? item : {
+        ...item, actions: item.actions.map((a) => (a.id === action.id ? { ...a, ...changes } : a)),
+      }));
+      return note ? [...copy, { role: 'assistant', content: note, outcome: true }] : copy;
+    });
+    if (!yes) { mark({ state: 'declined' }, `Not done (you said No): ${action.title}.`); return; }
+    if (!/^\/api\//.test(action.path) || !['POST', 'PUT'].includes(action.method)) { mark({ state: 'failed', message: 'Not a change Ask AI may make' }); return; }
+    mark({ state: 'sending' });
+    try {
+      const result = await request(action.path, { method: action.method, body: action.body });
+      mark({ state: 'done', link: linkFor(action, result) }, `Done: ${action.title}.`);
+      window.dispatchEvent(new CustomEvent('ask-ai-changed', { detail: { area: action.area } }));   // the page reloads its lists
+    } catch (failure) {
+      mark({ state: 'failed', message: failure.message }, `Failed: ${action.title}: ${failure.message}`);
+    }
   };
 
   const off = status && !status.enabled;
@@ -71,15 +93,15 @@ function AskAiPanel({ onClose }) {
           <div className="ask-ai-empty">
             {off ? <p>Ask AI is off. An administrator can turn it on in Admin → AI.</p> : (
               <>
-                <p>Ask about your reports{status?.tools?.includes('run_sql') ? ' and the Query databases' : ''}. The answer uses only what you may see.</p>
+                <p>Ask about {areasOf(status?.tools || [])}. The answer uses only what you may see. When you ask for a change, it shows a card first and nothing changes until you press Yes.</p>
                 {status && (
                   <p className="muted small">
-                    {status.tools.length ? `It may use: ${status.tools.join(', ')}` : 'You have no data rights yet (Run reports or Query), so it can only talk.'}
+                    {status.tools.length ? toolsLine(status.tools) : 'You have no data rights yet (Run reports or Query), so it can only talk.'}
                     {status.mcpServers?.length ? ` · and the tools of ${status.mcpServers.join(', ')}` : ''}
                   </p>
                 )}
                 <div className="ask-ai-ideas">
-                  {['Which reports can I run?', 'What parameters does the first one need?'].map((idea) => (
+                  {ideasFor(status?.tools || []).map((idea) => (
                     <button key={idea} type="button" className="btn sm" onClick={() => setText(idea)}>{idea}</button>
                   ))}
                 </div>
@@ -94,6 +116,7 @@ function AskAiPanel({ onClose }) {
               <p className="ask-ai-steps">Looked at: {item.steps.map((s) => `${s.tool}${s.ok ? '' : ' (refused)'}`).join(' → ')}</p>
             )}
             {item.notes?.map((note) => <p key={note} className="ask-ai-steps warn">{note}</p>)}
+            {item.actions?.map((action) => <ActionCard key={action.id} action={action} onDecide={(yes) => decide(index, action, yes)} />)}
           </div>
         ))}
         {busy && <div className="ask-ai-msg assistant"><div className="ask-ai-text ask-ai-thinking">Thinking<span>.</span><span>.</span><span>.</span></div></div>}
@@ -106,6 +129,63 @@ function AskAiPanel({ onClose }) {
         <button type="submit" className="btn primary" disabled={busy || off || !text.trim()}>Send</button>
       </form>
     </aside>
+  );
+}
+
+/** "your reports, dashboards and pipelines": the parts this person's tools reach. */
+function areasOf(tools) {
+  const parts = [['list_reports', 'reports'], ['run_sql', 'the Query databases'], ['list_dashboards', 'dashboards and datasets'],
+    ['list_pipelines', 'pipelines'], ['list_drafts', 'Designer drafts'], ['list_schedules', 'schedules and runs']]
+    .filter(([tool]) => tools.includes(tool)).map(([, label]) => label);
+  if (!parts.length) return 'anything you may see';
+  return `your ${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0]}`;
+}
+
+/** "It may look with 20 tools and propose 8 kinds of change." */
+function toolsLine(tools) {
+  const proposes = tools.filter((t) => t.startsWith('propose_')).length;
+  const looks = tools.length - proposes;
+  return `It may look with ${looks} tool${looks === 1 ? '' : 's'}${proposes ? ` and propose ${proposes} kind${proposes === 1 ? '' : 's'} of change` : ''}.`;
+}
+
+/** A few first questions, for the parts this person may use. */
+function ideasFor(tools) {
+  const ideas = [['list_reports', 'Which reports can I run?'], ['list_dashboards', 'Which dashboards can I open?'],
+    ['list_pipelines', 'Did any pipeline fail?'], ['list_drafts', 'Which drafts are not published yet?'],
+    ['list_runs', 'Show my failed runs']].filter(([tool]) => tools.includes(tool)).map(([, text]) => text);
+  return ideas.length ? ideas.slice(0, 4) : ['Which reports can I run?'];
+}
+
+/** Where to look at a change once it is made. */
+function linkFor(action, result) {
+  const dashboard = result?.dashboard?.id;
+  if (dashboard) return { href: `/analytics#dash/${encodeURIComponent(dashboard)}`, label: 'Open the dashboard' };
+  const dataset = result?.dataset?.id;
+  if (dataset) return { href: `/analytics#ds/${encodeURIComponent(dataset)}`, label: 'Open the dataset' };
+  if (action.area === 'Designer') return { href: '/designer', label: 'Open the Designer' };
+  if (action.area === 'Server') return { href: '/server', label: 'Open the Report Server' };
+  return null;
+}
+
+/** A change the assistant proposes: what it will do, and Yes / No. Nothing happens before Yes. */
+function ActionCard({ action, onDecide }) {
+  const { state } = action;
+  return (
+    <div className={`ask-ai-action ${state}`} role="group" aria-label={`Proposed change: ${action.title}`}>
+      <div className="ask-ai-action-head"><span className="ask-ai-action-area">{action.area}</span><b>{action.title}</b></div>
+      <p>{action.summary}</p>
+      {action.details?.length > 0 && <ul>{action.details.map((line) => <li key={line}>{line}</li>)}</ul>}
+      {state === 'waiting' && (
+        <div className="ask-ai-action-buttons">
+          <button type="button" className="btn primary sm" onClick={() => onDecide(true)}>Yes, do it</button>
+          <button type="button" className="btn sm" onClick={() => onDecide(false)}>No</button>
+        </div>
+      )}
+      {state === 'sending' && <p className="ask-ai-steps">Doing it…</p>}
+      {state === 'done' && <p className="ai-ok small">Done.{action.link && <> <a href={action.link.href}>{action.link.label}</a></>}</p>}
+      {state === 'declined' && <p className="ask-ai-steps">Not done: you said No.</p>}
+      {state === 'failed' && <p className="err small" role="alert">Not done: {action.message}</p>}
+    </div>
   );
 }
 
