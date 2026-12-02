@@ -10,6 +10,10 @@ The data comes with the datasets (Parquet files, as in a .mdash file "with data"
 server without any database. Refreshing a sample dataset is not possible (there is no demo adapter); install the
 samples again to restore them.
 
+The demo data lives in Analytics only. The Server does not list the sample dashboards (nor the Samples folder while
+only they are in it), the Analytics model of Query / the Designer / report runs does not offer the sample datasets
+(report_source.readable), and Home neither counts them nor shows them under Recent.
+
     Sales overview (demo)            KPIs, monthly trend, category and channel breakdowns, region slicer
     Branches and products (demo)     category comparison, cross-filtering, a detail table, a tile the filters do not reach
     Customers across databases (demo) Orders (SQL) joined with Customers and Support tickets (MongoDB) in one dashboard

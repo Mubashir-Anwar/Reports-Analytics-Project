@@ -35,7 +35,6 @@ import { takeHandoff } from './query/handoff.js';
 import { blankReport, initialState, reducer, reportPayload } from './store.js';
 import { readClipboard } from './arrange.js';
 
-const DEMO_COLUMNS = ['Identifier', 'Branch', 'Name', 'Amount', 'LastUpdateDateTime'];
 
 /** Shown when the signed-in account may not use the designer (the page itself already checks; this covers a session that changed). */
 function NoAccess({ text }) {
@@ -520,13 +519,6 @@ export default function App() {
     setDataStart(true); // then the layout gallery
   };
 
-  const loadDemo = () => {
-    dispatch({ type: 'NEW' });
-    dispatch({ type: 'REPORT', patch: { title: 'Demo report', id: 'DEMO_REPORT', collection: 'demo', columns: DEMO_COLUMNS, parameters: [{ name: 'StartDate', type: 'date', label: 'Start date', required: true }, { name: 'EndDate', type: 'date', label: 'End date', required: true }], querySource: '' } });
-    dispatch({ type: 'DESIGN', update: () => demoDesign() });
-    setTab('design');
-  };
-
   // keyboard: Ctrl+S save, Ctrl+Z/Y, Delete, arrows
   useEffect(() => {
     const onKey = (event) => {
@@ -687,7 +679,7 @@ export default function App() {
         view={tab} setView={setTab} drawer={drawer} setDrawer={setDrawer} panels={panels} setPanels={setPanels}
         hasClipboard={Boolean(readClipboard()?.items?.length)}
         onNew={() => newReport(state.report.folder)} onOpenFile={openFile} onSave={save} onSaveFile={saveFile} onSaveJrxml={saveJrxml} onSupported={() => setSupportedOpen(true)} onPublish={startPublish}
-        onDemo={loadDemo} onTemplates={(mode) => setTemplates(mode === 'save' ? 'save' : true)} onImportDesign={() => setImporting(true)} onQuery={(which) => setQueryTab(which || 'query')}
+        onTemplates={(mode) => setTemplates(mode === 'save' ? 'save' : true)} onImportDesign={() => setImporting(true)} onQuery={(which) => setQueryTab(which || 'query')}
         onAdapters={() => { setLeftTab('adapters'); setPanels((p) => ({ ...p, explorer: true })); setDrawer('left'); }}
         onResetLayout={() => { dock.reset(); setDesignPanels({ explorer: true, outline: true, palette: true, properties: true }); setStepPanels({ explorer: false, outline: false, palette: false, properties: false }); }}
         panelSide={dock.sideOf} onEditExpression={editExpression} onGo={goToProblem}
@@ -803,23 +795,6 @@ export default function App() {
       {importInfo && <ImportDialog info={importInfo} onGo={(focus) => { setImportInfo(null); goToProblem(focus); }} onClose={() => setImportInfo(null)} />}
     </div>
   );
-}
-
-function demoDesign() {
-  const d = emptyDesign();
-  const text = (extra) => ({ id: `d-${Math.random().toString(36).slice(2, 8)}`, type: 'textField', x: 0, y: 1, width: 100, height: 16, fontSize: 9, bold: false, italic: false, align: 'left', color: '#000000', backColor: null, borderColor: null, borderWidth: 0, pattern: '', blankWhenNull: true, ...extra });
-  const label = (extra) => ({ ...text({}), type: 'staticText', bold: true, backColor: '#e2e8f0', y: 2, height: 18, ...extra });
-  d.groups = [{ name: 'Branch', field: 'Branch' }];
-  d.variables = [{ name: 'BranchTotal', calculation: 'Sum', field: 'Amount', resetType: 'Group', resetGroup: 'Branch' }, { name: 'GrandTotal', calculation: 'Sum', field: 'Amount', resetType: 'Report', resetGroup: '' }];
-  d.bands.title = { height: 50, elements: [text({ type: 'staticText', text: 'Branch-wise Amount Report', x: 0, y: 8, width: 535, height: 28, fontSize: 18, bold: true })] };
-  d.bands.pageHeader = { height: 20, elements: [text({ expression: 'Generated: $V{CURRENT_DATE}', pattern: 'dd/MM/yyyy', x: 335, width: 200, align: 'right', fontSize: 8, color: '#64748b' })] };
-  d.bands.columnHeader = { height: 22, elements: [label({ type: 'staticText', text: 'Identifier', x: 0, width: 110 }), label({ type: 'staticText', text: 'Name', x: 110, width: 170 }), label({ type: 'staticText', text: 'Date', x: 280, width: 120 }), label({ type: 'staticText', text: 'Amount', x: 400, width: 135, align: 'right' })] };
-  d.bands.groupHeaders.Branch = { height: 20, elements: [text({ expression: 'Branch: $F{Branch}', width: 535, bold: true, backColor: '#f1f5f9', y: 2 })] };
-  d.bands.detail = { height: 18, elements: [text({ expression: '$F{Identifier}', width: 110 }), text({ expression: '$F{Name}', x: 110, width: 170 }), text({ expression: '$F{LastUpdateDateTime}', pattern: 'dd/MM/yyyy', x: 280, width: 120 }), text({ expression: '$F{Amount}', pattern: '#,##0.00', x: 400, width: 135, align: 'right' })] };
-  d.bands.groupFooters.Branch = { height: 22, elements: [text({ expression: 'Branch total: $V{BranchTotal}', pattern: '#,##0.00', x: 250, width: 285, align: 'right', bold: true, y: 3 })] };
-  d.bands.pageFooter = { height: 24, elements: [text({ expression: 'Page $V{PAGE_NUMBER} of $V{PAGE_COUNT}', x: 335, y: 5, width: 200, align: 'right', fontSize: 8, color: '#475569' })] };
-  d.bands.summary = { height: 230, elements: [text({ expression: 'Grand total: $V{GrandTotal}', pattern: '#,##0.00', width: 300, bold: true, fontSize: 11, y: 6, height: 18 }), { ...text({}), type: 'chart', x: 0, y: 34, width: 400, height: 180, chartType: 'bar', categoryField: 'Branch', valueField: 'Amount', aggregate: 'Sum', title: 'Amount by branch' }] };
-  return d;
 }
 
 /** After Save as JRXML: where the file went, how to open it in Studio, and what did not carry over. */

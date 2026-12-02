@@ -38,9 +38,10 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         boards = [item for item in analytics_store.dashboards()
                   if permissions.level(session, item.get("folder") or "Analytics", rules) >= permissions.RUN]
         boards.sort(key=lambda item: item.get("updatedAt") or "", reverse=True)
-        return {"dashboards": len(boards), "datasets": len(analytics_store.datasets()),
+        own = [item for item in boards if not item.get("sample")]   # the demo dashboards (synthetic data) show only in Analytics
+        return {"dashboards": len(own), "datasets": len([d for d in analytics_store.datasets() if not d.get("sample")]),
                 "mayModel": bool(session.get("superAdmin")) or bool(set(session["rights"]) & {"designer", "admin"}),
-                "recent": [{"id": item["id"], "name": item.get("name"), "tiles": len(item.get("tiles") or [])} for item in boards[:RECENT]]}
+                "recent": [{"id": item["id"], "name": item.get("name"), "tiles": len(item.get("tiles") or [])} for item in own[:RECENT]]}
 
     def query(_session: dict[str, Any]) -> dict[str, Any]:
         return {}

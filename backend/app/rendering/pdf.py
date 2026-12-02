@@ -44,7 +44,6 @@ from backend.app.rendering.values import (
     eval_expression,
     fill_template,
     format_value,
-    sample_rows,
 )
 
 
@@ -72,7 +71,7 @@ def _font_names() -> tuple[str, str, str, str]:
 # for Subreport elements (the subreport runs its own query). Without a loader a subreport prints a placeholder.
 SUBREPORT_LOADER: contextvars.ContextVar = contextvars.ContextVar("subreport_loader", default=None)
 # Set by the service around a render: loader(dataset, parameter_values) -> list of records, for Tables / Crosstabs
-# with their own dataset. Without a loader (designer preview without a data adapter) they show sample records.
+# with their own dataset. Without a loader (designer preview without a data adapter) they have no rows.
 DATASET_LOADER: contextvars.ContextVar = contextvars.ContextVar("dataset_loader", default=None)
 
 
@@ -637,8 +636,8 @@ class _Render:
         if dataset is None:
             raise DatasetError(f"the dataset {element['datasetName']} does not exist")
         loader = DATASET_LOADER.get()
-        if loader is None:
-            return sample_rows(dataset["fields"], 6)
+        if loader is None:                         # no data adapter (a preview without data): no rows, never made-up ones
+            return []
         values: dict[str, Any] = {}
         mapped = {item["name"]: item["expression"] for item in element.get("datasetParameters", [])}
         for spec in dataset["parameters"]:

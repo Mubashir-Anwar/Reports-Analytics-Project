@@ -79,8 +79,10 @@ def reader(session: dict[str, Any] | None) -> Iterator[None]:
 
 
 def readable() -> list[dict[str, Any]]:
+    """The datasets the model offers here. The sample datasets (synthetic demo data, samples.py) stay in Analytics:
+    Query, the Designer and report runs never see them."""
     allowed = _VISIBLE.get()
-    return [item for item in store.datasets() if allowed is None or item["id"] in allowed]
+    return [item for item in store.datasets() if not item.get("sample") and (allowed is None or item["id"] in allowed)]
 
 
 def open_model(_url: str, timeout_ms: int):
