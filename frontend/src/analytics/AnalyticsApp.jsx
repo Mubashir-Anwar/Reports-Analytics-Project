@@ -193,7 +193,7 @@ Type the ID of the data adapter to use: ${info.adapters.map((a) => a.id).join(',
         dashName={view.kind === 'dash' ? dashboards.find((d) => d.id === view.id)?.name : ''}
         onDownload={(withData) => { const entry = dashboards.find((d) => d.id === view.id); if (entry) downloadDashboard(entry, withData); }}
         datasets={datasets} onRefreshAll={refreshAll} onReload={reload} readyCount={datasets.filter((d) => d.status === 'ready').length} />
-      <div className="bi bi-new" style={{ '--bi-side': `${sideWidth}px` }}>
+      <div className={`bi bi-new ${view.kind === 'home' ? '' : 'has-open'}`} style={{ '--bi-side': `${sideWidth}px` }}>
         <Resizer width={sideWidth} onWidth={setSideWidth} normal={250} min={190} max={520} label="Contents width" className="bi-resizer"
           style={{ left: sideWidth - 5, right: 'auto' }} />
         <aside className="bi-side" aria-label="Analytics contents">
@@ -206,7 +206,7 @@ Type the ID of the data adapter to use: ${info.adapters.map((a) => a.id).join(',
             {dashboards.length === 0 && <p className="muted small">No dashboards yet.</p>}
             {dashboards.map((d, i) => (
               <a key={d.id} href={`#dash/${d.id}`} className={`bi-link ${current('dash', d.id) ? 'on' : ''}`} style={{ '--i': i }}>
-                <span><i className="bi-mark tint-c" aria-hidden="true">▦</i>{d.name}</span><small className="muted">{d.tiles} visual{d.tiles === 1 ? '' : 's'}</small>
+                <span><i className="bi-mark tint-c" aria-hidden="true">▦</i><b className="bi-name" title={d.name}>{d.name}</b></span><small className="muted">{d.tiles} visual{d.tiles === 1 ? '' : 's'}</small>
               </a>
             ))}
           </div>
@@ -223,7 +223,7 @@ Type the ID of the data adapter to use: ${info.adapters.map((a) => a.id).join(',
               return (
               <a key={d.id} href={`#${kind}/${d.id}`} className={`bi-link ${current(kind, d.id) ? 'on' : ''}`} style={{ '--i': i }}
                 title={py ? 'Made by a Python script' : etl ? 'Made by a pipeline (ETL)' : undefined}>
-                <span><i className={`bi-mark ${py ? 'tint-a py-mark' : etl ? 'tint-v py-mark' : 'tint-g'}`} aria-hidden="true">{py ? 'Py' : etl ? 'ETL' : '⛁'}<i className={`dot ${d.status}`} /></i>{d.name}</span>
+                <span><i className={`bi-mark ${py ? 'tint-a py-mark' : etl ? 'tint-v py-mark' : 'tint-g'}`} aria-hidden="true">{py ? 'Py' : etl ? 'ETL' : '⛁'}<i className={`dot ${d.status}`} /></i><b className="bi-name" title={d.name}>{d.name}</b></span>
                 <small className="muted">{d.status === 'ready' ? `${(d.rowCount || 0).toLocaleString()} rows · ${describeBytes(d.sizeBytes)}` : d.status}</small>
               </a>
               );
@@ -234,7 +234,7 @@ Type the ID of the data adapter to use: ${info.adapters.map((a) => a.id).join(',
             {savedQueries.length === 0 && <p className="muted small">{info.mayModel ? 'Write a model query or SQL over the datasets, or a MongoDB / SQL query on a data adapter, and keep it here.' : 'No saved queries.'}</p>}
             {savedQueries.map((q, i) => (
               <a key={q.id} href={`#q/${q.id}`} className={`bi-link ${current('q', q.id) ? 'on' : ''}`} style={{ '--i': i }}>
-                <span><i className="bi-mark tint-b" aria-hidden="true">ƒ</i>{q.name}</span><small className="muted" title={modeLabel(q)}>{q.language === 'source' ? (q.queryLanguage === 'sql' ? 'DB SQL' : 'Mongo') : q.language.toUpperCase()}</small>
+                <span><i className="bi-mark tint-b" aria-hidden="true">ƒ</i><b className="bi-name" title={q.name}>{q.name}</b></span><small className="muted" title={modeLabel(q)}>{q.language === 'source' ? (q.queryLanguage === 'sql' ? 'DB SQL' : 'Mongo') : q.language.toUpperCase()}</small>
               </a>
             ))}
           </div>

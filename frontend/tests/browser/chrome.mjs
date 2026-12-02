@@ -67,6 +67,9 @@ class Browser {
     const page = new Page(this, sessionId, targetId, browserContextId);
     await Promise.all(['Page.enable', 'Runtime.enable', 'Network.enable'].map((m) => page.send(m)));
     await page.send('Emulation.setDeviceMetricsOverride', { width: 1366, height: 900, deviceScaleFactor: 1, mobile: false });
+    // BROWSER_TEST_SLOW=4 runs the page on a 4× slower CPU, like a small CI machine (to find timing problems locally)
+    const slow = Number(process.env.BROWSER_TEST_SLOW || 0);
+    if (slow > 1) await page.send('Emulation.setCPUThrottlingRate', { rate: slow });
     return page;
   }
 
@@ -141,15 +144,23 @@ export class Page {
     return this.eval(`[...document.querySelectorAll(${JSON.stringify(selector)})].filter((e) => e.offsetParent !== null && e.innerText.includes(${JSON.stringify(text)})).length`);
   }
 
-  /** Clicks the first visible element matching `selector` (and containing `text`) with a real mouse click. */
+  /** Clicks the first visible element matching `selector` (and containing `text`) with a real mouse click.
+      Like a person, it waits until the element has stopped moving (dialogs and panels fold into place in 3D). */
   async click(selector, text = '') {
-    const box = await this.waitFor(`(() => {
+    const where = `(() => {
       const el = [...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.offsetParent !== null && !e.disabled && e.innerText.includes(${JSON.stringify(text)}));
       if (!el) return null;
       el.scrollIntoView({ block: 'center', inline: 'center' });
       const r = el.getBoundingClientRect();
       return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-    })()`, { what: `${selector} "${text}" to click` });
+    })()`;
+    let last = null;
+    const box = await this.waitFor(async () => {
+      const now = await this.eval(where).catch(() => null);
+      const still = now && last && Math.abs(now.x - last.x) < 0.5 && Math.abs(now.y - last.y) < 0.5;
+      last = now;
+      return still ? now : null;
+    }, { local: true, what: `${selector} "${text}" to click (in place)` });
     for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
       await this.send('Input.dispatchMouseEvent', { type, x: box.x, y: box.y, button: 'left', clickCount: 1 });
     }

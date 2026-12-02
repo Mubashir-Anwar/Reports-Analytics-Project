@@ -71,7 +71,9 @@ export default function Preview({ state, notify, dispatch }) {
       setView({ url: URL.createObjectURL(blob), info: `${runInfo.text} · filled in ${seconds} s`, run: runInfo });
       notify(`Preview ready: ${runInfo.text}`, 'ok');
     } catch (error) {
-      notify(`Preview failed: ${error.message}`, 'error');
+      // a layout with data fields ($F{…}) but no data yet: say that kindly instead of "the field does not exist"
+      const needsData = noData && /does not exist|The sort field|chart categoryField|existing fields|\$F\{/i.test(String(error.message || ''));
+      notify(needsData ? 'This layout needs data first: it shows fields, but the report has no data yet' : `Preview failed: ${error.message}`, 'error');
     } finally { setBusy(''); }
   };
 

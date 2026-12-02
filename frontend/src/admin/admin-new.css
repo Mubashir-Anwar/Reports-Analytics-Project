@@ -43,7 +43,7 @@ body:has(.adm-new) { background: var(--bg); }
 .adm-new .card { border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); animation: adm-up .45s var(--ease) both; }
 .adm-new .card:nth-of-type(2) { animation-delay: .05s; } .adm-new .card:nth-of-type(3) { animation-delay: .1s; }
 .adm-new .card-head h2 { font-family: var(--font-head); letter-spacing: -.01em; }
-.adm-new .btn { border-radius: var(--radius-pill); transition: transform .25s var(--spring), background .15s, border-color .15s; }
+.adm-new .btn { border-radius: var(--radius); transition: transform .25s var(--spring), background .15s, border-color .15s; }
 .adm-new .btn:hover:not(:disabled) { transform: translateY(-2px); }
 .adm-new .btn.primary { box-shadow: 0 8px 20px color-mix(in srgb, var(--accent) 28%, transparent); }
 .adm-new input[type="search"] { border-radius: var(--radius-pill); padding-left: 14px; }

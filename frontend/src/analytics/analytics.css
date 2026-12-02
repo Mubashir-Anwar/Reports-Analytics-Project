@@ -60,7 +60,7 @@ a.btn.primary, a.btn.primary:hover { color: var(--on-accent); }
 .tile-body { position: relative; min-height: 0; padding: 4px 10px 10px; display: grid; }
 .tile-resize { position: absolute; right: 2px; bottom: 2px; width: 16px; height: 16px; cursor: nwse-resize; touch-action: none;
   background: linear-gradient(135deg, transparent 50%, var(--muted) 50%, var(--muted) 58%, transparent 58%, transparent 70%, var(--muted) 70%, var(--muted) 78%, transparent 78%); opacity: .7; }
-.tile .ignored { position: absolute; left: 12px; bottom: 4px; font-size: 10.5px; }
+.tile .ignored { position: absolute; left: 12px; bottom: 4px; font-size: 11px; }
 .viz-chart { width: 100%; height: 100%; min-height: 80px; }
 .viz-empty { display: grid; place-items: center; text-align: center; color: var(--muted); font-size: 13px; padding: 8px; }
 .viz-empty.error { color: var(--danger); }
@@ -138,6 +138,7 @@ a.btn.primary, a.btn.primary:hover { color: var(--on-accent); }
 @media (max-width: 820px) {
   .bi { grid-template-columns: minmax(0, 1fr); }
   .bi-side { position: static; max-height: none; border-right: 0; border-bottom: 1px solid var(--line); }
+  .bi.has-open .bi-side { order: 2; border-bottom: 0; border-top: 1px solid var(--line); }   /* phones: what you opened comes first, the list after it */
   .bi-main { padding: 14px 16px 40px; }
   .dash-grid { grid-template-columns: minmax(0, 1fr); }
   .dash-grid .tile { grid-column: 1 / -1 !important; grid-row: auto / span var(--rows, 5) !important; }
@@ -281,12 +282,15 @@ a.btn.primary, a.btn.primary:hover { color: var(--on-accent); }
 /* sidebar */
 .bi-new .bi-side { padding: 16px 12px; gap: 18px; }
 .bi-new .bi-group-head > span:first-child { display: inline-flex; align-items: center; gap: 6px; }
-.bi-count { font-style: normal; min-width: 20px; padding: 1px 7px; border-radius: var(--radius-pill); background: var(--soft); color: var(--muted); font-size: 10.5px; text-align: center; letter-spacing: 0; }
-.bi-new .bi-group-head .btn { border-radius: var(--radius-pill); }
+.bi-count { font-style: normal; min-width: 20px; padding: 1px 7px; border-radius: var(--radius-pill); background: var(--soft); color: var(--muted); font-size: 11px; text-align: center; letter-spacing: 0; }
+.bi-new .bi-group-head .btn { border-radius: var(--radius); }
 .bi-new .bi-link { grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 6px 8px; border-radius: 12px; animation: bi-left .35s var(--ease) both; animation-delay: calc(var(--i, 0) * 30ms);
   transition: background .2s, transform .25s var(--spring); }
 .bi-new .bi-link:hover { transform: translateX(3px); }
 .bi-new .bi-link span { gap: 8px; }
+.bi-link .bi-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: inherit; }
+.bi-new .bi-link { column-gap: 10px; }
+.bi-new .bi-link > small { white-space: nowrap; }
 .bi-mark { position: relative; flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 9px; background: var(--tint-bg); color: var(--tint-tx);
   font-style: normal; font-size: 13px; font-weight: 800; transition: transform .3s var(--spring); }
 .bi-new .bi-link:hover .bi-mark { transform: rotate(-8deg) scale(1.08); }
@@ -297,7 +301,7 @@ a.btn.primary, a.btn.primary:hover { color: var(--on-accent); }
 
 /* main area */
 .bi-new .bi-main { animation: bi-up .4s var(--ease) both; }
-.bi-new .btn { border-radius: var(--radius-pill); transition: transform .25s var(--spring), background .15s, border-color .15s; }
+.bi-new .btn { border-radius: var(--radius); transition: transform .25s var(--spring), background .15s, border-color .15s; }
 .bi-new .btn:hover:not(:disabled) { transform: translateY(-2px); }
 .bi-new .btn.primary { box-shadow: 0 8px 20px color-mix(in srgb, var(--accent) 28%, transparent); }
 .bi-new .card { border-radius: var(--radius-lg); }
@@ -477,7 +481,7 @@ a.btn.primary, a.btn.primary:hover { color: var(--on-accent); }
 .bi-resizer { place-items: start center; }
 
 /* Python scripts (#py): datasets on the left, the code and its result on the right, PixelFX edges */
-.py-mark { font: 800 9.5px/1 var(--mono, ui-monospace, monospace); letter-spacing: -.02em; }
+.py-mark { font: 800 11px/1 var(--mono, ui-monospace, monospace); letter-spacing: -.02em; }
 .py-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
 .py-head code { font-size: .92em; }
 .py-state { display: grid; gap: 4px; justify-items: end; max-width: 360px; font-size: 12px; }

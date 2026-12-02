@@ -37,7 +37,8 @@
 :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible { outline: 2px dashed var(--accent); outline-offset: 2px; }
 
 /* cards across the product: flat, a crisp edge, and a pixel shadow when you point at them */
-:where(.hm-part, .q-home-card, .report-card, .start-card, .own-card, .sg-card, .model-card, .delivery-card, .bi-dash-card, .col-card, .coach-card, .adm-tile, .fd-tile, .srv-card) {
+:where(.hm-part, .q-home-card, .report-card, .start-card, .own-card, .sg-card, .model-card, .delivery-card, .bi-dash-card, .col-card, .coach-card, .adm-tile, .fd-tile, .srv-card,
+        .card, .tile, .model-table, .bi-kpi, .ov-card, .bi-steps li) {
   border-radius: var(--radius-sm) !important;
 }
 :where(.hm-part, .q-home-card, .report-card, .start-card, .own-card, .model-card, .delivery-card, .bi-dash-card, .col-card, .adm-tile, .fd-tile, .srv-card):hover {

@@ -9,7 +9,7 @@
 .hm-hero p { margin: 8px 0 0; color: var(--muted); font-size: 15px; }
 .hm-hero .hm-hi { margin: 0 0 6px; }
 .hm-hi b { color: var(--text); }
-.hm-go { margin-top: 18px; padding: 11px 20px; font-size: 14px; text-decoration: none; border-radius: 999px; }
+.hm-go { margin-top: 18px; padding: 11px 20px; font-size: 14px; text-decoration: none; border-radius: var(--radius); }
 .hm-art { display: block; width: 300px; height: 170px; flex: none; }
 @media (max-width: 620px) { .hm-art { display: none; } }
 .hm-art i { width: 20px; height: 42%; border-radius: 0; background: var(--accent); opacity: .25; transform-origin: bottom; animation: hm-up .7s var(--ease) both; }

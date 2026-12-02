@@ -197,7 +197,7 @@
 .ribbon.collapsed .rb-tabrow { padding-bottom: 8px; }
 .rb-body { min-height: 0; gap: 6px; padding: 4px 14px 10px; border-top: 0; animation: rb-in .3s var(--ease) both; }
 .rb-group { padding: 4px 8px 2px; border-right: 0; border-radius: 14px; background: var(--soft); }
-.rb-label { padding: 2px 0 3px; font-size: 10px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; }
+.rb-label { padding: 2px 0 3px; font-size: 11px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; }
 .rb-big, .rb-sm, .rb-ico, .rb-tile { transition: background .15s, transform .2s var(--spring); }
 .rb-big:hover:not(:disabled), .rb-sm:hover:not(:disabled), .rb-ico:hover:not(:disabled), .rb-tile:hover { background: var(--panel); border-color: transparent; transform: translateY(-2px); }
 .rb-big:active:not(:disabled), .rb-sm:active:not(:disabled), .rb-ico:active:not(:disabled) { transform: scale(.92); }
@@ -309,3 +309,16 @@
 .rb-tabs .keytip { top: 1px; left: auto; right: 1px; transform: none; padding: 1px 4px; font-size: 9.5px; }
 
 .keytip.keytip-doc { top: 2px; left: 8px; transform: none; }
+
+/* phone: two short rows instead of three. Row 1: lists, the report name (File menu) and the quick buttons;
+   row 2: Design / Setup / Preview / Source and Find. */
+@media (max-width: 760px) {
+  .rb-bar { column-gap: 6px; padding-bottom: 4px; }
+  .rb-filewrap { order: 1; flex: 1 1 0; min-width: 0; }
+  .rb-filewrap .rb-doc { width: 100%; max-width: none; min-height: 36px; }
+  .rb-quickbar { order: 2; margin-left: 0; gap: 2px; }
+  .rb-quickbar > :is(.rb-quick, .rb-check, .rb-publish) { width: 32px; min-width: 32px; height: 32px; padding: 0; justify-content: center; }
+  .rb-quickbar .rb-helpwrap > button { width: 32px; min-width: 32px; height: 32px; padding: 0; }
+  .rb-views { order: 3; }
+  .rb-search { order: 4; }
+}
