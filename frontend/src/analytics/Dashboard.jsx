@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { drillFromHash } from './links.js';
 import { bi, newTileId, tileQuery, tileReady } from './api.js';
+import FilterPane, { keepPane, paneFilters, readPane } from './FilterPane.jsx';
 import Visual from './Visual.jsx';
 import { PathChooser, TileInfo } from './MultiSource.jsx';
 import VisualEditor, { TypeIcon, VISUAL_TYPES } from './VisualEditor.jsx';
@@ -31,6 +32,12 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
   const [results, setResults] = useState({});
   const [picks, setPicks] = useState({});             // tileId → the value clicked in that visual
   const [slicers, setSlicers] = useState({});         // tileId → values chosen in that slicer
+  const [hover, setHover] = useState(null);           // { tile, value }: the category under the mouse filters the others
+  const [hoverOn, setHoverOn] = useState(() => { try { return localStorage.getItem('dash-hover-filter') !== 'off'; } catch { return true; } });
+  const hoverTimer = useRef(0);
+  const [pane, setPaneItems] = useState(() => readPane(dashboardId));   // the Filters pane (FilterPane.jsx)
+  const [paneOpen, setPaneOpen] = useState(() => readPane(dashboardId).length > 0);
+  const cache = useRef(new Map());                     // filters + visuals → answers (hover goes back and forth)
   const [busy, setBusy] = useState(false);
   const grid = useRef(null);
   const asked = useRef(0);
@@ -107,7 +114,8 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
   }, [pendingAdd, draft]);
 
   useEffect(() => {
-    setSaved(null); setDraft(null); setSelected(null); setResults({}); setPicks({}); setSlicers({});
+    setSaved(null); setDraft(null); setSelected(null); setResults({}); setPicks({}); setSlicers({}); setHover(null);
+    setPaneItems(readPane(dashboardId)); cache.current.clear();
     source.dashboard(dashboardId).then((r) => setSaved(r.dashboard)).catch((e) => notify(e.message, 'error'));
   }, [dashboardId, notify, source]);
 
@@ -123,7 +131,9 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
       const base = { dataset: field.dataset || tile.dataset, column: field.column, ...(field.bucket ? { bucket: field.bucket } : {}), fromTile: tile.id };
       if (tile.type === 'slicer' && slicers[tile.id]?.length) out.push({ ...base, op: 'in', values: slicers[tile.id] });
       if (tile.type !== 'slicer' && tile.type !== 'ml' && tile.id in picks) out.push({ ...base, op: 'in', values: [picks[tile.id]] });
+      else if (hover && hover.tile === tile.id && tile.type !== 'slicer' && tile.type !== 'ml') out.push({ ...base, op: 'in', values: [hover.value], hover: true });
     }
+    out.push(...paneFilters(pane));
     // a drill-down link: the value filters every dataset of this dashboard that has that column
     const used = new Set(tiles.map((t) => t.dataset).filter(Boolean));
     for (const { column, value } of drilled) {
@@ -133,16 +143,25 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
       }
     }
     return out;
-  }, [current, tiles, slicers, picks, drilled, datasets]);
+  }, [current, tiles, slicers, picks, hover, pane, drilled, datasets]);
 
+  // quiet: an automatic refresh; 'fresh': the Reload button. Both ask the data again; otherwise an answer read in the
+  // last minute for the same visuals and filters is shown at once (the mouse moving over a chart and back).
   const load = useCallback(async (quiet) => {
     const ready = tiles.filter(tileReady);
     const ticket = ++asked.current;
     if (!ready.length) { setResults({}); return; }
+    const queries = ready.map(tileQuery);
+    const key = JSON.stringify([queries, filters.map(({ hover: _h, ...f }) => f)]);
+    const kept = cache.current.get(key);
+    if (!quiet && kept && Date.now() - kept.at < 60_000) { setResults(kept.results); return; }
     try {
-      const { results: answers } = await source.queryBatch(ready.map(tileQuery), filters);
+      const { results: answers } = await source.queryBatch(queries, filters);
       if (ticket !== asked.current) return;          // a newer request is on its way
-      setResults(Object.fromEntries(ready.map((tile, i) => [tile.id, answers[i]])));
+      const shown = Object.fromEntries(ready.map((tile, i) => [tile.id, answers[i]]));
+      cache.current.set(key, { at: Date.now(), results: shown });
+      if (cache.current.size > 40) cache.current.delete(cache.current.keys().next().value);
+      setResults(shown);
       setLoadedAt(new Date());
     } catch (error) {
       if (ticket !== asked.current) return;
@@ -170,12 +189,14 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
         if (document.querySelector('[role=dialog], [aria-modal=true]')) return;
         event.preventDefault();
         if (full) leaveFull(); else enterFull();
-      } else if (full && event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); load(); }
+      } else if (full && event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); load('fresh'); }
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, [full, draft, saved, enterFull, leaveFull, load]);
 
+  useEffect(() => () => clearTimeout(hoverTimer.current), []);
+  const usedDatasets = useMemo(() => new Set(tiles.map((t) => t.dataset).filter(Boolean)), [tiles]);
   if (!current) return <section className="card"><p className="muted">Loading the dashboard…</p></section>;
 
   const editing = Boolean(draft);
@@ -205,7 +226,7 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
     fullscreen: () => { if (!editing) { if (full) leaveFull(); else enterFull(); } },
     save: () => { if (editing && draft.name.trim() && !busy) save(); },
     cancel: () => { if (editing) { setDraft(null); setSelected(null); } },
-    reload: () => load(),
+    reload: () => load('fresh'),
     add: (type) => {
       if (editing) addTile(type);
       else if (saved.mayChange) { setDraft(structuredClone(saved)); setPendingAdd(type); }
@@ -244,8 +265,18 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
     else setTile({ ...tile, x: Math.max(0, Math.min(12 - tile.w, tile.x + step[0])), y: Math.max(0, tile.y + step[1]) });
   };
 
+  // the mouse over a category: after a short wait the other visuals show only that category; when it leaves, a
+  // moment later, everything again (passing over several bars or moving to the next one does not flicker)
+  const hoverOver = (tile) => (value) => {
+    clearTimeout(hoverTimer.current);
+    if (value === undefined) hoverTimer.current = setTimeout(() => setHover(null), 260);
+    else hoverTimer.current = setTimeout(() => setHover((h) => (h && h.tile === tile.id && h.value === value ? h : { tile: tile.id, value })), 140);
+  };
+  const setPane = (items) => { setPaneItems(items); keepPane(dashboardId, items); };
+  const paneCount = paneFilters(pane).length;
+
   const selectedTile = tiles.find((t) => t.id === selected);
-  const activeFilters = filters.filter((f) => f.fromTile);
+  const activeFilters = filters.filter((f) => f.fromTile && !f.hover);
   const tileName = (id) => tiles.find((t) => t.id === id)?.title || 'a visual';
   const showFull = Boolean(full) && !editing;
   // in full screen with "Fit", every row is as tall as the screen allows (never under 26 px: then it scrolls)
@@ -260,7 +291,7 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
   );
 
   return (
-    <div ref={shell} className={`dash ${editing ? 'editing' : ''} ${selectedTile ? 'with-pane' : ''}${showFull ? ` dash-full ${full === 'window' ? 'in-window' : ''}${idle ? ' idle' : ''}` : ''}`}
+    <div ref={shell} className={`dash ${editing ? 'editing' : ''} ${selectedTile ? 'with-pane' : ''}${!editing && paneOpen && tiles.length ? ' with-filters' : ''}${hover ? ' hovering' : ''}${showFull ? ` dash-full ${full === 'window' ? 'in-window' : ''}${idle ? ' idle' : ''}` : ''}`}
       aria-label={showFull ? `${saved.name}, full screen` : undefined}>
       {showFull && (
         <div className="dash-full-bar" role="toolbar" aria-label="Full screen">
@@ -269,7 +300,7 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
           <span className="grow" />
           {!embedded && refreshChoice}
           <button type="button" className={`btn sm ${fit ? 'on' : ''}`} aria-pressed={fit} onClick={() => setFit(!fit)} title="Make the whole dashboard fit the screen, or keep the sizes and scroll">{fit ? '⤢ Fit to screen' : '⇕ Scroll'}</button>
-          <button type="button" className="btn sm" onClick={() => load()} title="Ask the data again (Ctrl + Enter)">↻ Reload</button>
+          <button type="button" className="btn sm" onClick={() => load('fresh')} title="Ask the data again (Ctrl + Enter)">↻ Reload</button>
           <button type="button" className="btn sm primary" onClick={leaveFull} title="Leave full screen (Esc or F)">✕ Exit</button>
         </div>
       )}
@@ -285,7 +316,19 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
           {!editing && actions}
           {!editing && embedded && loadedAt && <small className="muted">{loadedAt.toLocaleTimeString()}</small>}
           {!editing && !embedded && refreshChoice}
-          {!editing && <button type="button" className="btn" onClick={() => load()} title="Ask the data again">Reload</button>}
+          {!editing && tiles.length > 0 && (
+            <button type="button" className={`btn dash-hover-btn ${hoverOn ? 'on' : ''}`} aria-pressed={hoverOn}
+              title={hoverOn ? 'Hover filter is on: the mouse over a bar, slice or row shows only that in the other visuals. Click to turn it off.' : 'Hover filter is off. Click to turn it on.'}
+              onClick={() => { const next = !hoverOn; setHoverOn(next); setHover(null); try { localStorage.setItem('dash-hover-filter', next ? 'on' : 'off'); } catch { /* private mode */ } }}>
+              ◎ Hover filter
+            </button>
+          )}
+          {!editing && tiles.length > 0 && (
+            <button type="button" className={`btn dash-pane-btn ${paneOpen ? 'on' : ''}`} aria-pressed={paneOpen} aria-controls="dash-filter-pane" onClick={() => setPaneOpen(!paneOpen)} title="Filters on every visual: lists with search, ranges, text">
+              ⛃ Filters{paneCount > 0 && <span className="fp-count">{paneCount}</span>}
+            </button>
+          )}
+          {!editing && <button type="button" className="btn" onClick={() => load('fresh')} title="Ask the data again">Reload</button>}
           {!editing && tiles.length > 0 && <button type="button" className="btn dash-full-btn" onClick={enterFull} title="Show only this dashboard on the whole screen (F)">⛶ Full screen</button>}
           {!editing && saved.mayChange && <button type="button" className="btn primary" onClick={() => setDraft(structuredClone(saved))}>Edit</button>}
           {!editing && saved.mayChange && <button type="button" className="btn danger" onClick={remove}>Delete</button>}
@@ -338,19 +381,20 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
         ) : (
           <div className="dash-grid" ref={grid} style={{ gridAutoRows: `${rowH}px`, gap: `${GAP}px` }}>
             {tiles.map((tile) => (
-              <section key={tile.id} className={`tile ${selected === tile.id ? 'selected' : ''} ${tile.type}`}
-                style={{ gridColumn: `${tile.x + 1} / span ${tile.w}`, gridRow: `${tile.y + 1} / span ${tile.h}`, "--rows": tile.h }}
+              <section key={tile.id} className={`tile ${selected === tile.id ? 'selected' : ''} ${tile.type}${tile.w >= 7 ? ' tile-wide' : ''}${tile.options?.style?.hideOnPhone ? ' phone-hide' : ''}${tile.options?.style?.locked ? ' locked' : ''}${tile.options?.style?.rotate ? ' turned' : ''}${tile.options?.style?.radius != null ? ' own-radius' : ''}`}
+                style={{ gridColumn: `${tile.x + 1} / span ${tile.w}`, gridRow: `${tile.y + 1} / span ${tile.h}`, "--rows": tile.h, ...tileLook(tile.options?.style) }}
                 tabIndex={editing ? 0 : undefined} onKeyDown={nudge(tile)}
                 aria-label={tile.title || VISUAL_TYPES.find(([id]) => id === tile.type)?.[1]}>
-                <header className="tile-head" onPointerDown={startDrag(tile, 'move')}>
+                <header className="tile-head" onPointerDown={tile.options?.style?.locked ? undefined : startDrag(tile, 'move')}>
                   <h3>{tile.title || (editing ? <span className="muted">{VISUAL_TYPES.find(([id]) => id === tile.type)?.[1]} (no title)</span> : '')}</h3>
                   <TileInfo result={results[tile.id]} />
                   {editing && <button type="button" className="btn small" onClick={() => setSelected(tile.id === selected ? null : tile.id)}>{selected === tile.id ? 'Close' : 'Fields'}</button>}
                 </header>
                 <div className="tile-body">
                   {tileReady(tile) ? (
-                    <Visual tile={tile} result={results[tile.id]} picked={tile.id in picks ? picks[tile.id] : undefined}
-                      onPick={editing ? undefined : pick(tile)} slicerValues={slicers[tile.id]}
+                    <Visual tile={tile} result={results[tile.id]}
+                      picked={tile.id in picks ? picks[tile.id] : hover?.tile === tile.id ? hover.value : undefined}
+                      onPick={editing ? undefined : pick(tile)} onHover={editing || !hoverOn ? undefined : hoverOver(tile)} slicerValues={slicers[tile.id]}
                       onSlicer={(values) => setSlicers((s) => ({ ...s, [tile.id]: values }))} />
                   ) : (
                     <div className="viz-empty">{editing ? <button type="button" className="link-btn" onClick={() => setSelected(tile.id)}>Choose the fields of this visual</button> : 'Not set up yet'}</div>
@@ -361,9 +405,16 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
                   )}
                   {!editing && results[tile.id]?.ambiguous && <small className="muted">The owner of this dashboard has to choose how this visual joins its data.</small>}
                 </div>
-                {editing && <span className="tile-resize" onPointerDown={startDrag(tile, 'resize')} aria-hidden="true" title="Drag to resize" />}
+                {editing && !tile.options?.style?.locked && <span className="tile-resize" onPointerDown={startDrag(tile, 'resize')} aria-hidden="true" title="Drag to resize" />}
+                {editing && tile.options?.style?.locked && <span className="tile-lock" title="Locked: unlock it in Look" aria-label="Locked">🔒</span>}
               </section>
             ))}
+          </div>
+        )}
+        {!editing && paneOpen && tiles.length > 0 && (
+          <div id="dash-filter-pane" className="dash-pane-wrap">
+            <FilterPane items={pane} onChange={setPane} datasets={datasets} usedDatasets={usedDatasets} source={source}
+              otherFilters={filters.filter((f) => !f.hover && f.fromTile)} onClose={() => setPaneOpen(false)} />
           </div>
         )}
         {editing && selectedTile && (
@@ -374,4 +425,24 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
       </div>
     </div>
   );
+}
+
+const SHADOW = ['none', '0 1px 3px rgb(var(--sh) / .12)', '0 6px 16px rgb(var(--sh) / .16)', '0 14px 34px rgb(var(--sh) / .24)', '6px 6px 0 rgb(var(--sh) / .85)'];
+/** A tile's own look (options.style, VisualEditor → Look) as inline CSS; nothing set = the theme's look. */
+function tileLook(style) {
+  if (!style) return {};
+  const out = {};
+  if (style.shadow != null) {
+    const hex = /^#[0-9a-f]{6}$/i.test(style.shadowColor || '') ? style.shadowColor : '#0f172a';
+    out['--sh'] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(' ');
+    out.boxShadow = SHADOW[Math.max(0, Math.min(4, Number(style.shadow) || 0))];
+  }
+  // corners and turn go through variables (analytics.css): the theme's corner rule is !important, and the tiles'
+  // rise-in animation holds `transform` (the separate `rotate` property is free)
+  if (style.radius != null) out['--tile-radius'] = `${Math.max(0, Math.min(28, Number(style.radius)))}px`;
+  if (style.rotate) out['--tile-rotate'] = `${Math.max(-180, Math.min(180, Number(style.rotate)))}deg`;
+  if (style.background === 'none') out.background = 'transparent';
+  else if (/^#[0-9a-f]{6}$/i.test(style.background || '')) out.background = style.background;
+  if (style.border === false) out.borderColor = 'transparent';
+  return out;
 }

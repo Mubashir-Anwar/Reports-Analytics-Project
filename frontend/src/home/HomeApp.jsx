@@ -9,6 +9,7 @@ import { Topbar } from '../portal/Shell.jsx';
 import { AdapterWizard } from '../shared/adapters.jsx';
 import { SetupAdminBanner } from '../shared/SetupAdmin.jsx';
 import { goSignIn, useMe } from '../shared/session.js';
+import { showShortcuts } from '../shared/shortcuts.jsx';
 
 const many = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
 
@@ -46,6 +47,35 @@ function stepsFor(rights, data, lastPart) {
   if (has('server')) out.push({ optional: true, title: 'Run and share', text: 'Run reports, or let them run on a schedule.', href: '/server' });
   return out;
 }
+
+/** The quick actions under the greeting: each only with its right. Ask AI and Team chat open their panel in the bar. */
+const press = (label) => () => document.querySelector(`.fx-nav button[aria-label="${label}"]`)?.click();
+const QUICK = [
+  { right: 'designer', icon: 'designer', tint: 'v', name: 'New report', href: '/designer' },
+  { right: 'analytics', icon: 'analytics', tint: 'c', name: 'New dashboard', href: '/analytics' },
+  { right: 'query', icon: 'query', tint: 'g', name: 'Try a query', href: '/query' },
+  { right: 'server', icon: 'server', tint: 'b', name: 'Run a report', href: '/server' },
+  { right: 'ai', mark: '✦', tint: 'v', name: 'Ask AI', run: press('Ask AI') },
+  { mark: '◆', tint: 'g', name: 'Team chat', run: press('Team chat') },
+  { mark: '?', tint: 'b', name: 'Shortcuts', run: showShortcuts },
+];
+
+/** How the parts fit together: where the data comes in, where it is looked at and made into something, where it goes out. */
+const FLOW = [
+  { right: 'admin', icon: 'admin', tint: 'b', name: 'Admin', does: 'Users, rights, the shared data sources and the system database.', href: '/admin' },
+  { right: 'query', icon: 'query', tint: 'g', name: 'Query', does: 'Look into a database and try a query before it is used.', href: '/query' },
+  { right: 'designer', icon: 'designer', tint: 'v', name: 'Designer', does: 'Lay out a report page by page (PDF, Excel, Word…) and publish it.', href: '/designer' },
+  { right: 'analytics', icon: 'analytics', tint: 'c', name: 'Analytics', does: 'Datasets, a model joining them, and dashboards that filter as you point.', href: '/analytics' },
+  { right: 'server', icon: 'server', tint: 'b', name: 'Server', does: 'Run, schedule and share what was published, with permissions.', href: '/server' },
+];
+
+/** What changed lately, in a line each (newest first). */
+const NEWS = [
+  ['Analytics', 'Hover filter: point at a bar or a row and every other visual shows only that.', '/analytics'],
+  ['Analytics', 'Filters pane: as many filters as you need, by list with search, range or text.', '/analytics'],
+  ['Analytics', 'Look of a visual: shadow, rounded corners, a turn, see-through, locked in place, hidden on phones.', '/analytics'],
+  ['Everywhere', 'Team chat opens above the page again, and the bar shows its names under the icons.', null],
+];
 
 function greeting() {
   const hour = new Date().getHours();
@@ -89,6 +119,14 @@ export default function HomeApp() {
             <span className="hm-art"><Voxel3D bars={8} rows={3} /></span>
           </section>
         )}
+        {me && (
+          <nav className="hm-quick" aria-label="Quick actions">
+            {QUICK.filter((q) => !q.right || rights.includes(q.right)).map((q) => {
+              const inner = <><span className={`hm-qi tint-${q.tint}`} aria-hidden="true">{q.icon ? <Icon name={q.icon} size={16} /> : q.mark}</span>{q.name}</>;
+              return q.href ? <a key={q.name} href={q.href}>{inner}</a> : <button key={q.name} type="button" onClick={q.run}>{inner}</button>;
+            })}
+          </nav>
+        )}
         {problem && <div className="notice error">{problem}</div>}
 
         {steps.length > 1 && (
@@ -125,6 +163,28 @@ export default function HomeApp() {
           <section className="hm-recent"><h2>Recent</h2>
             <div>{recent.map((item) => <a key={item.key} href={item.href}><span className={`hm-dot tint-${item.tint}`}><Icon name={item.icon} size={15} /></span><span><b>{item.name}</b><small>{item.note}</small></span></a>)}</div>
           </section>
+        )}
+
+        {me && (
+          <div className="hm-split">
+            <section className="hm-flow" aria-labelledby="hm-flow-h">
+              <h2 id="hm-flow-h">How the parts fit together</h2>
+              <p className="muted">Data comes in once, is looked at and made into reports and dashboards, and goes out to the people who need it.</p>
+              <ol>
+                {FLOW.map((step, i) => {
+                  const may = rights.includes(step.right);
+                  const body = <><span className={`hm-dot tint-${step.tint}`}><Icon name={step.icon} size={15} /></span><span><b>{i + 1}. {step.name}</b><small>{step.does}</small></span></>;
+                  return <li key={step.name} className={may ? '' : 'off'}>{may ? <a href={step.href}>{body}</a> : <span title="Your account has no right to this part">{body}</span>}</li>;
+                })}
+              </ol>
+            </section>
+            <section className="hm-news" aria-labelledby="hm-news-h">
+              <h2 id="hm-news-h">New lately</h2>
+              <ul>{NEWS.map(([where, text, href]) => (
+                <li key={text}><em>{where}</em>{href && rights.includes('analytics') ? <a href={href}>{text}</a> : <span>{text}</span>}</li>
+              ))}</ul>
+            </section>
+          </div>
         )}
 
         {connecting && (

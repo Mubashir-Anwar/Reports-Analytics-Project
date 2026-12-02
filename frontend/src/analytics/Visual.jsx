@@ -13,6 +13,7 @@ import { formatNumber } from './api.js';
 import MlResult, { mlOption } from './MlResult.jsx';
 import { countryOf, loadWorld, placeOf } from './worldMap.js';
 
+const NONE = Symbol('none');
 echarts.use([BarChart, EffectScatterChart, HeatmapChart, LineChart, MapChart, PieChart, ScatterChart, GeoComponent, GridComponent, LegendComponent, TooltipComponent, VisualMapComponent, CanvasRenderer, LegacyGridContainLabel, UniversalTransition]);
 
 const SERIES = {
@@ -205,7 +206,7 @@ function animated(option, type) {
     animationEasingUpdate: 'cubicInOut', animationThreshold: 4000, series };
 }
 
-function Chart({ tile, result, selected, onPick }) {
+function Chart({ tile, result, selected, onPick, onHover }) {
   const box = useRef(null);
   const chart = useRef(null);
   const [look] = useLook();
@@ -229,16 +230,24 @@ function Chart({ tile, result, selected, onPick }) {
   useEffect(() => {
     const instance = chart.current;
     if (!instance) return undefined;
-    const handler = (params) => {
-      if (!onPick || tile.type === 'scatter' || tile.type === 'ml') return;
-      if (tile.type === 'map') { if (params.data && 'raw' in params.data) onPick(params.data.raw); return; }
-      if (tile.type === 'pie' || tile.type === 'donut') { if (!params.data?.other) onPick(params.data?.raw ?? null); return; }
-      const { raw } = shape(result);
-      onPick(raw[params.dataIndex] ?? null);
+    // the category under the mouse: a value, or NONE (nothing that filters: scatter, "Other", an axis…)
+    const valueOf = (params) => {
+      if (tile.type === 'scatter' || tile.type === 'ml') return NONE;
+      if (tile.type === 'map') return params.data && 'raw' in params.data ? params.data.raw : NONE;
+      if (tile.type === 'pie' || tile.type === 'donut') return params.data?.other ? NONE : (params.data?.raw ?? null);
+      if (params.dataIndex === undefined) return NONE;
+      return shape(result).raw[params.dataIndex] ?? null;
     };
-    instance.on('click', handler);
-    return () => instance.off('click', handler);
-  }, [onPick, result, tile.type]);
+    const click = (params) => { const value = valueOf(params); if (onPick && value !== NONE) onPick(value); };
+    // hover: the dashboard follows the mouse (Dashboard.jsx waits a moment, so passing over bars does not flicker)
+    const over = (params) => { const value = valueOf(params); if (onHover && value !== NONE) onHover(value); };
+    const out = () => onHover?.(undefined);
+    instance.on('click', click);
+    instance.on('mouseover', over);
+    instance.on('mouseout', out);
+    instance.on('globalout', out);
+    return () => { instance.off('click', click); instance.off('mouseover', over); instance.off('mouseout', out); instance.off('globalout', out); };
+  }, [onPick, onHover, result, tile.type]);
   // the picked category stays strong, the others fade (cross-filter highlight)
   useEffect(() => {
     const instance = chart.current;
@@ -304,7 +313,7 @@ function Kpi({ tile, result }) {
   );
 }
 
-function Table({ tile, result, selected, onPick }) {
+function Table({ tile, result, selected, onPick, onHover }) {
   const groupIndex = result.columns.findIndex((c) => c.role === 'group');
   // Links (tile.options.links): the cells of a column open a web page, an e-mail, a report or another dashboard
   const links = {};
@@ -323,7 +332,9 @@ function Table({ tile, result, selected, onPick }) {
         <tbody>
           {result.rows.map((row, r) => (
             <tr key={r} className={groupIndex >= 0 && selected !== undefined && row[groupIndex] === selected ? 'picked' : ''}
-              onClick={groupIndex >= 0 && onPick ? () => onPick(row[groupIndex]) : undefined}>
+              onClick={groupIndex >= 0 && onPick ? () => onPick(row[groupIndex]) : undefined}
+              onMouseEnter={groupIndex >= 0 && onHover ? () => onHover(row[groupIndex]) : undefined}
+              onMouseLeave={groupIndex >= 0 && onHover ? () => onHover(undefined) : undefined}>
               {row.map((value, i) => <td key={i} className={result.columns[i]?.kind === 'number' ? 'num' : ''}>{cell(value, i, row)}</td>)}
             </tr>
           ))}
@@ -355,14 +366,14 @@ function Slicer({ result, chosen, onChange }) {
 }
 
 /** The body of a tile. `picked` = the value this tile filtered the dashboard by (cross-filter), `onPick(value)` to change it. */
-export default function Visual({ tile, result, picked, onPick, slicerValues, onSlicer, full }) {
+export default function Visual({ tile, result, picked, onPick, onHover, slicerValues, onSlicer, full }) {
   if (!result) return <div className="viz-empty">Loading…</div>;
   if (result.error) return <div className="viz-empty error" role="alert">{result.error}</div>;
   if (tile.type === 'ml') return result.ml ? <MlResult ml={result.ml} full={full} truncated={result.truncated} chart={<Chart tile={tile} result={result} />} /> : <div className="viz-empty">Choose an analysis</div>;
   if (!result.rows.length && tile.type !== 'slicer') return <div className="viz-empty">No data for these filters</div>;
   if (tile.type === 'kpi') return <Kpi tile={tile} result={result} />;
-  if (tile.type === 'table') return <Table tile={tile} result={result} selected={picked} onPick={onPick} />;
+  if (tile.type === 'table') return <Table tile={tile} result={result} selected={picked} onPick={onPick} onHover={onHover} />;
   if (tile.type === 'slicer') return <Slicer result={result} chosen={slicerValues} onChange={onSlicer} />;
-  if (tile.type === 'map') return <MapVisual tile={tile} result={result} selected={picked} onPick={tile.options?.mapBy === 'points' ? undefined : onPick} />;
-  return <Chart tile={tile} result={result} selected={picked} onPick={onPick} />;
+  if (tile.type === 'map') return <MapVisual tile={tile} result={result} selected={picked} onPick={tile.options?.mapBy === 'points' ? undefined : onPick} onHover={tile.options?.mapBy === 'points' ? undefined : onHover} />;
+  return <Chart tile={tile} result={result} selected={picked} onPick={onPick} onHover={onHover} />;
 }

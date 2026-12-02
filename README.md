@@ -71,6 +71,8 @@ data/               Runtime data (local only: never in git or the image)
 
 | Document | For |
 |---|---|
+| [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | Everyone who uses the product: what each part does, where and why (Home, Query, Designer, Analytics, Server, Admin) |
+| [docs/TECHNICAL_GUIDE.md](docs/TECHNICAL_GUIDE.md) | Developers: each part defined (code, API, storage, rights), with the dashboard filters and looks |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Backend and frontend teams: every part, why it exists and how the parts work together |
 | [DEPLOYMENT.md](DEPLOYMENT.md) | Operations: settings, security, storage, several instances, API keys, embedding, analytics |
 | [TESTING.md](TESTING.md) | Testing the product by hand, step by step |

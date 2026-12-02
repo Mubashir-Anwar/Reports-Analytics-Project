@@ -253,6 +253,8 @@ export default function VisualEditor({ tile, datasets, relationships, onChange, 
             )}
           </details>
 
+          <LookSection tile={tile} set={set} />
+
           {usable.length > 1 && <JoinSection tile={tile} set={set} />}
 
           {tile.type !== 'ml' && <div className="field-list">
@@ -361,6 +363,59 @@ function LinksSection({ tile, set }) {
         <button type="button" className="link-btn" onClick={() => save([...links, { column: columns[0], kind: 'url', template: '' }])}>+ Add a link</button>
       )}
       <p className="muted small">Write <code>{'{Field}'}</code> to put a value of the same row in the address. Only http(s) and e-mail addresses are linked.</p>
+    </details>
+  );
+}
+
+const SHADOWS = [['0', 'None'], ['1', 'Soft'], ['2', 'Medium'], ['3', 'Strong'], ['4', 'Hard (offset)']];
+/** The tile's look (tile.options.style): shadow and its colour, corners, rotation, background, border, lock, phones. */
+function LookSection({ tile, set }) {
+  const style = tile.options?.style || {};
+  const put = (change) => {
+    const next = { ...style, ...change };
+    Object.keys(next).forEach((k) => (next[k] === undefined || next[k] === '' ? delete next[k] : null));
+    set({ options: { ...tile.options, style: next } });
+  };
+  const changed = Object.keys(style).length > 0;
+  return (
+    <details className="viz-section look" open={changed || undefined}>
+      <summary>Look: shadow, corners, rotation</summary>
+      <div className="look-row">
+        <span>Shadow</span>
+        <div className="seg" role="radiogroup" aria-label="Shadow">
+          {SHADOWS.map(([v, name]) => (
+            <button key={v} type="button" role="radio" aria-checked={String(style.shadow ?? '') === v || (v === '0' && style.shadow == null && false)}
+              className={String(style.shadow ?? '') === v ? 'on' : ''} onClick={() => put({ shadow: Number(v) })}>{name}</button>
+          ))}
+          <button type="button" className={style.shadow == null ? 'on' : ''} onClick={() => put({ shadow: undefined, shadowColor: undefined })}>Theme</button>
+        </div>
+      </div>
+      {style.shadow > 0 && (
+        <label className="look-row"><span>Shadow colour</span>
+          <input type="color" value={style.shadowColor || '#0f172a'} onChange={(e) => put({ shadowColor: e.target.value })} />
+          {style.shadowColor && <button type="button" className="link-btn" onClick={() => put({ shadowColor: undefined })}>Theme</button>}
+        </label>
+      )}
+      <label className="look-row"><span>Corners</span>
+        <input type="range" min="0" max="28" value={style.radius ?? 10} onChange={(e) => put({ radius: Number(e.target.value) })} aria-label="Corner radius" />
+        <output>{style.radius == null ? 'Theme' : `${style.radius}px`}</output>
+        {style.radius != null && <button type="button" className="link-btn" onClick={() => put({ radius: undefined })}>Theme</button>}
+      </label>
+      <label className="look-row"><span>Rotate</span>
+        <input type="range" min="-180" max="180" step="1" value={style.rotate || 0} onChange={(e) => put({ rotate: Number(e.target.value) || undefined })} aria-label="Rotation in degrees" />
+        <output>{style.rotate || 0}°</output>
+        {style.rotate ? <button type="button" className="link-btn" onClick={() => put({ rotate: undefined })}>Straight</button> : null}
+      </label>
+      <label className="look-row"><span>Background</span>
+        <select value={style.background ? (style.background === 'none' ? 'none' : 'color') : ''} onChange={(e) => put({ background: e.target.value === '' ? undefined : e.target.value === 'none' ? 'none' : (style.background && style.background !== 'none' ? style.background : '#ffffff') })}>
+          <option value="">Theme</option><option value="none">See-through</option><option value="color">A colour</option>
+        </select>
+        {style.background && style.background !== 'none' && <input type="color" value={style.background} onChange={(e) => put({ background: e.target.value })} aria-label="Background colour" />}
+      </label>
+      <label className="check"><input type="checkbox" checked={style.border !== false} onChange={(e) => put({ border: e.target.checked ? undefined : false })} /> Border</label>
+      <label className="check"><input type="checkbox" checked={Boolean(style.locked)} onChange={(e) => put({ locked: e.target.checked || undefined })} /> Lock place and size (cannot be dragged)</label>
+      <label className="check"><input type="checkbox" checked={Boolean(style.hideOnPhone)} onChange={(e) => put({ hideOnPhone: e.target.checked || undefined })} /> Hide on phones</label>
+      {changed && <button type="button" className="link-btn" onClick={() => set({ options: { ...tile.options, style: {} } })}>Back to the theme's look</button>}
     </details>
   );
 }
