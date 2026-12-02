@@ -45,6 +45,13 @@ uploads it again (the datasets are reused), and uses the Admin → Analytics cal
 itself (up to 30 times, a second apart) until both are ready, so run it as part of the collection, not on its own.
 The signed-in user needs the Analytics right plus Designer or Admin (a super admin has all of them).
 
+Folder **12e Automations and flows** (Admin) creates an automation (a signed webhook for `report.published` in the
+folder Postman), pauses it, makes a new secret, sends a test call and reads the deliveries. The test call goes to
+`https://example.org/pm-hook`, which does not take it, so its answer is `"ok": false` (point the URL at your own
+receiver, for example n8n, to see a real delivery). Then it creates a flow started by the Postman API key: it runs
+PM_ORDERS for the branch in the request body and checks that rows came back. The flow is run by hand, started from
+outside with `POST /api/v1/flows/{id}/trigger` (202), refused when the flow is unknown (404) or paused (409), and deleted.
+
 Note: `Health` may answer **503** when the server's default data adapter (`MONGODB_URI`) is not configured;
 the service itself is up. Do not run the collection against production: it creates and deletes reports, a user,
 an API key and a data adapter.

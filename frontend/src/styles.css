@@ -1614,3 +1614,29 @@ div.pat-empty b { color: var(--text); }
 
 /* Data → "More sources" tile: no violet gradient */
 .ds-types .ds-more { background: var(--panel); border: 2px dashed var(--line-strong, var(--line)); }
+
+/* the data line above the page: the data adapter, the collection and the query of this report (DesignGuide.jsx) */
+.data-line { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 5px 10px; border-bottom: 1px dashed var(--line); font-size: 12px; color: var(--muted); }
+.design-steps.mini { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 0 10px 0 0; }
+.design-steps.mini .data-line { flex: 1; border-bottom: 0; }
+.data-line-ico { color: var(--accent); font-size: 13px; }
+.data-line-src { display: inline-flex; align-items: center; gap: 6px; flex: none; max-width: 40%; color: var(--text); }
+.data-line-src b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 22ch; }
+.data-line-src small { padding: 0 5px; border: 1px solid var(--line); border-radius: var(--radius, 4px); font-family: var(--mono); font-size: 11px; text-transform: uppercase; color: var(--muted); }
+.data-dot { width: 7px; height: 7px; flex: none; background: var(--muted); }
+.data-dot.on { background: var(--ok, #1a7f37); }
+.data-line .sep { opacity: .6; }
+.data-line-coll { font-weight: 600; color: var(--text); white-space: nowrap; }
+.data-line-query { min-width: 60px; flex: 1 1 0; max-width: 60ch; padding: 1px 7px; border: 1px solid var(--line); border-radius: var(--radius, 4px); background: var(--panel); color: var(--text); text-align: left; cursor: pointer; overflow: hidden; }
+.data-line-query code { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; }
+.data-line-query:hover { border-color: var(--accent); }
+.data-line-meta { white-space: nowrap; margin-left: auto; }
+.data-line.missing .data-line-src { color: var(--danger); }
+.data-line.none { color: var(--muted); }
+@media (max-width: 700px) { .data-line-meta, .data-line-src small { display: none; } .data-line-query { max-width: 40vw; } }
+
+/* Setup: the switch that shows "More data sources" */
+.seg-switch { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border: 1px solid var(--line); border-radius: var(--radius, 4px); font-size: 12px; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.seg-switch.on { color: var(--text); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.seg-switch input { margin: 0; accent-color: var(--accent); }
+.seg-switch:has(input:disabled) { cursor: default; }

@@ -581,3 +581,23 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 .q-offline .qt-dot { position: static; border: 0; }
 .q-offline b { color: var(--text); }
 .q-offline .btn { margin-left: auto; }
+
+/* "Open data source": the saved data sources; the list on the left shows only the open ones */
+.qt-empty { display: grid; gap: 6px; justify-items: start; margin: 6px 4px; padding: 12px; border: 1px dashed var(--line); border-radius: var(--radius, 4px); font-size: 12.5px; color: var(--muted); }
+.qt-empty b { color: var(--text); font-size: 13px; }
+.q-open-dialog { width: min(520px, calc(100vw - 32px)); display: grid; gap: 10px; }
+.q-open-head { display: flex; align-items: center; gap: 8px; }
+.q-open-head b { font-family: var(--font-head); font-size: 15px; }
+.q-open-head .icon-btn { margin-left: auto; }
+.q-open-dialog .q-filter { width: 100%; }
+.q-open-list { list-style: none; margin: 0; padding: 0; max-height: min(52vh, 420px); overflow: auto; border: 1px solid var(--line); border-radius: var(--radius, 4px); }
+.q-open-list li + li { border-top: 1px solid var(--line); }
+.q-open-list button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 12px; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.q-open-list button:hover, .q-open-list button:focus-visible { background: var(--soft); }
+.q-open-name { display: grid; min-width: 0; flex: 1; }
+.q-open-name b, .q-open-name small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q-open-name small { color: var(--muted); font-size: 12px; }
+.q-open-state { flex: none; font-size: 12px; font-weight: 600; color: var(--accent); }
+.q-open-list .is-open .q-open-state { color: var(--ok, #1a7f37); }
+.q-open-none { padding: 12px; font-size: 13px; }
+.q-open-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; }

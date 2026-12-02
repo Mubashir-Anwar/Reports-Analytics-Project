@@ -135,7 +135,7 @@ function AdapterNode({ adapter, open, onToggle, data, filter, onOpen, onMenu, on
           <span className="qt-adapter-name">{adapter.name || adapter.id}</span>
           <TypeChip type={adapter.type} />
         </button>
-        {connected && (
+        {(connected || data?.error) && (
           <button type="button" className="qt-disconnect" onClick={() => onDisconnect(adapter)} title={`Disconnect ${adapter.name || adapter.id}: close it here and forget what was read`}
             aria-label={`Disconnect ${adapter.name || adapter.id}`}>⏏</button>
         )}
@@ -157,6 +157,51 @@ function firstRowsSql(table, schemaName, dialect) {
   const name = `${schemaName && !['public', 'dbo', 'main'].includes(schemaName) ? `${quoteName(schemaName, dialect)}.` : ''}${quoteName(table.name, dialect)}`;
   const cols = table.columns.slice(0, 30).map((c) => quoteName(c.name, dialect)).join(', ') || '*';
   return limitRows(`SELECT ${cols}\nFROM ${name}`, 200, dialect);
+}
+
+const OPENED_KEY = 'q-opened-sources';
+const readOpened = () => { try { const v = JSON.parse(localStorage.getItem(OPENED_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
+const writeOpened = (ids) => { try { localStorage.setItem(OPENED_KEY, JSON.stringify(ids)); } catch { /* private window */ } };
+
+/** "Open data source": every saved data source, with a search; the open ones are marked. Choosing one connects it. */
+function OpenSourceDialog({ adapters, isOpen, onPick, onNew, onClose }) {
+  const [search, setSearch] = useState('');
+  const q = search.trim().toLowerCase();
+  const shown = adapters.filter((a) => !q || [a.name, a.id, a.database, a.type].some((v) => String(v || '').toLowerCase().includes(q)));
+  useEffect(() => {
+    const key = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [onClose]);
+  return (
+    <div className="sq-back" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="sq-dialog q-open-dialog" role="dialog" aria-modal="true" aria-label="Open data source">
+        <div className="q-open-head">
+          <b>Open data source</b>
+          <span className="muted">{adapters.length} saved</span>
+          <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>×</button>
+        </div>
+        <input className="q-filter" type="search" autoFocus value={search} placeholder="Search by name, database or type…" aria-label="Search data sources"
+          onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && shown[0]) onPick(shown[0]); }} />
+        <ul className="q-open-list">
+          {shown.map((a) => (
+            <li key={a.id}>
+              <button type="button" className={isOpen(a) ? 'is-open' : ''} onClick={() => onPick(a)}>
+                <TypeChip type={a.type} />
+                <span className="q-open-name"><b>{a.name || a.id}</b><small>{a.database || a.id}</small></span>
+                <span className="q-open-state">{isOpen(a) ? '● open' : 'Open →'}</span>
+              </button>
+            </li>
+          ))}
+          {!shown.length && <li className="muted q-open-none">No saved data source matches “{search}”.</li>}
+        </ul>
+        <div className="q-open-foot">
+          <button type="button" className="btn sm" onClick={onNew}>＋ New data source</button>
+          <span className="muted">Saved data sources are kept on the server; Open only connects one here.</span>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function Home({ adapters, onOpen, onPick, onConnect }) {
@@ -264,8 +309,18 @@ export default function QueryApp() {
   const [connecting, setConnecting] = useState(false);
   const [joining, setJoining] = useState(null);      // the Analytics model's "Join datasets" dialog
   const [managing, setManaging] = useState(() => window.location.hash === '#sources');
-  const loadAdapters = useCallback(() => api.connections('query').then((r) => { setAdapters(r.connections || []); setLoadError(''); }, (e) => setLoadError(e.message)), []);
-  useEffect(() => { loadAdapters(); }, [loadAdapters]);
+  const [picking, setPicking] = useState(false);     // "Open data source": the saved data sources to choose from
+  const loadAdapters = useCallback(() => api.connections('query').then((r) => { setAdapters(r.connections || []); setLoadError(''); return r.connections || []; }, (e) => { setLoadError(e.message); return []; }), []);
+  // the data sources that were open last time come back (and are read again) when Query opens
+  const [reopen] = useState(readOpened);
+  useEffect(() => {
+    loadAdapters().then((list) => {
+      const again = list.filter((a) => reopen.includes(a.id));
+      if (!again.length) return;
+      setOpen(Object.fromEntries(again.map((a) => [a.id, true])));
+      again.forEach((a) => load(a));
+    });
+  }, [loadAdapters]); // eslint-disable-line react-hooks/exhaustive-deps
   const tell = useCallback((text) => setToast(text), []);
   useEffect(() => { try { localStorage.setItem(TABS_KEY, JSON.stringify(state)); } catch { /* ignore */ } }, [state]);
   useEffect(() => { if (!toast) return undefined; const t = setTimeout(() => setToast(''), 2200); return () => clearTimeout(t); }, [toast]);
@@ -310,10 +365,20 @@ export default function QueryApp() {
   // folds, what was read is forgotten, and it is read again only when it is opened again. Tabs stay open.
   const isConnected = (a) => Boolean(data[a.id] && !data[a.id].error);
   const connectedCount = adapters.filter(isConnected).length;
+  // The list shows only the data sources that are open here (connected, being read, or that failed to connect);
+  // the others are behind "Open data source". Disconnect takes one out of the list again.
+  const isListed = (a) => Boolean(data[a.id]) || Boolean(open[a.id]);
+  useEffect(() => { writeOpened(adapters.filter(isConnected).map((a) => a.id)); }, [data, adapters]); // eslint-disable-line react-hooks/exhaustive-deps
+  const connect = (adapter) => {
+    setPicking(false);
+    setSide(true);
+    setOpen((o) => ({ ...o, [adapter.id]: true }));
+    load(adapter);
+  };
   const disconnect = (adapter) => {
-    setOpen((o) => ({ ...o, [adapter.id]: false }));
+    setOpen((o) => { const next = { ...o }; delete next[adapter.id]; return next; });
     setData((d) => { const next = { ...d }; delete next[adapter.id]; return next; });
-    setToast(`Disconnected ${adapter.name || adapter.id}`);
+    setToast(`Disconnected ${adapter.name || adapter.id}: open it again from “Open data source”`);
   };
   const disconnectAll = () => {
     const count = connectedCount;
@@ -469,7 +534,8 @@ export default function QueryApp() {
           <div className="q-side-head">
             <b>Data sources</b>
             <span className="grow" />
-            <button type="button" className="btn sm" title="Connect a database for Query" onClick={() => setConnecting(true)}>＋ Connect</button>
+            <button type="button" className="btn sm q-open-source" title="Open one of the saved data sources" onClick={() => setPicking(true)}>▤ Open</button>
+            <button type="button" className="btn sm" title="Add a new database, file or sheet for Query" onClick={() => setConnecting(true)}>＋ New</button>
             <button type="button" className="icon-btn" title="Manage data sources: edit, test, delete" onClick={() => setManaging(true)}>⚙</button>
             <button type="button" className="icon-btn" title="Hide the list" onClick={() => setSide(false)}>⟨</button>
           </div>
@@ -520,9 +586,16 @@ export default function QueryApp() {
               </div>
             )}
             {!adapters.length && !loadError && <div className="qt-note">No data source yet. <button type="button" className="linkish" onClick={() => setConnecting(true)}>Connect one</button></div>}
-            {grouped.map((a) => (
+            {adapters.length > 0 && !grouped.some(isListed) && (
+              <div className="qt-empty">
+                <b>No data source is open</b>
+                <span>{adapters.length} saved. Open one to see its {adapters.some(isSql) ? 'tables' : 'collections'}.</span>
+                <button type="button" className="btn sm primary" onClick={() => setPicking(true)}>▤ Open data source</button>
+              </div>
+            )}
+            {grouped.filter(isListed).map((a) => (
               <AdapterNode key={a.id} adapter={a} open={!!open[a.id]} onToggle={() => toggle(a)} data={data[a.id]} filter={filter} onOpen={openTab} onMenu={showMenu} onMore={loadMore}
-                connected={isConnected(a)} onDisconnect={disconnect} />
+                connected={isConnected(a) && !data[a.id].loading} onDisconnect={disconnect} />
             ))}
           </div>
         </aside>
@@ -547,7 +620,7 @@ export default function QueryApp() {
           </div>
           {managing && <div className="q-body"><DataSourcesPanel area="query" notify={tell} onChanged={loadAdapters} /></div>}
           <div className="q-body" key={current?.id || 'home'} hidden={managing}>
-            {!current && <Home onConnect={() => setConnecting(true)} adapters={grouped} onOpen={openTab} onPick={(a) => { setSide(true); if (!open[a.id]) toggle(a); }} />}
+            {!current && <Home onConnect={() => setConnecting(true)} adapters={grouped} onOpen={openTab} onPick={(a) => { if (!open[a.id]) connect(a); else setSide(true); }} />}
             {current && (
               <div className="q-crumbs">
                 {currentAdapter ? <TypeChip type={currentAdapter.type} /> : <span className="q-chip">missing</span>}
@@ -583,6 +656,7 @@ export default function QueryApp() {
       </div>
       {connecting && <AdapterWizard initial={{}} area="query" existingIds={adapters.map((a) => a.id)} notify={setToast} onClose={() => setConnecting(false)}
         onSaved={(saved) => { setConnecting(false); loadAdapters().then(() => { setSide(true); setOpen((o) => ({ ...o, [saved.id]: true })); load(saved); }); }} />}
+      {picking && <OpenSourceDialog adapters={grouped} isOpen={isListed} onPick={connect} onNew={() => { setPicking(false); setConnecting(true); }} onClose={() => setPicking(false)} />}
       <ContextMenu menu={menu} onClose={() => setMenu(null)} />
       {editing && <SaveQueryDialog query={{ kind: editing.kind, connectionId: editing.connectionId, collection: editing.collection, text: editing.text, stages: editing.stages }}
         existing={editing} onClose={() => setEditing(null)}

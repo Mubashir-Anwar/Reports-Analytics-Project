@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { launch } from './chrome.mjs';
-import { signIn, startService, withPage } from './harness.mjs';
+import { openQuerySource, signIn, startService, withPage } from './harness.mjs';
 
 let service;
 let browser;
@@ -25,9 +25,7 @@ describe('round 2', () => {
     await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
     await signIn(page, service, service.accounts.boss, '/query');
     await settle(page);
-    const head = `[...document.querySelectorAll('.qt-head')].find((b) => b.innerText.includes('Analytics model'))`;
-    await page.waitFor(`Boolean(${head})`, { what: 'the Analytics model in the data sources', timeout: 20000 });
-    await page.eval(`${head}.click()`);
+    await openQuerySource(page, 'Analytics model');
     await page.waitFor(`[...document.querySelectorAll('.qt-actions button')].some((b) => b.innerText.includes('＋ SQL'))`, { what: 'the SQL button', timeout: 20000 });
 
     // an empty editor closes without asking

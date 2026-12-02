@@ -6,6 +6,8 @@ import { inferColumns, joinedFields, mapElements, NAME_PATTERN, nextName } from 
 import { AdapterOptions } from './panels.jsx';
 import { cleanCollection } from './SetupForm.jsx';
 import { ModelQueryHelp } from './shared/ModelJoin.jsx';
+import { startValue } from './relativeDates.js';
+import { reportPayload } from './store.js';
 
 const PARAM_TYPES = ['string', 'integer', 'number', 'date', 'boolean'];
 
@@ -43,13 +45,16 @@ export function guessJoin(dataset, mainFields, taken) {
   return { kind: 'left', on: [{ main, dataset: theirs }], fields };
 }
 
-/** How the report uses a data source: joined into its records on a key, or only by Tables, Crosstabs and Charts. */
-function JoinEditor({ dataset, report, design, patch, users }) {
+/** How the report uses a data source: joined into its records on a key (the relation), or only by Tables, Crosstabs and Charts. */
+function JoinEditor({ dataset, state, patch, users, adapters }) {
+  const { report, design } = state;
   const allJoined = joinedFields(design);
   const join = dataset.join || null;
   const mine = (join?.fields || []).map((f) => f.as);
   const others = allJoined.filter((name) => !mine.includes(name));
   const mainFields = report.columns.filter((c) => !allJoined.includes(c));
+  const [trial, setTrial] = useState(null);        // { busy } | { error } | { rows, columns, matched, total }
+  useEffect(() => { setTrial(null); }, [JSON.stringify(join)]); // eslint-disable-line react-hooks/exhaustive-deps
   const setJoin = (values) => patch({ join: { ...join, ...values } });
   const setKey = (index, values) => setJoin({ on: join.on.map((k, i) => (i === index ? { ...k, ...values } : k)) });
   const picked = (name) => join.fields.find((f) => f.name === name);
@@ -61,26 +66,57 @@ function JoinEditor({ dataset, report, design, patch, users }) {
   };
   const clash = (field) => !NAME_PATTERN.test(field.as) || mainFields.includes(field.as) || others.includes(field.as) || mine.filter((n) => n === field.as).length > 1;
   if (!dataset.fields.length) return <p className="hint sources-use">Read its fields first. Then choose how the report uses it.</p>;
+
+  const adapterName = (id) => { const found = adapters.find((x) => x.id === id); return found ? found.name || found.id : id; };
+  const mainAdapter = report.connectionId ? adapterName(report.connectionId) : 'Default data adapter';
+  const theirAdapter = dataset.connectionId ? adapterName(dataset.connectionId) : `${mainAdapter} (same)`;
+  const keysReady = join && join.on.every((k) => k.main && k.dataset);
+  const keyText = keysReady ? join.on.map((k) => `${k.main} = ${k.dataset}`).join(' and ') : 'choose the matching fields';
+  const added = (join?.fields || []).map((f) => f.as);
+
+  /** Try the relation: the report's first records (up to 20) with the joined fields filled in. */
+  const tryIt = async () => {
+    setTrial({ busy: true });
+    try {
+      const values = Object.fromEntries((report.parameters || []).filter((p) => p.prompt !== false && p.name).map((p) => [p.name, startValue(p)]));
+      const data = await api.draftPreview(reportPayload(state), values, report.connectionId);
+      const matched = data.rows.filter((row) => added.some((name) => row[name] !== null && row[name] !== undefined && row[name] !== '')).length;
+      setTrial({ rows: data.rows.slice(0, 5), columns: [...join.on.map((k) => k.main), ...added].filter((c, i, list) => list.indexOf(c) === i), matched, total: data.rows.length });
+    } catch (error) { setTrial({ error: error.message }); }
+  };
+
   return (
     <div className="sources-use" data-guide="sources-use">
       <div className="prop-section">How the report uses it</div>
       <div className="use-choice" role="radiogroup" aria-label="How the report uses this data source">
         <label className={join ? 'on' : ''}><input type="radio" name={`use-${dataset.name}`} checked={Boolean(join)}
           onChange={() => patch({ join: guessJoin(dataset, mainFields, others) })} />
-          <span><b>Join into the report's records</b><small>Match a key, e.g. CustomerId = id: its fields become fields of the report.</small></span></label>
+          <span><b>Relate it to the report's records</b><small>A field of the report matches a field of {dataset.name} (e.g. OrderId = order_id): its fields are added to every record.</small></span></label>
         <label className={!join ? 'on' : ''}><input type="radio" name={`use-${dataset.name}`} checked={!join} onChange={() => patch({ join: null })} />
-          <span><b>For a Table, Crosstab or Chart</b><small>{users ? `${users} component(s) read it now.` : 'Choose it on the component: Dataset tab, or the Chart tab.'}</small></span></label>
+          <span><b>Only for a Table, Crosstab or Chart</b><small>{users ? `${users} component(s) read it now.` : 'No relation: choose it on the component (Dataset tab, or the Chart tab).'}</small></span></label>
       </div>
       {join && (
-        <>
-          <label className="join-kind"><span>Records</span>
-            <select value={join.kind} onChange={(e) => setJoin({ kind: e.target.value })}>
-              <option value="left">Keep every report record (empty when nothing matches)</option>
-              <option value="inner">Keep only records that have a match</option>
-            </select>
-          </label>
+        <div className="relation" data-guide="relation">
+          <div className="rel-flow" aria-label="The relation">
+            <div className="rel-box">
+              <small>1 · Main data</small>
+              <b title={mainAdapter}>{mainAdapter}</b>
+              <span>{report.collection || (report.queryLanguage === 'sql' ? 'SQL query' : 'query')} · {mainFields.length} field{mainFields.length === 1 ? '' : 's'}</span>
+            </div>
+            <div className={`rel-link${keysReady ? '' : ' open'}`}>
+              <code>{keyText}</code>
+              <span className="rel-arrow" aria-hidden="true" />
+              <small>{join.kind === 'inner' ? 'only records with a match' : 'every report record'}</small>
+            </div>
+            <div className="rel-box">
+              <small>2 · {dataset.name}</small>
+              <b title={theirAdapter}>{theirAdapter}</b>
+              <span>{dataset.collection || (dataset.queryLanguage === 'sql' ? 'SQL query' : 'query')} · adds {added.length} field{added.length === 1 ? '' : 's'}</span>
+            </div>
+          </div>
+
           <div className="join-keys">
-            <span className="muted">Match on</span>
+            <span className="rel-label">Relation</span>
             {join.on.map((key, i) => (
               // eslint-disable-next-line react/no-array-index-key -- the position is the identity
               <span className="join-key" key={i}>
@@ -96,8 +132,16 @@ function JoinEditor({ dataset, report, design, patch, users }) {
                 {join.on.length > 1 && <button type="button" className="icon" title="Remove this key" onClick={() => setJoin({ on: join.on.filter((_, j) => j !== i) })}>✕</button>}
               </span>
             ))}
-            {join.on.length < MAX_JOIN_KEYS && <button type="button" className="btn sm" onClick={() => setJoin({ on: [...join.on, { main: '', dataset: '' }] })}>＋ Key</button>}
+            {join.on.length < MAX_JOIN_KEYS && <button type="button" className="btn sm" title="Match on one more field too (e.g. Branch and OrderId)" onClick={() => setJoin({ on: [...join.on, { main: '', dataset: '' }] })}>＋ Field</button>}
           </div>
+
+          <div className="rel-kind" role="radiogroup" aria-label="Which report records">
+            <label className={join.kind !== 'inner' ? 'on' : ''}><input type="radio" name={`kind-${dataset.name}`} checked={join.kind !== 'inner'} onChange={() => setJoin({ kind: 'left' })} />
+              Keep every report record <small>(empty fields when nothing matches)</small></label>
+            <label className={join.kind === 'inner' ? 'on' : ''}><input type="radio" name={`kind-${dataset.name}`} checked={join.kind === 'inner'} onChange={() => setJoin({ kind: 'inner' })} />
+              Only records that have a match</label>
+          </div>
+
           <table className="grid join-fields">
             <thead><tr><th /><th>{dataset.name} field</th><th>Name in the report</th></tr></thead>
             <tbody>
@@ -115,8 +159,39 @@ function JoinEditor({ dataset, report, design, patch, users }) {
             </tbody>
           </table>
           {join.fields.some(clash) && <p className="err">Each added field needs its own name (letters, digits, _), different from the report's fields.</p>}
-          <p className="hint">Read once per run (up to 5,000 records). For each report record the first {dataset.name} record with the same key fills in these fields; 7 and "7" match. A parameter of this data source takes the report parameter of the same name.</p>
-        </>
+
+          <details className="rel-how" open>
+            <summary>How it runs</summary>
+            <ol>
+              <li>The report's own query runs on <b>{mainAdapter}</b> and gives the records.</li>
+              <li>The query of <b>{dataset.name}</b> runs once on <b>{theirAdapter}</b> (up to 5,000 records). A parameter of {dataset.name} takes the report parameter of the same name, so it can read only what is needed.</li>
+              <li>Each report record gets the fields of the first {dataset.name} record where <b>{keyText}</b>. 7 and "7" match, and an ObjectId matches its text.</li>
+            </ol>
+          </details>
+
+          <div className="row rel-try">
+            <button type="button" className="btn" disabled={!keysReady || !added.length || trial?.busy} onClick={tryIt}>{trial?.busy ? 'Reading…' : '▶ Try the relation'}</button>
+            <span className="muted">{!keysReady ? 'Choose the matching fields first.' : !added.length ? 'Tick at least one field to add.' : 'Reads the first records of both, with the test values of the parameters.'}</span>
+          </div>
+          {trial?.error && <p className="err">{trial.error}</p>}
+          {trial?.rows && (
+            <div className="rel-result">
+              <p className={trial.matched ? 'ok' : 'warn'}>
+                {trial.total ? `${trial.matched} of the first ${trial.total} record${trial.total === 1 ? '' : 's'} found a match in ${dataset.name}.` : 'The report query gave no records for the test values.'}
+                {trial.total > 0 && !trial.matched && ' Check that both fields hold the same values (e.g. the same ID, not a name).'}
+              </p>
+              {trial.rows.length > 0 && (
+                <table className="grid">
+                  <thead><tr>{trial.columns.map((c) => <th key={c} className={added.includes(c) ? 'rel-added' : ''}>{c}</th>)}</tr></thead>
+                  <tbody>{trial.rows.map((row, i) => (
+                    // eslint-disable-next-line react/no-array-index-key -- preview rows have no ID
+                    <tr key={i}>{trial.columns.map((c) => <td key={c} className={added.includes(c) ? 'rel-added' : ''}>{row[c] === null || row[c] === undefined ? '—' : String(row[c])}</td>)}</tr>
+                  ))}</tbody>
+                </table>
+              )}
+            </div>
+          )}
+        </div>
       )}
     </div>
   );
@@ -245,7 +320,7 @@ export default function DatasetsEditor({ state, dispatch, notify, initialName, s
           <label className="block">Fields <small>(comma separated)</small>
             <input value={dataset.fields.join(', ')} onChange={(e) => patch({ fields: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })} />
           </label>
-          {sources && <JoinEditor dataset={dataset} report={report} design={design} patch={patch} users={users(dataset.name)} />}
+          {sources && <JoinEditor dataset={dataset} state={state} patch={patch} users={users(dataset.name)} adapters={adapters} />}
           <div className="prop-section">Parameters <small>— {dataset.join ? 'each takes the report parameter of the same name' : 'the Table / Crosstab passes a value for each (Dataset tab of the component)'}</small></div>
           <table className="grid">
             <thead><tr><th>Name</th><th>Type</th><th /></tr></thead>

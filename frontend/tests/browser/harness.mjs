@@ -121,6 +121,14 @@ export async function signIn(page, service, account, next = '') {
   await page.waitFor(`document.readyState === 'complete'`);
 }
 
+/** Query: opens a saved data source from "▤ Open" (the list on the left shows only the open ones). */
+export async function openQuerySource(page, name) {
+  await page.click('.q-open-source', 'Open');
+  await page.click('.q-open-list button', name);
+  await page.waitFor(`[...document.querySelectorAll('.qt-adapter.connected .qt-head')].some((b) => b.innerText.includes(${JSON.stringify(name)}))`,
+    { what: `${name} to connect`, timeout: 20000 });
+}
+
 /** Runs `body(page)` in a fresh page; on failure saves a screenshot to tests/browser/output/<name>.png. */
 export async function withPage(browser, name, body) {
   const page = await browser.page();
