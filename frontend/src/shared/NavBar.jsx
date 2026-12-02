@@ -173,8 +173,8 @@ export default function NavBar({ current, context, children }) {
       <div className="fx-actions">
         {children}
         {me?.temporary && <SetupAdminChip me={me} />}
-        <AskAi me={me} />
         {me && <TeamBar app={here?.icon || 'server'} />}
+        <AskAi me={me} />{/* after Team chat: that one grows when the bar opens, and nothing may move under the mouse */}
         <DayNight />
         <ThemeMenu />
         <UserMenu me={me} />
