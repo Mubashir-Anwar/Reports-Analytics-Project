@@ -322,18 +322,14 @@ def evaluate(rules: Rules, metrics: Metrics, *, memory: tuple[int, int], rejecte
 
 
 # ------------------------------------------------------------------ notifications
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *_args: Any, **_kwargs: Any) -> None:   # an alert is never sent on to another address
-        return None
-
-
 def _send_webhook(url: str, payload: dict[str, Any]) -> None:
     if not url.lower().startswith(("https://", "http://")):
         raise ValueError("REPORTING_ALERT_WEBHOOK_URL must start with https:// or http://")
     body = json.dumps(payload).encode("utf-8")
     request = urllib.request.Request(url, data=body, method="POST", headers={"Content-Type": "application/json",
                                                                               "User-Agent": f"reporting-service/{SERVICE_VERSION}"})
-    with urllib.request.build_opener(_NoRedirect).open(request, timeout=10) as response:   # noqa: S310 - http(s) only, checked above
+    from backend.app.security import outbound  # noqa: PLC0415
+    with outbound.open_url(request, 10) as response:                  # no redirects, no cloud metadata
         if response.status >= 300:
             raise RuntimeError(f"HTTP {response.status}")
 
@@ -357,6 +353,11 @@ def notify(alert_id: str, state: str, alert: dict[str, Any], *, sender: Callable
         except Exception as exc:  # noqa: BLE001
             LOG.warning("Alert e-mail not sent: %s", exc)
             done.append(f"e-mail not sent: {str(exc)[:120]}")
+    if state in ("firing", "resolved"):
+        from backend.app import events  # noqa: PLC0415
+        if events.publish("alert.raised", {"alert": alert_id, "state": state, "severity": alert.get("severity", "warning"),
+                                         "summary": alert["summary"], "detail": alert.get("detail", []), "instance": instance}).get("automations"):
+            done.append("automations told")
     url = os.getenv("REPORTING_ALERT_WEBHOOK_URL", "").strip()
     if url:
         payload = {"service": "reporting", "alert": alert_id, "state": state, "severity": alert.get("severity", "warning"),
@@ -494,6 +495,7 @@ class Monitor:
             "version": SERVICE_VERSION, "uptimeSeconds": int(time.time() - snap["started"]),
             "systemDb": snap["db"], "memory": {"used": used, "limit": limit, "limitFrom": limit_from},
             "places": self.ctx.run_gate.stats() if getattr(self.ctx, "run_gate", None) else {},
+            "background": _background_stats(),
             "recent": sorted(channels.values(), key=lambda c: -c["runs"]), "sinceStart": totals, "problems": snap["problems"],
             "recentProblems": [{"at": _iso(datetime.fromtimestamp(at, timezone.utc)), "kind": kind, "detail": text}
                                for at, kind, text in reversed(notes[-20:])],
@@ -502,6 +504,11 @@ class Monitor:
                               "webhook": bool(os.getenv("REPORTING_ALERT_WEBHOOK_URL", "").strip()),
                               "metricsToken": bool(os.getenv("REPORTING_METRICS_TOKEN", "").strip())},
         }
+
+
+def _background_stats() -> dict[str, dict[str, int]]:
+    from backend.app import background  # noqa: PLC0415
+    return background.stats()
 
 
 # ------------------------------------------------------------------ Prometheus text format

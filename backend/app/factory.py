@@ -21,10 +21,12 @@ from backend.app.routers import (
     admin_tools,
     analytics,
     api_keys,
+    automations as automations_router,
     connections,
     deliveries,
     designer,
     embed,
+    flows as flows_router,
     generate,
     home,
     jobs,
@@ -149,6 +151,8 @@ def make_app() -> FastAPI:
     users.register(app, ctx)
     accounts.register(app, ctx)
     api_keys.register(app, ctx)
+    automations_router.register(app, ctx)
+    flows_router.register(app, ctx)
     system.register(app, ctx)
     generate.register(app, ctx)
     public_api.register(app, ctx)

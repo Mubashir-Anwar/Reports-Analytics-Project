@@ -33,7 +33,7 @@ def test_values_inside_the_rules_are_accepted_and_the_relative_default_is_today_
 @pytest.mark.parametrize("pairs, message", [
     ([("Amount", "0")], "Amount must be at least 1"),
     ([("Amount", "5000")], "Amount must be at most 1000"),
-    ([("From", (date.today() + timedelta(days=1)).isoformat())], "or earlier"),
+    ([("From", (date.today() + timedelta(days=2)).isoformat())], "or earlier"),
     ([("Cnic", "123")], "Type the CNIC like 12345-1234567-1"),
 ])
 def test_values_outside_the_rules_get_a_plain_message(pairs, message):

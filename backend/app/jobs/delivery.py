@@ -359,11 +359,6 @@ def _send_sftp(target: dict[str, Any], secret: dict[str, str], name: str, source
         transport.close()
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *_args: Any, **_kwargs: Any) -> None:
-        return None
-
-
 def _send_http(target: dict[str, Any], secret: dict[str, str], name: str, source: bytes | Path, run: dict[str, Any]) -> str:
     from backend.app.security import webhooks  # noqa: PLC0415
     url = webhooks.check_url(target["url"])
@@ -394,7 +389,8 @@ def _send_http(target: dict[str, Any], secret: dict[str, str], name: str, source
             headers[header["name"]] = value
     request = urllib.request.Request(url, data=body, method=target.get("method") or "POST", headers=headers)
     try:
-        with urllib.request.build_opener(_NoRedirect).open(request, timeout=HTTP_TIMEOUT) as answer:  # noqa: S310 - checked
+        from backend.app.security import outbound  # noqa: PLC0415
+        with outbound.open_url(request, HTTP_TIMEOUT) as answer:
             return f"{target.get('method', 'POST')} {urlparse(url).hostname}: HTTP {answer.status}"
     except urllib.error.HTTPError as exc:
         raise ValueError(f"{urlparse(url).hostname} answered HTTP {exc.code}") from None

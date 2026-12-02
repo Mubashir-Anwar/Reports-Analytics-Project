@@ -317,13 +317,54 @@ RUN_DELIVERIES = Entity("v2_run_deliveries", {
     "message": ("str", 500, False), "bytesSent": ("int", None, False), "finishedAt": ("time", None, False),
 }, key=("deliveryId",), indexes=(("runId",),), table_name="run_deliveries")
 
+# ------------------------------------------------------------------ automations (signed webhooks to other tools)
+AUTOMATIONS = Entity("automations", {
+    "id": ("str", 16, True), "orgId": ("str", 64, True), "name": ("str", 64, True),
+    "url": ("str", 500, True),               # where the events go (the signing secret is in secrets, owner automation)
+    "events": ("json", None, True),          # report.run.failed, report.published, …
+    "folders": ("json", None, False),        # only reports in these server folders ([] = every folder)
+    "enabled": ("bool", None, False),
+    "createdBy": ("str", 128, False), "createdAt": ("time", None, False), "updatedAt": ("time", None, False),
+    "lastStatus": ("str", 16, False), "lastResult": ("str", 300, False), "lastSentAt": ("time", None, False),
+}, key=("id",), table_name="automations")
+
+AUTOMATION_DELIVERIES = Entity("automation_deliveries", {
+    "deliveryId": ("str", 24, True), "orgId": ("str", 64, True), "automationId": ("str", 16, True),
+    "eventName": ("str", 40, True), "eventId": ("str", 24, False),
+    "status": ("str", 16, True),             # sent / failed
+    "result": ("str", 300, False), "attempts": ("int", None, False), "durationMs": ("int", None, False),
+    "sentAt": ("time", None, True),
+}, key=("deliveryId",), indexes=(("automationId",),), table_name="automation_deliveries")
+
+# ------------------------------------------------------------------ flows (Admin → Flows: trigger → steps)
+FLOWS = Entity("flows", {
+    "id": ("str", 16, True), "orgId": ("str", 64, True), "name": ("str", 64, True),
+    "trigger": ("json", None, True),         # {type: manual / schedule / event / webhook, …}
+    "steps": ("json", None, True),           # [{id, type: run_report / condition / email / webhook, …}]
+    "enabled": ("bool", None, False),
+    "createdBy": ("str", 128, False),        # the flow runs reports as this user
+    "createdAt": ("time", None, False), "updatedAt": ("time", None, False),
+    "nextRunAt": ("time", None, False), "lastRunAt": ("time", None, False), "lastStatus": ("str", 16, False),
+}, key=("id",), table_name="flows")
+
+FLOW_RUNS = Entity("flow_runs", {
+    "runId": ("str", 24, True), "orgId": ("str", 64, True), "flowId": ("str", 16, True),
+    "triggerType": ("str", 16, True), "triggerInfo": ("str", 300, False),
+    "status": ("str", 16, True),             # running / success / failed / stopped
+    "steps": ("json", None, False),          # [{id, type, status, result, output}]
+    "error": ("str", 500, False),
+    "startedAt": ("time", None, True), "finishedAt": ("time", None, False),
+    "instance": ("str", 64, False),          # the server process that runs it (a restart marks its own unfinished runs)
+}, key=("runId",), indexes=(("flowId",),), table_name="flow_runs")
+
 V2_STEP2 = (USERS_V2, USER_RIGHTS, USER_GROUPS, USER_GROUP_MEMBERS, FOLDER_ACCESS, PASSWORD_RESETS,
             API_KEYS_V2, API_KEY_FOLDERS, API_KEY_NETWORKS)
 
 ENTITIES = (USERS, API_KEYS, FOLDER_PERMISSIONS, REPORT_VERSIONS, REPORT_HISTORY, JOB_SCHEDULES, JOB_RUNS,
             REPORTS, DRAFTS, FOLDERS, DATA_SOURCES,
             ANALYTICS_DATASETS, ANALYTICS_RELATIONSHIPS, ANALYTICS_DASHBOARDS, ANALYTICS_REFRESHES, ANALYTICS_QUERIES, SAVED_QUERIES, REPORT_LAYOUTS,
-            *V2_STEP1, *V2_STEP2, SECRETS, SCHEDULES, SCHEDULE_TARGETS, RUN_FILES, RUN_DELIVERIES)
+            *V2_STEP1, *V2_STEP2, SECRETS, SCHEDULES, SCHEDULE_TARGETS, RUN_FILES, RUN_DELIVERIES,
+            AUTOMATIONS, AUTOMATION_DELIVERIES, FLOWS, FLOW_RUNS)
 
 
 # ------------------------------------------------------------------ record <-> stored values

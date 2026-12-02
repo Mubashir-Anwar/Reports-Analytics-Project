@@ -21,6 +21,8 @@ function Tile({ label, value, note, state }) {
   );
 }
 
+const QUEUE = { automations: 'Automations (signed webhooks)', flows: 'Flows', webhooks: 'API-key webhooks' };
+
 export default function MonitoringTab({ notify }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
@@ -102,6 +104,25 @@ export default function MonitoringTab({ notify }) {
         <Tile label="Report places" value={`${places.running ?? 0} of ${places.limit ?? '—'}`} state={places.waiting ? 'warn' : ''}
           note={`${places.waiting ?? 0} waiting · ${places.rejectedBusy ?? 0} turned away since start`} />
       </div>
+
+      {data.background && (
+        <section className="card">
+          <p className="eyebrow">Background work (this instance)</p>
+          <div className="table-wrap">
+            <table className="data mon-queues">
+              <thead><tr><th>Queue</th><th>Workers</th><th>Running</th><th>Waiting</th><th>Done</th><th>Failed</th><th>Turned away</th></tr></thead>
+              <tbody>
+                {Object.entries(data.background).map(([name, q]) => (
+                  <tr key={name} className={q.failed || q.dropped ? 'failed' : ''}>
+                    <td>{QUEUE[name] || name}</td><td>{q.workers}</td><td>{q.running}</td><td>{q.waiting} of {q.maxWaiting}</td>
+                    <td>{q.done}</td><td>{q.failed}</td><td>{q.dropped}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       <section className="card">
         <p className="eyebrow">Report runs in the last {data.windowMinutes} minutes (this instance)</p>

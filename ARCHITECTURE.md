@@ -1,495 +1,323 @@
 # Architecture — Analysis
 
-**Analysis** (default product name; Admin → Branding renames it) is a reporting and analytics product: a band-based report designer, a report server and
-self-service dashboards, written in **Python (FastAPI)** and **React**. Designers
-build band-based reports in the browser, save them in their own workspace, publish them to a server repository,
-and users or other systems run them as PDF, Excel or CSV. Analytics imports query results into Parquet datasets
-and shows them on dashboards.
+**Analysis** (the default product name; Admin → Name & look renames it) is a reporting and analytics product:
+- a band-based report designer,
+- a report server,
+- self-service dashboards,
+- automations and flows.
 
-This document explains **what every part is, why it exists and how the parts work together**, for the backend
-and frontend teams. Keep it up to date when the structure changes.
+It is written in **Python (FastAPI)** and **React**, and it runs as **one service** that serves both the API and the
+web pages.
+
+This document has three parts:
+1. **The picture**: what the parts are and how a request moves through them.
+2. **The rules**: where new code goes, so the structure stays simple.
+3. **The details**: one section per area, for when you work on it.
+
+Keep it true: when the structure changes, change this file in the same pull request.
 
 ---
 
-## 1. The big picture
+## Part 1 — The picture
+
+### 1.1 One service, five layers
+
+```mermaid
+flowchart TB
+  subgraph Browser["Browser (React pages, one build in ui/app)"]
+    P["/home · /designer · /query · /server · /analytics · /admin · /login"]
+  end
+  O["Other systems<br/>websites, n8n, Zapier"]
+  subgraph Service["The service (one Python process)"]
+    R["1 · Routers<br/>backend/app/routers — HTTP in, checks who is calling"]
+    S["2 · Services<br/>backend/app/services — shared work, take ctx first"]
+    E["3 · Engines<br/>rendering · expressions · queries · analytics · importers"]
+    C["4 · Cross-cutting<br/>events · background · security/outbound · jobs"]
+    D["5 · Storage and data sources<br/>db · storage · connectors"]
+  end
+  P -->|"/api/… (sign-in cookie)"| R
+  O -->|"/api/v1/… (API key) · /generate"| R
+  R --> S --> E
+  R --> C
+  S --> C
+  S --> D
+  E --> D
+  C -->|"signed webhooks, e-mail, SFTP"| O
+  D --> DB[("System database<br/>files · SQL · MongoDB")]
+  D --> SRC[("Data sources<br/>MongoDB · SQL · files · …<br/>read-only")]
+```
+
+**A layer only calls the layers below it.** Routers call services; services call engines, cross-cutting parts and
+storage; engines never import routers or services. A lower layer that needs to tell a higher one something
+*publishes an event* (§1.3) and does not call it.
+
+### 1.2 How a report run moves through the layers
+
+```mermaid
+sequenceDiagram
+  participant B as Browser / API key
+  participant R as routers/generate.py or server_portal.py
+  participant S as services/runs.py
+  participant Q as queries + connectors
+  participant E as rendering/engine
+  participant L as services/records.py
+  participant V as events.py
+  B->>R: run report X with parameters
+  R->>R: who is calling? right, folder, rate limit
+  R->>S: run_report_rows(definition, values)
+  S->>Q: build the read-only query, values bound
+  Q-->>S: records (row and time limits)
+  S->>E: fill and draw the design (PDF / Excel / CSV)
+  E-->>R: the file
+  R->>L: log_run (run log, audit trail, monitoring)
+  L->>V: publish report.run.succeeded
+  V-->>V: automations and flows queue their work in the background
+  R-->>B: the file
+```
+
+### 1.3 Things that happen later: events and background work
+
+These parts are new in Round 4 and make the rest simpler:
+
+| Part | File | What it does |
+|---|---|---|
+| **Events** | `backend/app/events.py` | `publish("report.published", data)` where something happens. Listeners subscribe by name: today **automations** and **flows**. A failing listener never breaks the action or the other listeners. |
+| **Background work** | `backend/app/background.py` | Named pools of worker threads: `automations` (3 workers, ≤ 1000 waiting), `flows` (2, ≤ 20) and `webhooks` (2, ≤ 200). A full pool turns work away and counts it. Admin → Monitoring shows every pool. When the app stops, waiting work is dropped. |
+| **Outgoing calls** | `backend/app/security/outbound.py` | Every HTTP call to an address a person typed (webhooks, automations, flows, deliveries, ClickHouse and Elasticsearch, the alert webhook). It never calls cloud metadata, never follows redirects and always has a time-out. Internal addresses are allowed only with `REPORTING_WEBHOOK_ALLOW_PRIVATE=true`. |
 
 ```mermaid
 flowchart LR
-  subgraph Browser
-    D["/designer<br/>Report Designer (React)"]
-    S["/server<br/>Report Server portal (React)"]
-    A["/admin<br/>Administration (React)"]
-    U["/ui<br/>Report runner (static JS)"]
-    B["/analytics<br/>Datasets and dashboards (React)"]
-  end
-  W["Website / Java server"] -->|"/generate/ID.pdf<br/>signed link or X-Report-Token"| API
-  D -->|"/api/admin/* (login cookie)"| API
-  A -->|"/api/admin/* (login cookie)"| API
-  S -->|"/api/server/* (login cookie)"| API
-  U -->|"/reports, /generate"| API
-  B -->|"/api/analytics/* (login cookie)"| API
-  subgraph Service["FastAPI service (one process)"]
-    API["HTTP API<br/>backend/app routers"] --> R["Renderer<br/>rendering/engine.py"]
-    API --> X["Expressions<br/>expressions/jexpr.py"]
-    API --> J["JRXML import<br/>importers/jrxml.py"]
-    R --> X
-  end
-  API -->|"read-only queries"| M[("Data sources<br/>MongoDB, SQL")]
-  API --> F[("System storage<br/>files, SQL or MongoDB")]
-  API --> P[("data/analytics<br/>Parquet (DuckDB)")]
+  A["records.log_run<br/>workspace publish<br/>runner delivery failed<br/>monitoring alert"] -->|"events.publish"| EV(("events"))
+  EV --> AU["automations.emit"] -->|"background.submit('automations')"| W1["signed webhook<br/>(outbound.open_url)"]
+  EV --> FL["flows.on_event"] -->|"background.submit('flows')"| W2["flow run: report → check → e-mail → webhook"]
 ```
 
-| Part | Here | Purpose |
-|---|---|---|
-| Report designer | `/designer` | Build reports: bands, elements, palette, outline, properties, query, preview, source |
-| Workspace / project folder | `data/workspace/` | The designer's drafts. Saving never changes the server |
-| Report repository | `data/reports/` + `/server` | Published reports in folders; run, edit properties, copy/move, history |
-| Report file | `.mrd` file | One file with the whole report (query, parameters, adapter, design, images) |
-| Data Adapter | `data/connections.json` + `data/private_secrets.json` | Named database connections; secrets kept apart |
-| Fill and export engine | `rendering/engine.py` + `expressions/jexpr.py` | Fills the design with data and draws PDF / Excel / CSV |
+Report jobs, Analytics refreshes and file deliveries keep their own worker pools. They are long work, sized by their
+own settings (`REPORTING_JOB_WORKERS`, Analytics refresh workers, delivery workers).
 
 ---
 
-## 2. Repository layout
+## Part 2 — The rules (where does new code go?)
+
+| You are adding … | Put it in … | Remember |
+|---|---|---|
+| a new endpoint | the router of its area, `backend/app/routers/<area>.py` (`register(app, ctx)`) | check the caller first: `require_admin(request, …)`, a session, or an API key. `tests/test_regression_access.py` fails for a route that answers strangers |
+| work two routers share | a `backend/app/services/<topic>.py` function with `ctx` as its first parameter, listed in `__all__` | `bind_services(ctx)` puts it on `ctx` |
+| "when X happens, also do Y" | an **event**: `events.publish(...)` at X, a listener with `events.subscribe("y", handler)` for Y | never call the other feature directly; add the event to `events.EVENTS` if users may choose it |
+| work that may take long or may fail | `background.submit("<pool>", fn, *args)`; add the pool to `background.POOLS` | `None` means the pool is full: log it and tell the user |
+| an HTTP call to a URL a person typed | `outbound.check_url(url)` when it is saved, `outbound.open_url(request, timeout)` when it is called | never `urllib.request.urlopen` directly |
+| a new kind of stored record | an `Entity` in `backend/app/db/entities.py`, added to `ENTITIES` | the same record works on files, SQL and MongoDB (§6) |
+| a secret (password, signing key) | `security/secrets.py` (an owner type), never in a record or a log | encrypted when `REPORTING_SECRETS_KEY` is set |
+| design / report output | the topic file under `backend/app/rendering/` (§3.2) | import from `rendering.engine`, which names everything |
+| a page or tab | `frontend/src/<page>/`; the Admin tabs are in `frontend/src/admin/AdminApp.jsx` (`TABS`, `TAB_LOOK`) | `npm run build` and commit `ui/app` |
+
+**Always**
+- `ruff check .` and `pytest` pass (CI runs both, plus the browser tests and a Docker build).
+- Report data is only ever **read**: queries are parsed as data and run read-only, and expressions are
+  interpreted, never executed.
+- Values of report parameters never go into logs, events or webhooks (sensitive ones are masked in the run log).
+- To replace a function in a test, patch it where it is defined.
+
+---
+
+## Part 3 — The details
+
+### 3.1 Repository layout
 
 ```text
-backend/app/               The service (Python package); start: `uvicorn backend.app.main:app` — see §3
-frontend/                  React source (Vite, several pages) — see §4
-  index.html, server.html, admin.html, analytics.html   page entry points → built into ui/app/
-  src/ (designer)  src/server/  src/admin/  src/analytics/  src/portal/ (page shell)  src/shared/ (theme, nav,
-  folders, adapters)
-ui/                        What the service serves: app/ (built React pages), index.html + runner.* (/ui, plain JS),
-                           embed/ (embed SDK and viewer), brand/ (logo, favicon, theme)
-frontend/tests/browser/    browser tests: chrome.mjs (DevTools protocol driver), harness.mjs, serve.py, *.test.mjs
-tests/                     pytest suite (≈430 tests), JRXML fixture, service_names.py (every module's names in one
-                           namespace, for the older tests)
-postman/                   Collection + environment for every endpoint (Admin → Tools offers them for download)
-tools/                     postman/ (collection builder, demo data), embed/ (example page), theme/ (runner dark CSS),
-                           perf_baseline.py + perf_targets.json (performance baselines, DEPLOYMENT.md 4b)
-deploy/                    docker-compose.yml (PostgreSQL + 2 instances + nginx HTTPS), nginx.conf
-data/                      Runtime data — never in git or in the Docker image (see §6)
-.github/workflows/ci.yml   CI: ruff + pytest (with PostgreSQL, MySQL, MongoDB, SQL Server, Oracle), frontend build,
-                           Docker build and start
-pyproject.toml             Project metadata, ruff (lint) and pytest settings
-requirements*.txt          Runtime / development dependencies
-Dockerfile, .dockerignore  Multi-stage image: builds the frontend, then the Python service (no data inside)
-docs/SETTINGS.md           Every setting with a comment (.env is made by python -m backend.app.setup and never committed)
-README.md, ARCHITECTURE.md, DEPLOYMENT.md, TESTING.md, README_roman_urdu.md   Documentation
+backend/app/               the service; start: uvicorn backend.app.main:app
+  main.py · factory.py     the ASGI app; make_app(): context, middleware, every router
+  context.py               create_context(): settings, data folder, start-up / shut-down (lifespan), ctx
+  routers/                 HTTP, one module per area (list in §3.4)
+  services/                shared work (guards, runs, repository, records, access, connections, …)
+  events.py                internal events (publish / subscribe)
+  background.py            background worker pools
+  automations.py           signed webhooks to other tools (Admin → Automations)
+  flows.py                 trigger → steps, run history (Admin → Flows)
+  monitoring.py            metrics, alert rules, notifications (Admin → Monitoring, /metrics)
+  rendering/               the report engine (§3.2)
+  expressions/jexpr.py     the safe interpreter of report expressions
+  queries/                 mongo_query.py, sql_query.py: queries parsed as data, read-only checks, $P{} bound
+  connectors/              MongoDB, SQL, more sources (files, sheets, Redis, ClickHouse, …), SSH tunnels
+  analytics/               datasets (Parquet + DuckDB), dashboards, visual queries, refresher, ML, pipelines
+  importers/ · exporters/  .jrxml in / out, dashboard file import, the list of what an import converts
+  jobs/                    schedules, report jobs (runner.py), deliveries (e-mail, SFTP, API, folder)
+  db/                      the system database: typed records and entities on files, SQL or MongoDB
+  storage/                 the document store (reports, drafts, files) on the same backends
+  security/                users and sessions, API keys, permissions, secrets, headers, webhooks, outbound
+frontend/                  React (Vite); pages: index (designer), server, admin, analytics, query, home, login
+  src/ (designer) · src/server · src/admin · src/analytics · src/query · src/home · src/portal · src/shared
+ui/                        what the service serves: app/ (built pages), the plain-JS runner, embed/, brand/
+tests/                     pytest; frontend/tests/browser/ the browser tests (Chrome over DevTools)
+docs/                      per-feature guides (SETTINGS, AUTOMATIONS, FLOWS, SECURITY_TESTING, …)
+deploy/ · Dockerfile       docker-compose (PostgreSQL + 2 instances + nginx), the image (no data inside)
+postman/ · tools/          the API collection, demo data, performance baselines
+data/                      runtime data: never in git or in the image
 ```
 
----
+### 3.2 The report engine (`backend/app/rendering/`)
 
-## 3. Backend (`backend/app`)
+A design is plain JSON. Nothing in it is ever executed. The engine is split by topic, and the rest of the service
+imports everything from `rendering.engine`:
 
-```text
-backend/app/
-  main.py                  `app = make_app()` — the ASGI entry point
-  factory.py               make_app(): builds the context, the FastAPI app, the access/log middleware, then each router
-  context.py               create_context(): start-up work and shared state (settings, repository cache, Mongo clients),
-                           then binds the service functions onto ctx
-  services/                the helpers the routers share; each function takes ctx first
-    guards.py              report access (signed links / token), admin/designer tokens, /server sessions, JSON bodies
-    connections.py         Mongo clients, adapter kind, SQL adapters, connection tests (all adapter types)
-    runs.py                run a report (MongoDB pipeline or SQL), subreports, drafts, previews, files
-    repository.py          save/delete/copy reports and folders, summaries, the /server resource page
-    workspace.py           designer drafts and their publish status
-    history.py             history of each server report
-    versions.py            every saved version of a server report; the repository revision (several instances)
-    access.py              folder permissions applied to /server, schedules and subreports
-    accounts.py            /admin user helpers
-  routers/                 one module per area; each has register(app, ctx)
-    pages.py               /, /login, /ui, /admin, /designer, /server, /analytics
-    designer.py            query parse, JRXML import, design validate/render, draft preview/run, local bootstrap
-    repository.py          /api/admin/reports…, /api/admin/folders… (token access)
-    connections.py         /api/data-sources… (data sources; each belongs to one part)
-    workspace.py           /api/admin/workspace… and Publish
-    server_portal.py       /api/server/… (login session: repository, resources, copy/move, upload/download, versions)
-    jobs.py                /api/server/schedules…, /api/server/runs…, run in background
-    users.py               /api/admin/users…
-    system.py              /health, /ready, adapter status, whoami, logs, audit
-    generate.py            /reports and /generate/<ID>.<format>
-    home.py                /api/home (summary by right for /home)
-    analytics.py           /api/analytics/… (datasets, relationships, dashboards, query, .mdash and `.pbit` / `.pbix` import),
-                           /api/server/dashboards/…, /api/admin/analytics/… and /api/v1/analytics/…
-    api_keys.py, public_api.py, embed.py   API keys, the public API v1 (/api/v1/…), embedding
-    admin_tools.py         branding, system database, Postman files, capacity
-  config.py                Settings from environment variables
-  constants.py             Patterns, roles, formats, cookie names, PROJECT_ROOT
-  logs.py                  Logger, rotating log file, reading log entries
-  security/                access.py (areas, client IP, admin IP allow-list) · secrets.py (private secrets, .env)
-                           · users.py (accounts, password hashes, session cookies) · permissions.py (folder rules:
-                           none / run / manage) · headers.py (CSP, HSTS, body
-                           size limit) · shared_state.py (sign-outs and failed sign-ins seen by every instance)
-  storage/                 store.py (the document store: files or PostgreSQL) · files.py (data directory, folders,
-                           storage keys) · audit.py (run history) · migrate.py (copy a data directory into PostgreSQL)
-  jobs/                    schedule.py (recurrence, next run, relative dates) · runner.py (scheduler thread + worker
-                           pool) · store.py (schedules, runs, output files) · mailer.py (SMTP)
-  connectors/              mongodb.py (connection checks, run a pipeline) · sql.py (PostgreSQL, MySQL/MariaDB, SQL
-                           Server, Oracle: test, read-only run, Read Fields) · profiles.py (data adapters, their type
-                           and secrets) · mongo_fallback.py (in-process pipeline stages) · errors.py ·
-                           options.py (Advanced Connection Options: TLS files and SSH tunnel applied only where a
-                           connection opens, never in comparisons or summaries) · tunnel.py (paramiko SSH tunnels on
-                           127.0.0.1, host key checked against the trusted SHA256 fingerprint)
-  queries/mongo_query.py   Query parsing: Mongo shell / JSON / JS / Python, runCommand (as in .jrxml), $P{}, read-only checks
-  queries/sql_query.py     SQL report queries: one read-only statement, $P{} bound, $X{IN,…} lists, $P!{} refused
-  definitions.py           ParameterSpec, ReportDefinition, saved JSON → definition, repository loader, parameter values
-  mrd.py                   The .mrd file format
-  rendering/
-    engine.py              Design validation and the fill engine (PDF, pixel-perfect and table Excel/CSV)
-    outputs.py             Simple table outputs and render_report_output() (band design or simple table)
-  expressions/jexpr.py     Safe interpreter for the Java-like report expressions ($F{}, $P{}, $V{})
-  importers/jrxml.py       .jrxml report files → report definition + design
-  importers/supported.py   what a .jrxml or .pbit / .pbix import converts (the list, and a scan of one file)
-  analytics/               settings.py (ANALYTICS_* limits, data/analytics folder) · store.py
-                           (validation and CRUD of datasets, relationships, dashboards, import history) ·
-                           importer.py (run the dataset query, flatten records, write Parquet with DuckDB, read
-                           its columns) · engine.py (visual spec → checked, parameter-bound DuckDB SQL; joins over
-                           relationships; cross-filters; row and time limits) · refresher.py (background imports,
-                           scheduled refresh called from the job scheduler, recovery after a restart) ·
-                           bundle.py (a dashboard with its datasets as one .mdash file: export, check, install) ·
-                           powerbi.py (a .pbit template, or the report part of a .pbix → page bundles: tables, visuals, measures)
-  healthcheck.py           Container liveness probe
-```
-
-**How a request is served.** `make_app()` calls `create_context()` once: it reads the settings, prepares the data
-folder, logging and the admin token, and loads the repository into `reports_by_id`. `bind_services(ctx)` then puts
-every function of `services/` on `ctx` with `ctx` already filled in. Each router's `register(app, ctx)` takes the
-helpers it needs from `ctx` and adds its endpoints. Shared state (`reports_by_id`, `state`, `settings`) is changed in place, so every
-router sees the same objects. Lower layers (`storage`, `security`, `connectors`, `queries`, `definitions`,
-`rendering`) never import the routers or the context.
-
-**Rules**
-
-* A new endpoint goes into the router of its area; a helper used by several routers goes into a `services/`
-  module (first parameter `ctx`, listed in that module's `__all__`).
-* To replace a function in tests, patch it where it is defined, e.g. `monkeypatch.setattr(core.mongodb,
-  "MongoClient", Fake)` (`core` = `tests/service_names.py`). Call sites reach `MongoClient`, `_execute_report_pipeline` and `_append_report_audit`
-  through their module for exactly this reason.
-* `ruff check .` (undefined/unused names, imports) and `pytest` must pass; CI runs both.
-
-### 3.1 Responsibilities in more detail
-
-| Part | What it does | Why |
-|---|---|---|
-| Settings, data directory | `Settings.from_env()`, `data_directory()` (`REPORTING_DATA_DIR`) | Everything is configured with environment variables; data lives in one mountable folder |
-| Logs | Rotating `data/logs/service.log`, request logging middleware | Admins read logs on `/admin → Logs` without server access |
-| Access policy | Enabled areas (`REPORTING_ENABLED_AREAS`), admin IP allow-list, trusted proxies | The same image can run as a public runner or an internal designer instance |
-| Users and sessions | PBKDF2 password hashes in `users.json`, signed HttpOnly session cookie, roles viewer/designer/admin, lockout after failed logins | `/server` needs real, named user accounts |
-| Query parsing | Mongo shell / aggregation JSON / JavaScript / Python pipeline literal, the `runCommand` and `collectionName/findQuery` forms of `.jrxml` reports, `$P{}` → parameters, read-only stage check | Queries copied from existing `.jrxml` reports work unchanged; nothing in a query can write to the database |
-| Report definitions | `_dynamic_report()` turns saved JSON into a `ReportDefinition` (parameters, columns, pipeline builder); `discover_reports()` loads the repository | One validated, in-memory object per published report |
-| Connections | `load_connection_profiles()`, `_profile_credentials()`, `get_connection()` (cached `MongoClient`s) | Adapter names are public; URLs/passwords stay in `private_secrets.json` or environment variables |
-| Outputs | `render_report_output()` picks the band designer or the simple table output; subreport loader | `/generate`, `/server` and the admin "Run" share one code path |
-
-### 3.2 `rendering/engine.py` — filling and drawing a design
-
-* `validate_design(design, columns, parameter_names)` — the only gate for a design. It rebuilds every element
-  from an allow-list (types, sizes, colours, fonts, expressions, images ≤ 2.5 MB), so the renderer only ever
-  sees clean data. Unknown `$F/$P/$V` names are refused here, not at run time.
-* `_Render` — the fill engine (data rows in, laid-out pages out):
-  * rows → calculated fields → **dataset filter expression** → sort → groups;
-  * variables (Sum/Count/Average/Min/Max/First, reset per report or group);
-  * a section can have several bands: `bands.detail.more: [{height, elements, printWhenExpression}]` is Detail 2, 3… (the
-    same for Summary, Title, headers, footers and groups); each band may have its own `printWhenExpression`
-  * own fonts (`app/fonts.py`, TrueType files in the system database) and Urdu / Arabic text (`rendering/rtl.py` orders each
-    line, `rendering/shaping.py` joins letters with HarfBuzz by the font's own tables, Nastaliq too; without the `uharfbuzz`
-    package `rtl.py` joins Naskh letters itself)
-  * bands in the usual order (the same as in `.jrxml`): Background, Title, Page Header, Column Header, group headers, Detail, group
-    footers, Column Footer, Page Footer / Last Page Footer, Summary, No Data;
-  * report properties: When No Data Type, Title / Summary on a new page, Float column footer, Ignore pagination;
-  * stretch-with-overflow, Print When, Evaluation Time (two passes so "Page X of Y" and report totals are right);
-  * components that print many records — **Table, Crosstab, List, Subreport** — expand into rows, break
-    across pages and repeat their header.
-* Outputs: `render_design_pdf` (ReportLab), `render_grid_xlsx/csv` (pixel-perfect: every printed element in
-  its cell, merged, like a pixel-exact spreadsheet export), `render_design_xlsx/csv` in table mode (one row per record).
-
-### 3.3 `expressions/jexpr.py` — expressions
-
-A small tokenizer + parser + evaluator for the Java-like expressions that `.jrxml` reports use (`$F{A}.equals("x")`,
-`new SimpleDateFormat(...)`, ternaries, `DecimalFormat`, `Math`, `String` and `Date` methods). It never calls
-Python `eval`; unknown methods are errors. Used for text fields, Print When, filters, computed parameters.
-
-### 3.4 `importers/jrxml.py`
-
-Reads a `.jrxml` (bands, static/text fields, lines, rectangles, images, groups, variables, parameters,
-MongoDB query) and returns our report + design plus a list of warnings for what could not be converted.
-
-`importers/supported.py` keeps the list of what an import converts (*yes*, *partly* with a note, *no*), built from the
-importers' own tables (`jrxml.ELEMENTS`, `jrxml.BANDS`, `jrxml.CALC_MAP`, `powerbi.VISUAL_TYPES`, `powerbi.DECORATIVE`,
-`powerbi.DAX_AGG`), so changing an importer changes the list. `scan_jrxml` / `scan_dashboard` count what one file has;
-`/api/admin/jrxml/import` and `/api/analytics/powerbi/inspect` return that as `features`, and the Designer and
-Analytics show it before the import is applied (`frontend/src/shared/SupportedImports.jsx`). The whole lists:
-`GET /api/admin/jrxml/supported` (Designer) and `GET /api/analytics/powerbi/supported` (Analytics, with Designer or Admin).
-
-### 3.5 HTTP API (the routers)
-
-| Group | Paths | Who |
-|---|---|---|
-| Report access | `/generate/{ID}.{pdf,xlsx,csv}`, `/reports`, `/reports/connections/{id}/status` | Websites (signed link, `X-Report-Token`) or admin token |
-| Pages | `/login`, `/home`, `/designer`, `/server`, `/admin`, `/analytics`, `/ui` | Browser (signed in; each page needs its right) |
-| Designer workspace | `/api/admin/workspace…`, `/publish` | Designer or admin token |
-| Designer tools | `/api/admin/query/parse`, `/designer/render`, `/designer/validate`, `/drafts/preview`, `/drafts/run`, `/jrxml/import`, `/jrxml/supported`, `/api/admin/fonts…`, `/api/admin/patterns…` (saved format patterns, `app/patterns.py`) | Designer or admin token |
-| Repository (token) | `/api/admin/reports…`, `/api/admin/folders…` | Designer (read/save), admin (delete) |
-| Data sources | `/api/data-sources…` (older: `/api/admin/connections…`) | The right of their part (`services/adapter_areas.py`); Admin: all |
-| `/server` portal | `/api/server/login`, `/repository`, `/reports/{id}` (details, edit, copy, move, file, run), `/upload`, `/folders…`, `/connections` | Session cookie; viewer < designer < admin |
-| Administration | `/api/admin/users…`, `/logs…`, `/audit`, `/whoami` | Admin token |
-| Health | `/health`, `/ready` | Open (status only; details after sign-in) |
-| Analytics | `/api/analytics/info`, `/datasets…` (test, import, refresh, rows, refreshes), `/relationships…`, `/dashboards…` (+ `/file`, `/import`), `/powerbi/inspect`, `/powerbi/import`, `/query`, `/query-batch` | Session: Analytics right (datasets and the model also Designer or Admin) |
-| Server dashboards | `/api/server/dashboards/{id}` (+ `/query-batch`, `/file`, `/move`), `/api/server/dashboards/upload` | Session with the Report Server right; folder permissions |
-| Analytics administration | `/api/admin/analytics` (+ `/datasets/{id}/refresh`, `/schedule`, `DELETE /datasets/{id}`, `/dashboards/{id}/owner`, `/cleanup`) | Admin right |
-| Public analytics | `/api/v1/analytics/datasets`, `/dashboards…`, `/query`, `/datasets/{id}/refresh` | API key (its folders) |
-
----
-
-## 4. Frontend
-
-Built with Vite into `ui/app/` (`cd frontend && npm run build`). Four React pages (designer, `/server`, `/admin`,
-`/analytics`) share `ContextMenu`, `portal/Shell`, `shared/` (theme, nav bar, folder tiles, adapter logos) and the
-API helpers.
-
-### 4.1 Designer (`frontend/src`)
-
-| File | Responsibility |
+| File | What it holds |
 |---|---|
-| `App.jsx` | Layout (left: Repository explorer and Outline; tabs Setup / Design / Source / Preview; right: Palette and Properties — each panel shown or hidden on its own), keyboard shortcuts, dialogs, save / publish / open file |
-| `Ribbon.jsx` | The ribbon (File, Home, Insert, View…), panel toggles, theme panel |
-| `store.js` | Reducer: report fields, design, undo/redo history, selection, armed palette tool |
-| `designModel.js` | Pure functions on the design JSON: bands, elements, defaults, palette, rename/refactor |
-| `arrange.js` | Multi-select, align/distribute/size, clipboard, snapping and smart guides |
-| `templates.js`, `TemplateGallery.jsx` | Layout templates: blank, letter, table, form, certificate |
-| `Canvas.jsx` | Visual editor: bands, elements, drag/resize, rulers, guides, rubber band, arrange toolbar |
-| `panels.jsx` | Repository explorer trees (Workspace, Server, Data Adapters), Outline, Palette, adapter wizard |
-| `outlineActions.js` | Every right-click menu (report, band, element, parameter, field, variable, canvas) |
-| `Properties.jsx`, `ComponentProps.jsx` | Property tabs for the report, bands, elements and data components |
-| `query/` | Query page: `QueryHelper.jsx` + `queryHelper.js` (typed filters and drag & drop: a value keeps the type it has in the data, so `"123"` stays text), `Grid.jsx` and `DocViews.jsx` (Columns, Tree and JSON views of a result) |
-| `SetupForm.jsx`, `DatasetQueryDialog.jsx` | Report details, data adapter, query, fields, parameters, filter and sort |
-| `ComponentWizard.jsx`, `ExpressionEditor.jsx`, `PublishDialog.jsx` | Table/Crosstab/Subreport wizards, expression editor, publish |
-| `SourceView.jsx`, `mrd.js` | Source tab (definition as JSON, validated Apply) and the `.mrd` file format |
-| `Preview.jsx` | Runs the draft on a data adapter and shows/exports the result |
-| `api.js` | Fetch helper for `/api/admin/*` (session cookie) |
+| `engine.py` | the one name to import from: it names every part below (`from backend.app.rendering import engine`) |
+| `design_spec.py` | what a design may contain: band keys, element and dataset kinds, limits, fonts |
+| `markup.py` | rich text (HTML / styled) → a PDF paragraph or plain text |
+| `values.py` | `$F/$P/$V` tokens, `{= … }` formulas (AST-checked arithmetic only), number and date patterns, sample records |
+| `validate.py` | `validate_design()`: the only gate for a design (every element, band, dataset, join, hyperlink rebuilt from an allow-list) |
+| `pdf.py` | `_Render`, the fill engine, and `render_design_pdf` |
+| `tables.py` | CSV / Excel: one row per record (tabular), cell for cell like the PDF (grid), or both (mixed); formulas neutralised |
+| `outputs.py` | `render_report_output()`: a band design or a simple table, the one path for `/generate`, `/server` and Run |
+| `rtl.py` · `shaping.py` | Urdu / Arabic: line order and letter joining (HarfBuzz when installed) |
+| `spool.py` | very large CSV / Excel written to disk while the records are read |
 
-### 4.2 `/server` (`frontend/src/server`)
+The fill engine (`_Render`) works in this order:
+1. Records → calculated fields → the dataset filter → sort → groups.
+2. Variables (Sum / Count / Average / Min / Max / First, reset per report or group).
+3. Bands in the usual order: Background, Title, Page Header, Column Header, group headers, Detail, group footers,
+   Column Footer, Page / Last Page Footer, Summary, No Data. A section may have several bands, each with its own
+   *Print When*.
+4. Stretch, *Print When* and *Evaluation Time*. It makes two passes, so "Page X of Y" and report totals are right.
+5. Table, Crosstab, List and Subreport expand into rows, break across pages and repeat their header.
 
-`ServerApp` (folder tree, reports and dashboards, right-click menus, clipboard), `ResourcePanel` (Run · Overview ·
-Parameters · Data Source · Query · History · Versions · Schedules), `UploadDialog` (Add Resource: `.mrd`, `.jrxml`,
-`.mdash`), `DashboardViewer`, `PermissionsDialog`, `Schedules`, `RunPanel`, `serverApi` (cookie session).
+Expressions (`expressions/jexpr.py`) are a small tokenizer, parser and evaluator for the Java-like expressions of
+`.jrxml` reports: methods of `String`, `Date` and `Math`, ternaries, number and date formats. It never calls
+Python `eval`, and unknown methods are errors.
 
-### 4.3 `/admin` (`frontend/src/admin`)
+### 3.3 Start-up, requests and shut-down
 
-Overview, Users & rights, API keys (and embedding), Data sources, Analytics (datasets, schedules, owners, recent
-imports, disk use and limits), Branding, System database, Developer tools, Logs (service log, run log, audit trail).
+- **Start:** `make_app()` calls `create_context()` once. It reads the settings, prepares the data folder, logging
+  and the system database (upgrades take a backup first, see `db/recovery.py`), and loads the published reports
+  into `reports_by_id`.
+- **Shared helpers:** `bind_services(ctx)` puts every `services/` function on `ctx`. Each router's
+  `register(app, ctx)` takes what it needs and adds its endpoints.
+- **Lifespan (`context.py`):**
+  - on start: `flows.recover()` (marks flow runs that a restart cut off), the Analytics
+    recovery, the job runner (scheduler loop: schedules, dataset refreshes, schedule flows) and the monitor;
+  - on stop: the same in reverse, with `background.shutdown()` first (waiting work is dropped; a new app in the same process gets fresh pools).
+- **Requests:** handlers run in worker threads (`offload.ThreadedRoute`, `REPORTING_WORKER_THREADS`). Nothing slow
+  runs on the event loop.
+- **Several instances:**
+  - They share one system database; each reloads its report list when the repository revision changes.
+  - Turn the scheduler on in one instance only (`REPORTING_SCHEDULER=off` in the others).
+  - Events and background pools are per instance: an event is handled where it happened.
 
-### 4.4 `/analytics` (`frontend/src/analytics`)
+### 3.4 HTTP API (routers)
 
-`AnalyticsApp` (side list, `#dash/…`, `#ds/…`, `#model`, `#ml`, `#embed/…` addresses), `DatasetEditor` (source, test, import, column
-model, import history), `ModelView` (relationships), `Dashboard` (12-column grid, drag/resize, cross-filter chips,
-slicers), `VisualEditor` (visual type, fields wells, filters, format), `Visual` (ECharts 5 charts, KPI, table,
-slicer, map, ML; the validated palette for light and dark), `PowerBiImport` (the .pbit/.pbix dialog: pages, tables → datasets; `pbix.js` takes only the report part out of a .pbix in the browser),
-`worldMap.js` (country borders from world-atlas, loaded only for a map), `MlLab` / `MlSetup` / `MlResult` / `mlModels.js`
-(machine learning; the models are numpy code in `backend/app/analytics/ml.py`), `EmbedGuide`,
-`api.js` (fetch helper and the visual → query spec).
-
----
-
-## 5. The data model
-
-**Report definition** (what is saved, published and put in a `.mrd` file):
-
-```json
-{
-  "id": "BRANCH_REPORT", "title": "Branch report", "description": "", "folder": "Finance",
-  "connectionId": "default", "collection": "Orders",
-  "queryLanguage": "mongosh", "querySource": "db.Orders.aggregate([...])",
-  "parameters": [{ "name": "StartDate", "type": "date", "label": "Start date", "required": true }],
-  "columns": ["Branch", "Amount"],
-  "formats": ["pdf", "xlsx", "csv"], "defaultFormat": "pdf",
-  "design": {
-    "page": { "width": 595, "height": 842, "margins": {}, "sheetLayout": "grid", "whenNoDataType": "Auto" },
-    "calculatedFields": [], "groups": [], "variables": [], "sort": [], "filterExpression": "",
-    "bands": { "title": {"height": 50, "elements": []}, "detail": {}, "groupHeaders": {}, "groupFooters": {} }
-  }
-}
-```
-
-**`.mrd` file** = that JSON inside `<mongoReportDefinition version="1"><definition encoding="json">…</definition></mongoReportDefinition>`.
-The Source tab shows and edits exactly this JSON (pictures shortened to `@image:<id>`).
-
-*Why JSON and not JRXML?* The engine is our own, not the Java library that runs `.jrxml` files, so a JRXML we wrote could
-not be run there anyway and would hide features (subreports with their own query, pixel-perfect grid export) or
-lose ours. JRXML is supported **in** (import); `.mrd` is the native format and `.jrxml` stays an import format.
-
----
-
-## 6. Storage (`REPORTING_STORAGE`: `files`, `sql`, `mongodb` or `postgresql`)
-
-Two layers, both on the backend the client already has:
-
-* **Document store** — `storage/store.py` (`get_store()`): key → JSON document, binary file, folder or log line.
-  `files` = the data directory; `sql` = `storage/sql_store.py` (`rs_documents`, `rs_lines` on SQL Server, Oracle,
-  MySQL, PostgreSQL or SQLite through SQLAlchemy Core); `mongodb` = `storage/mongo_store.py` (`rs_documents`,
-  `rs_lines`, GridFS `rs_files` for files over 15 MB); `postgresql` = the older native tables.
-* **System database** — `backend/app/db/` (`get_records()`): typed records with the same fields everywhere
-  (`db/model.py`): `rs_report_runs` (one per execution) and `rs_audit_events` (append-only, hash chain).
-  Backends: `db/files.py` (JSON lines in `data/records/`), `db/sql.py` (numbered `MIGRATIONS`, `rs_schema_version`),
-  `db/mongo.py` (`$jsonSchema` validators, indexes, unique `seq`). `services/records.py` writes them
-  (`log_run`, `audit_event`).
-* **Monitoring** — `monitoring.py`: `METRICS` counts every run in `services/records.log_run` (channel, status,
-  duration, data source) and schedule e-mails / deliveries not sent (`jobs/runner.py`); `Monitor` (started in the
-  lifespan) checks the system database and the alert rules every minute, keeps firing alerts and their history, and
-  notifies by log, audit trail, e-mail and webhook. `routers/monitoring.py`: `/metrics` (Prometheus text),
-  `/api/admin/monitoring`; UI `admin/MonitoringTab.jsx`.
-* **Upgrades** — `db/recovery.py`: `upgrade_guard()` wraps the start-up work (context.py, setup.py,
-  reset_password.py): a new version or a pending schema step → backup `.zip` first, then `rs_upgrade_log` rows per
-  step (`apply_migrations` in `db/sql.py`) and per version; `python -m backend.app.db.recovery` status / backup / list /
-  verify / restore. Rehearsed on every backend in `tests/test_migration_recovery.py`.
-* **Typed entities** — `db/entities.py` (`get_entities()`): `rs_users`, `rs_api_keys`, `rs_folder_permissions`,
-  `rs_report_versions`, `rs_report_history`, `rs_job_schedules`, `rs_job_runs`, `rs_analytics_datasets`,
-  `rs_analytics_relationships`, `rs_analytics_dashboards`, `rs_analytics_refreshes` (SQL migration step 4, MongoDB
-  schema version 4) with real columns (composite keys, indexes; JSON kept as text so
-  `$match` keys survive; unknown fields in an `extra` column). `db/upgrade.py` moves the older JSON documents
-  into them at start-up (originals kept under `migrated/`). On SQL and MongoDB, `storage/routed.py` also
-  sends the document keys of reports (`reports/<folder>/<ID>.json` → `rs_reports`), drafts (`workspace/…` →
-  `rs_drafts`), folders (`rs_folders`) and data adapters (`connections.json` → `rs_data_sources`) to tables, so the
-  callers keep their keys; it moves the earlier documents once (`move_routed_documents`). Still documents: private
-  secrets, the repository revision and sign-in state (`meta/`), and run output files (`jobs/output/`).
-  `security/audit_trail.py` maps changing routes to audit actions.
-
-Rules that keep the backends interchangeable: ids (time-ordered, 32 hex) and timestamps (UTC, milliseconds) are
-made by the app; no stored procedures, triggers or vendor-only types; organisation, masking and the hash chain are
-done in Python; one write touches one row/document. `tests/test_system_db.py` runs the same tests on files, SQLite,
-MongoDB, PostgreSQL, MySQL, SQL Server and Oracle (the last four in CI).
-
-Several app instances can share one repository; each instance reloads its report list when the repository
-revision changes (`services/versions.refresh_if_changed`). Move an existing data directory with
-`python -m backend.app.storage.migrate --url <database URL>`.
-
-| Key | Content | In git? |
+| Area | Paths | Who may call |
 |---|---|---|
-| `reports/<folder>/<ID>.json` | Published reports (the server repository) | No |
-| `workspace/<folder>/<ID>.json` | Designer drafts (+ publish status) | No |
-| `folders.json` | Repository folder list | No |
-| `connections.json` | Data adapter names, folders, how to find their secrets | No |
-| `private_secrets.json` | Admin token (local use), adapter URLs/passwords | **Never** |
-| `users.json` | `/server` accounts (password hashes) | **Never** |
-| `history/<ID>.json` | What happened to each server report | No |
-| `versions/<ID>/<n>.json` | Every saved version of a server report (last 50) | No |
-| `jobs/schedules.json`, `jobs/runs.json`, `jobs/output/` | Schedules, background/scheduled runs, their files | No |
-| `meta/…` | Repository revision, signed-out sessions, failed sign-ins | No |
-| `api-keys.json` | API keys (SHA-256 of the secret only) | **Never** |
-| `records/` (files backend) | Run log and audit trail; in a database: `rs_report_runs`, `rs_audit_events` | No |
-| `audit/`, `logs/` | Older run history (read by the migration tool), service log (always a file) | No |
+| Pages | `/`, `/login`, `/home`, `/designer`, `/query`, `/server`, `/analytics`, `/admin`, `/ui` | signed in; each page needs its right |
+| Report access | `/generate/{ID}.{pdf,xlsx,csv}`, `/reports` | signed link, API key or admin token |
+| Public API v1 | `/api/v1/reports…`, `/api/v1/jobs…`, `/api/v1/analytics…`, `/api/v1/flows/{id}/trigger`, `/api/v1/openapi.json` | API key (its folders, addresses, rate limit) |
+| Designer | `/api/admin/workspace…`, `/api/admin/drafts…`, `/api/admin/designer/…`, `/api/admin/jrxml/…`, fonts, patterns, layouts | Designer right |
+| Repository | `/api/admin/reports…`, `/api/admin/folders…` | Designer (save), Admin (delete) |
+| Data sources | `/api/data-sources…` (older: `/api/admin/connections…`) | the right of their area; Admin: all |
+| Query | `/api/query/…`, saved queries | Query right |
+| Report Server | `/api/server/…` (repository, runs, schedules, versions, dashboards) | Report Server right; folder permissions |
+| Analytics | `/api/analytics/…` | Analytics right |
+| Administration | `/api/admin/users…`, `api-keys`, `automations`, `flows`, `monitoring`, `logs`, `limits`, system database, branding | Admin right |
+| Health | `/health`, `/ready` (status only), `/metrics` (Prometheus, `REPORTING_METRICS_TOKEN`) | open / metrics token |
 
-Writes go through `_write_json_atomically` (temp file + rename), so a crash never leaves half a file.
+### 3.5 Frontend
 
-**Many admins at once.** Accounts are written one at a time (`db/people.save_user` / `delete_user`: one row of
-`rs_users` and that user's rights) under one lock (`people.WRITE_LOCK`). Creating an account checks the name and
-saves it inside that lock, so the same name sent twice at once makes one account (409 for the rest). Sign-in and
-every request read only their own account (`people.find_user`), not the whole list. This was found by
-`tools/sanity_test.py setup`: when 1000 users were made 8 at a time, 7 lost their rights and one name could be made
-8 times, because every change wrote the whole list back from an older copy. Test: `tests/test_users_concurrency.py`.
+One Vite build (`cd frontend && npm run build` → `ui/app/`) with several pages. They share:
+- `portal/Shell.jsx`: the page frame, notices and dates;
+- `shared/`: the NavBar with day/night, themes, folders, data-source forms, the team bar, shortcuts and the
+  PixelFX look;
+- `api.js`: the fetch helper (sign-in cookie).
 
-**Nothing slow on the event loop.** Handlers run in worker threads (`offload.ThreadedRoute`, up to
-`REPORTING_WORKER_THREADS`, default 200; AnyIO's own 40 were all taken at 250 users). The HTTP middleware in
-`factory.py` runs on the event loop, so its storage work (the repository revision check, the audit event of a change)
-goes to a worker thread too. Audit events are appended one at a time per process (`db/base._AUDIT_LOCK`); the
-retry on a taken number is left for other instances. With 32 threads this went from 296 to 807 events a second, and
-the slowest one from 627 ms to 42 ms.
-
----
-
-## 7. Main flows
-
-1. **Design** → Setup (name → ID, adapter, query, *Read fields*) → choose a layout template or design freely
-   → **Save** writes `workspace/…` only.
-2. **Preview** → `/api/admin/drafts/preview` runs the draft's query (first 20 records) → `/designer/render` →
-   PDF in the viewer; Export uses the same data.
-3. **Publish** → the workspace JSON is validated and copied to `reports/<folder>/` → `reports_by_id` cache
-   updated → history `published`.
-4. **Run** (`/server`, `/generate`, admin Run) → parameters validated → pipeline built with the values →
-   MongoDB (read-only, row and time limits) → `render_report_output` → file + audit record.
-5. **Subreport** → while filling, the subreport element's parameter expressions are evaluated → the published
-   subreport runs its own query (cached per parameter set, ≤ 200 runs) → its bands are drawn in place.
-
----
-
-## 8. Security model (summary — details in DEPLOYMENT.md)
-
-* People sign in with named accounts and rights (Admin, Designer, Report Server, Analytics, Run reports; super
-  admins); systems use API keys (folders, IP, rate limit). The admin token is for automation and first setup only.
-* Sessions are HMAC-signed HttpOnly cookies (key: `REPORTING_SESSION_SECRET`, else
-  derived from the admin token), revoked on logout and password change.
-* Areas can be switched off per instance; admin pages can be limited to IP ranges.
-* Queries are parsed as data and checked to be read-only; expressions are interpreted, never executed.
-* Secrets never leave the server (adapter pages show "URL saved", not the URL) and never enter git.
-
----
-
-## 9. SQL data adapters (PostgreSQL, MySQL/MariaDB, SQL Server, Oracle)
-
-PostgreSQL (driver: psycopg 3) works like this:
-
-| Piece | Where | What it does |
+| Page | Folder | Main files |
 |---|---|---|
-| Adapter type | `connections.json` `type: "postgresql"`; URL in `private_secrets.json` | Wizard: host, port, database, user, password, SSL → `postgresql://…`; Test runs `SELECT version()` |
-| Query language `sql` | `queries/sql_query.py` | One statement starting with SELECT / WITH / VALUES / TABLE; data-changing words, `INTO` and row locks refused; `$P{x}` → bound value; `$X{IN, col, P}` / `$X{NOTIN, …}` → `col = ANY(list)` (empty list = no filter); `$P!{}` refused |
-| Running | `connectors/sql.py` `run_query` | `default_transaction_read_only=on`, `read_only=True`, `statement_timeout` = `REPORT_MAX_TIME_MS`, at most `REPORT_MAX_ROWS` (+1 to detect "too many"); Decimal/UUID/time values made plain |
-| Read Fields | `POST /api/admin/query/fields` → `describe` | `SELECT * FROM (<query>) LIMIT 0` with NULL parameters: column names, no rows |
-| Run path | `services/runs.run_report_rows` | SQL report → SQL adapter; Mongo report → Mongo adapter; a mismatch is a clear 422. `/generate`, `/server`, preview, subreports all use it |
-| Errors | `ConnectorQueryError` | Designers see the database message (password removed); `/generate` callers see a generic 503 and the log has the details |
+| Designer | `src/` | `App.jsx` (layout, tabs Setup / Design / Source / Preview), `Ribbon.jsx`, `store.js` (state, undo), `designModel.js` (pure design functions), `Canvas.jsx`, `Properties.jsx`, `SetupForm.jsx`, `TableEditor.jsx`, `Preview.jsx` |
+| Report Server | `src/server/` | `ServerApp.jsx` (folders, reports, dashboards), resource panel, schedules, uploads, permissions |
+| Query | `src/query/` | `QueryApp.jsx`, typed filters, result grid and document views |
+| Analytics | `src/analytics/` | datasets, model, dashboards (12-column grid, cross-filters), visuals (ECharts), ML |
+| Admin | `src/admin/` | one tab per file: Overview, Users & rights, API keys, Automations, Flows, API & Postman, Data sources, Analytics, System database, Limits, Monitoring, Name & look, Logs |
+| Home | `src/home/` | what each right offers, recent work |
 
-Safety is two layers: the query check, and the read-only transaction in the database (a write that slips past the
-check — e.g. `nextval()` — is still refused; the tests prove it on a real PostgreSQL in CI). Give the adapter a
-database user with SELECT rights only.
+### 3.6 Storage (`REPORTING_STORAGE`: `files`, `sql`, `mongodb` or `postgresql`)
 
-MySQL / MariaDB, SQL Server and Oracle are in the same module (one `Dialect` each):
+There are two layers, both on the backend the customer already has:
 
-| Kind | Driver | URL | Read-only / time limit | Read Fields |
-|---|---|---|---|---|
-| `mysql` | PyMySQL | `mysql://` or `mariadb://user:pw@host:3306/db[?ssl=true]` | `START TRANSACTION READ ONLY`, `max_execution_time` (MariaDB: `max_statement_time`) | `… LIMIT 0` |
-| `sqlserver` | pymssql | `sqlserver://user:pw@host:1433/db` (SQL login) | no read-only mode in SQL Server: every query is **rolled back**; `LOCK_TIMEOUT` + query timeout | `TOP 0` (WITH / ORDER BY: runs the query, reads no row) |
-| `oracle` | python-oracledb (thin) | `oracle://user:pw@host:1521/service_name` | `SET TRANSACTION READ ONLY`, `call_timeout` | `… WHERE 1 = 0` |
+- **Document store** (`storage/store.py`, `get_store()`): key → JSON document, file, folder or log line.
+  `storage/routed.py` sends reports, drafts, folders and data sources to real tables on SQL and MongoDB.
+- **System database** (`db/`): typed records with the same fields everywhere.
+  - The run log `rs_report_runs` and the audit trail `rs_audit_events` (append-only, hash chain).
+  - Entities: users and rights, API keys, permissions, versions, history, schedules, runs, Analytics, secrets,
+    automations and their deliveries, flows and flow runs.
 
-Placeholders follow the driver: `%(name)s` (psycopg, PyMySQL, pymssql) or `:name` (Oracle); `$X{IN, …}` becomes
-`col = ANY(array)` on PostgreSQL and `col IN (:a, :b, …)` elsewhere (at most 1000 values). CI tests MySQL on a real
-server (`MYSQL_TEST_URL`); SQL Server and Oracle are tested with stand-in drivers.
+Rules that keep the backends interchangeable:
+- The app makes the ids (time-ordered) and the timestamps (UTC, milliseconds).
+- No stored procedures, triggers or vendor-only types.
+- One write touches one row or document.
+- `tests/test_system_db.py` runs the same tests on files, SQLite, MongoDB, PostgreSQL, MySQL, SQL Server and Oracle.
 
-### 9.1 More data sources (`connectors/sources.py`)
+Upgrades: `db/recovery.py` takes a backup `.zip` before a new version or schema step, and logs every step in
+`rs_upgrade_log`. Commands: `python -m backend.app.db.recovery status | backup | list | verify | restore`.
 
-The same read-only SQL and `$P{…}` / `$X{IN …}` parameters work on these too, so reports, Analytics datasets, the
-Query workspace (SQL tab, builder, examples) and ETL pipelines need nothing of their own:
+### 3.7 Data sources (read-only, always)
 
-| Kind | How it is read | Read-only |
+| Kind | How it is read | Why nothing can change |
 |---|---|---|
-| `mariadb` | PyMySQL (`mariadb://…`) | as MySQL |
-| `snowflake` | snowflake-connector-python (`snowflake://user:pw@account/DB/SCHEMA?warehouse=…&role=…`) | `STATEMENT_TIMEOUT_IN_SECONDS`, never committed; give a SELECT-only role |
-| `clickhouse` | HTTP(S) port, `{name:Type}` parameters | `readonly=2` (the server refuses writes), `max_execution_time` |
-| `elasticsearch` | the SQL API `/_sql`, `?` parameters, pages by cursor | read by nature |
-| `redis` | SCAN + HGETALL / GET (read commands only); each key prefix becomes a DuckDB table (`user:1` → `user`) | nothing is written to Redis |
-| `sqlite`, `duckdb` | an uploaded database file, opened read-only | `mode=ro` / `read_only=True` |
-| `files` | uploaded CSV, TSV, Excel (each sheet), JSON / NDJSON, Parquet → Parquet tables in `sources/<id>/` | DuckDB in-process |
-| `gsheets` | a Sheet shared as "Anyone with the link" (Excel export, every tab a table), read again after 5 minutes | DuckDB in-process |
+| MongoDB | aggregation pipelines parsed as data | `$out`, `$merge`, `$where`, `$function` and system collections are refused |
+| PostgreSQL, MySQL / MariaDB, SQL Server, Oracle, Snowflake | one SELECT, `$P{}` bound by the driver | read-only transaction (SQL Server: rolled back), statement time-out, row limit |
+| ClickHouse, Elasticsearch | their HTTP SQL APIs, through `outbound.open_url` | `readonly=2` / read by nature; no metadata address, no redirects |
+| Redis | SCAN and read commands only | nothing is written |
+| SQLite, DuckDB, files (CSV, Excel, JSON, Parquet), Google Sheets | DuckDB in-process | `enable_external_access = false`: a query cannot read other files of the server |
 
-DuckDB runs with `enable_external_access = false`, only the source's own cache folder in `allowed_directories`, and
-`lock_configuration = true`: a query cannot read other files of the server (`read_csv('…')`, `read_text`, a path in
-FROM). Uploads: `POST /api/data-sources/{id}/files` `{kind, name, file: base64}` (100 MB each, 40 files), `GET` lists
-the files and tables, `DELETE …/files/{name}`; `POST /api/data-sources/sheet {link}` reads a Sheet now.
-Tests: `tests/test_more_sources.py` (Redis, ClickHouse and Elasticsearch with stand-ins).
+Each data source belongs to one area (Designer, Query, Report Server, Analytics). Its secrets stay in the secrets
+table and pages show "URL saved", never the URL. The SSH tunnel and TLS options apply only where a connection opens.
 
-## 10. Sub-datasets and the Table editor (`Dataset1` and the "Table" tab)
+### 3.8 Automations and flows
 
-`design.datasets = [{ name, connectionId, queryLanguage, collection, querySource, fields, parameters }]`
-(Dataset and Query → **Datasets** tab). A Table or Crosstab gets `datasetName` and `datasetParameters` (expressions
-in the report's scope, like a dataset run in `.jrxml`); a dataset parameter without a value takes the report parameter of
-the same name. The query is checked like a report query when publishing (`definitions.compile_dataset`) and runs
-through `services/runs.dataset_loader` (cached per parameter set, at most 200 runs, read-only as always). Without an
-adapter the designer preview shows sample records; a failing dataset prints its error in place of the table.
+- **Automations** (`automations.py`, Admin → Automations): an event → a signed webhook to n8n, Zapier, Make or an
+  own server. Each automation has its own secret, events, folders and delivery log. Guide: `docs/AUTOMATIONS.md`.
+- **Flows** (`flows.py`, Admin → Flows):
+  - A trigger: by hand, a schedule, an event, or another tool with an API key.
+  - Up to 20 steps: run a report, check a value, send an e-mail, call a signed webhook.
+  - Values are filled by `{{look-ups}}` only.
+  - Reports run as the administrator who saved the flow. When an API key starts it, only reports in that key's
+    folders run.
+  - Flow-run reports do not start event flows again.
+  - Guide: `docs/FLOWS.md`.
 
-Double-clicking a Table opens the **Table editor** (`TableEditor.jsx`): Column Header / Detail / Column Footer cells
-side by side, click to edit, drag a column edge to resize, add / move / delete columns, pick the dataset and map its
-parameters.
+### 3.9 Security model (details: DEPLOYMENT.md, docs/SECURITY_TESTING.md)
 
----
+- **Who calls:**
+  - People sign in with named accounts and rights (Admin, Designer, Query, Report Server, Analytics, Run reports;
+    super admins).
+  - Systems use API keys (folders, addresses, expiry, rate limit).
+  - The admin token is for automation and first setup only.
+- **Sign-in:** sessions are HMAC-signed `HttpOnly`, `SameSite=Strict` cookies, revoked on sign-out and password
+  change. Failed sign-ins lock the account and the computer for a while.
+- **Every response:** CSP (the site's own scripts only), `X-Frame-Options`, `nosniff`, `Referrer-Policy`.
+  Embeds allow framing only by the key's origins.
+- **Areas:** each can be switched off per instance; admin pages can be limited to IP ranges.
+- **Outgoing calls:** through `security/outbound.py` (§1.3).
+- **Secrets:** they never leave the server and never enter git. They are encrypted at rest with
+  `REPORTING_SECRETS_KEY`.
 
-## 11. Not built yet
+### 3.10 Main flows
 
-* `/metrics` (Prometheus) and alerting: today there are logs, `/health` and `/ready`.
-* List and Chart elements on a sub-dataset; column groups in the Table editor.
+1. **Design:**
+   - Setup: name → ID, data source, query, *Read fields*.
+   - Then choose a layout, or design freely.
+   - **Save** writes only the workspace.
+2. **Preview:** the draft's query runs (first records), then the design is drawn as a PDF in the viewer.
+3. **Publish:**
+   - The draft is validated and copied to the server folder, and `reports_by_id` is updated.
+   - It is recorded in the history, and the event `report.published` is published.
+4. **Run** (`/server`, `/generate`, API, schedule, flow):
+   - Parameters are checked, then the query runs read-only with the values bound.
+   - `render_report_output` makes the file.
+   - The run is logged, and the event `report.run.*` is published.
+5. **Subreport:** while filling, its parameter expressions are evaluated. The published subreport runs its own query
+   (cached per parameter set, at most 200 runs) and is drawn in place.
+
+### 3.11 Not built yet
+
+- List and Chart elements on a sub-dataset; column groups in the Table editor.
+- Events and background pools shared across instances (today each instance handles its own). This belongs to the
+  scale topic, still open.

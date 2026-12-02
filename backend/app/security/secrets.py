@@ -68,6 +68,8 @@ def _from_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
     cipher = _cipher()
     out: dict[str, Any] = {"admin_token": "", "mongo_connections": {}}
     delivery: dict[str, dict[str, dict[str, Any]]] = {}
+    automation: dict[str, dict[str, Any]] = {}
+    flow: dict[str, dict[str, Any]] = {}
     plain = False
     for row in rows:
         value = _open(row, cipher)
@@ -79,8 +81,16 @@ def _from_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
         elif row["ownerType"] == "schedule_target" and "/" in row["ownerId"]:
             job, target = row["ownerId"].split("/", 1)
             delivery.setdefault(job, {}).setdefault(target, {})[row["secretName"]] = value
+        elif row["ownerType"] == "automation":
+            automation.setdefault(row["ownerId"], {})[row["secretName"]] = value
+        elif row["ownerType"] == "flow":
+            flow.setdefault(row["ownerId"], {})[row["secretName"]] = value
     if delivery:
         out["delivery_secrets"] = delivery
+    if automation:
+        out["automation_secrets"] = automation
+    if flow:
+        out["flow_secrets"] = flow
     out["admin_token"] = str(out.get("admin_token") or "").strip()
     if plain and cipher is not None:
         _save_private_secrets(out)               # first start with a key: encrypt what was stored in plain text
@@ -135,6 +145,11 @@ def _wanted_rows(payload: dict[str, Any]) -> dict[tuple[str, str, str], Any]:
                 for target, fields in (targets or {}).items() if isinstance(targets, dict) else ():
                     for field, item in (fields or {}).items() if isinstance(fields, dict) else ():
                         wanted[("schedule_target", f"{job}/{target}", str(field))] = item
+        elif name in ("automation_secrets", "flow_secrets"):
+            owner_type = "automation" if name == "automation_secrets" else "flow"
+            for owner_id, fields in (value or {}).items():
+                for field, item in (fields or {}).items() if isinstance(fields, dict) else ():
+                    wanted[(owner_type, str(owner_id), str(field))] = item
         elif value not in (None, ""):
             wanted[(SYSTEM, SERVICE, str(name))] = value
     return wanted
