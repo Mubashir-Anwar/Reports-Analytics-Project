@@ -45,7 +45,8 @@ npm run dev     # http://localhost:5173, API calls proxied to 127.0.0.1:8000
 npm run build
 ```
 
-Checks (CI runs the same): `ruff check .` and `python -m pytest -q`.
+Checks (CI runs the same): `ruff check .`, then `pytest -m "not integration"` (no services) and `pytest -m integration`
+(database servers): setup, groups, the per-test time limit and the CI record in [docs/TESTING.md](docs/TESTING.md).
 
 ## Project layout
 
@@ -74,6 +75,7 @@ data/               Runtime data (local only: never in git or the image)
 | Document | For |
 |---|---|
 | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | Everyone who uses the product: what each part does, where and why (Home, Query, Designer, Analytics, Server, Admin) |
+| [docs/TESTING.md](docs/TESTING.md) | Developers: running the unit, integration and browser tests locally and how CI records them |
 | [docs/TECHNICAL_GUIDE.md](docs/TECHNICAL_GUIDE.md) | Developers: each part defined (code, API, storage, rights), with the dashboard filters and looks |
 | [docs/pdf/](docs/pdf/) | Every document as a PDF (cover, contents, page numbers), and `Analysis_Handbook.pdf` with all of them. Rebuild with `python tools/docs_to_pdf.py` after changing a document |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Backend and frontend teams: every part, why it exists and how the parts work together |

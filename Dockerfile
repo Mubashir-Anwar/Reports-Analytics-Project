@@ -54,7 +54,7 @@ COPY postman ./postman
 # First sign-in: docker exec <container> python -m backend.app.setup (an admin for 24 hours). Data sources are added in the product.
 # The folders are made here so a new volume on any of them belongs to the service's user.
 RUN useradd --system --uid 10001 --no-create-home reporting \
- && mkdir -p /data/analytics /data/exports && chown -R reporting /data
+ && mkdir -p /data/analytics /data/exports /data/pyjobs && chown -R reporting /data && chmod 0777 /data/pyjobs
 USER reporting
 VOLUME ["/data"]
 EXPOSE 8000

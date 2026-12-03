@@ -84,3 +84,15 @@ def test_compose_has_web_and_worker_roles_sharing_the_export_folder():
     assert "REPORTING_ROLE: web" in text and "REPORTING_ROLE: worker" in text
     assert "REPORTING_EXPORT_DIR: /data/exports" in text and "- exports:/data/exports" in text
     assert "replicas: ${WEB_INSTANCES:-2}" in text
+
+
+def test_compose_runs_python_scripts_in_an_isolated_runner():
+    text = (ROOT / "deploy" / "docker-compose.yml").read_text(encoding="utf-8")
+    runner = text.split("  python-runner:\n", 1)[1].split("\n  proxy:", 1)[0]
+    for line in ("network_mode: none", "read_only: true", 'user: "65534:65534"', 'cap_drop: ["ALL"]',
+                 "no-new-privileges:true", "pids_limit:", "mem_limit:", "- pyjobs:/data/pyjobs"):
+        assert line in runner, line
+    # nothing secret reaches it: no app environment, no system database, no keys
+    assert "<<: *app-env" not in runner and "STORAGE_URL" not in runner and "SECRET" not in runner
+    assert "REPORTING_PYTHON_RUNNER: service" in text and 'REPORTING_PYTHON_REQUIRE_ISOLATION: "true"' in text
+    assert "/data/pyjobs" in (ROOT / "Dockerfile").read_text(encoding="utf-8")

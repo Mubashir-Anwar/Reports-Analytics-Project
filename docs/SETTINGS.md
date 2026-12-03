@@ -134,13 +134,23 @@ ANALYTICS_MIN_REFRESH_MINUTES=15
 ANALYTICS_PYTHON_TIMEOUT_SECONDS=120
 ANALYTICS_PYTHON_MEMORY_MB=2048
 ANALYTICS_PYTHON_MAX_ROWS=1000000
+# CPU time one script may use (empty = the time limit, 0 = none), the largest result it may write (MB, 0 = none), and
+# scripts running at the same time on this instance (more wait for a place, up to the time limit).
+ANALYTICS_PYTHON_CPU_SECONDS=
+ANALYTICS_PYTHON_MAX_OUTPUT_MB=512
+ANALYTICS_PYTHON_AT_ONCE=2
 # A memory limit that cannot be set stops the script (fail-closed); ANALYTICS_PYTHON_MEMORY_MB=0 runs without one.
 # docker: every script in a container of its own (no network, read-only, memory and CPU caps, no privileges, an
 # unprivileged user; only its work folder is mounted). The image needs Python with pandas, numpy, scikit-learn and
 # scipy; the service's own image works. REPORTING_PYTHON_DOCKER is the command (docker, podman …).
 # bwrap: Linux, every script in a bubblewrap sandbox (no network, only Python's folders and its own folder visible;
 # REPORTING_PYTHON_BWRAP is the command). off: Python scripts are switched off.
+# service: the python-runner service runs every script (its own container in compose: no network, read-only, no
+# secrets, capped); REPORTING_PYTHON_SPOOL is the job folder both see. REPORTING_PYTHON_REQUIRE_ISOLATION=true: a
+# script never runs as a plain child process, and does not run at all while no runner answers (fail-closed).
 REPORTING_PYTHON_RUNNER=process
+REPORTING_PYTHON_SPOOL=
+REPORTING_PYTHON_REQUIRE_ISOLATION=false
 REPORTING_PYTHON_IMAGE=
 REPORTING_PYTHON_DOCKER=docker
 # Result cache of dashboard visuals: seconds an answer is kept and how many answers (0 = off). A dataset refresh is
