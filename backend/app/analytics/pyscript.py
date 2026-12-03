@@ -9,8 +9,13 @@ limit and a memory limit; it never sees the service's settings or files. Only ac
 Python right may run scripts (routers/analytics.py), and every run is in the audit trail.
 
     ANALYTICS_PYTHON_TIMEOUT_SECONDS   a script is stopped after this (default 120)
-    ANALYTICS_PYTHON_MEMORY_MB         memory one script may use (default 2048; 0 = no limit)
+    ANALYTICS_PYTHON_MEMORY_MB         memory one script may use (default 2048; 0 = no limit). A limit that cannot be
+                                       set stops the script (fail-closed)
     ANALYTICS_PYTHON_MAX_ROWS          most rows a script reads from one dataset and returns (default 1,000,000)
+    REPORTING_PYTHON_RUNNER            process (default) | docker: every script in a container of its own
+    REPORTING_PYTHON_IMAGE             the image for docker (Python with pandas, numpy, scikit-learn, scipy; the
+                                       service's own image works). The work folder is mounted; nothing else is
+    REPORTING_PYTHON_DOCKER            the docker command (default "docker"; e.g. podman)
 """
 from __future__ import annotations
 
@@ -103,6 +108,33 @@ def depends_on(item: dict[str, Any], find: Callable[[str], dict[str, Any] | None
     return found
 
 
+def runner() -> str:
+    value = os.getenv("REPORTING_PYTHON_RUNNER", "process").strip().lower() or "process"
+    if value not in ("process", "docker"):
+        raise ValueError("REPORTING_PYTHON_RUNNER must be process or docker")
+    return value
+
+
+def docker_command(work: Path, name: str) -> list[str]:
+    """One script in a container of its own: no network, a read-only file system except the work folder, memory and
+    CPU caps, no extra privileges, an unprivileged user. Only the work folder and the sandbox program are mounted."""
+    image = os.getenv("REPORTING_PYTHON_IMAGE", "").strip()
+    if not image:
+        raise ValueError("REPORTING_PYTHON_RUNNER=docker needs REPORTING_PYTHON_IMAGE (an image with Python, pandas, numpy, "
+                         "scikit-learn and scipy, e.g. the service's own image)")
+    megabytes, threads = memory_mb(), str(settings.threads())
+    command = [os.getenv("REPORTING_PYTHON_DOCKER", "docker").strip() or "docker", "run", "--rm", "--name", name,
+               "--network", "none", "--read-only", "--tmpfs", "/tmp:rw,size=64m", "--pids-limit", "64",
+               "--cpus", threads, "--security-opt", "no-new-privileges", "--cap-drop", "ALL", "--user", "65534:65534",
+               "-v", f"{work}:/work:rw", "-v", f"{SANDBOX}:/sandbox/pysandbox.py:ro", "-w", "/work"]
+    if megabytes:
+        command += ["--memory", f"{megabytes}m", "--memory-swap", f"{megabytes}m"]
+    for key, value in {"PYTHONIOENCODING": "utf-8", "OMP_NUM_THREADS": threads, "OPENBLAS_NUM_THREADS": threads,
+                       "MKL_NUM_THREADS": threads, "LOKY_MAX_CPU_COUNT": threads, "PYTHONHASHSEED": "0"}.items():
+        command += ["-e", f"{key}={value}"]
+    return [*command, image, "python", "-I", "-X", "utf8", "/sandbox/pysandbox.py", "/work"]
+
+
 def _environment() -> dict[str, str]:
     """An almost empty environment: nothing of the service's (passwords, keys, connection strings) is passed on."""
     keep = {name: os.environ[name] for name in ("SYSTEMROOT", "SystemRoot", "WINDIR", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE")
@@ -146,14 +178,28 @@ def execute(script: str, frames: list[dict[str, Any]], work: Path) -> dict[str, 
         item["frame"].to_pickle(work / name)
         files.append({"file": name, "name": str(item["name"]), "id": str(item["id"])})
     (work / "script.py").write_text(script, encoding="utf-8")
-    (work / "job.json").write_text(json.dumps({"inputs": files, "maxRows": limit, "memoryMb": memory_mb(),
+    in_container = runner() == "docker"
+    # in a container the memory cap is the container's (--memory); the program inside does not set its own
+    (work / "job.json").write_text(json.dumps({"inputs": files, "maxRows": limit, "memoryMb": 0 if in_container else memory_mb(),
                                                "preload": list(PRELOAD)}), encoding="utf-8")
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    name = f"rs-py-{os.getpid()}-{int(time.time() * 1000)}"
+    if in_container:
+        os.chmod(work, 0o777)                            # the container's unprivileged user writes the result here
+        for item in work.iterdir():
+            os.chmod(item, 0o644)
+        command, environment = docker_command(work, name), {**os.environ}
+    else:
+        command, environment = [sys.executable, "-I", "-X", "utf8", str(SANDBOX), str(work)], _environment()
     try:
-        process = subprocess.run([sys.executable, "-I", "-X", "utf8", str(SANDBOX), str(work)], cwd=work, env=_environment(),
-                                 stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout_seconds(), creationflags=flags)
+        process = subprocess.run(command, cwd=work, env=environment, stdin=subprocess.DEVNULL, capture_output=True,
+                                 timeout=timeout_seconds(), creationflags=flags)
     except subprocess.TimeoutExpired:
+        if in_container:                                 # the docker command ended; the container must end too
+            subprocess.run([command[0], "kill", name], capture_output=True, timeout=30, creationflags=flags, check=False)
         raise ValueError(f"The script ran longer than {timeout_seconds()} s (ANALYTICS_PYTHON_TIMEOUT_SECONDS) and was stopped") from None
+    except FileNotFoundError:
+        raise ValueError(f"REPORTING_PYTHON_RUNNER=docker: the command {command[0]!r} was not found on this server") from None
     report_file = work / "result.json"
     if not report_file.exists() or report_file.stat().st_size > 2_000_000:
         detail = process.stderr.decode("utf-8", "replace").strip().splitlines()[-1:] if process.stderr else []

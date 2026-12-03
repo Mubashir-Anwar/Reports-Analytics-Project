@@ -44,6 +44,8 @@ jobs:
       MONGO_TEST_URL: mongodb://127.0.0.1:27017
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the whole history, for the key scan below
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -51,6 +53,8 @@ jobs:
           cache-dependency-path: |
             requirements-dev.txt
             constraints.txt
+      - name: No keys, tokens or passwords in any commit
+        run: python tools/secret_scan.py --history
       # the exact versions the Docker image ships (constraints.txt): an update pull request is tested with its new versions
       - run: pip install -r requirements-dev.txt -c constraints.txt
       - name: Lint (undefined/unused names, imports)

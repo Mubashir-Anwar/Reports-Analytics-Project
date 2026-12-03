@@ -36,6 +36,9 @@ REPORTING_ADMIN_ALLOWED_IPS=
 # Reverse proxies whose X-Forwarded-For header is trusted for the caller IP (empty = use the direct peer).
 # Example behind nginx on the same machine: REPORTING_TRUSTED_PROXIES=127.0.0.1
 REPORTING_TRUSTED_PROXIES=
+# Behind Cloudflare: the header that carries the visitor's IP (read only from a trusted proxy above).
+# deploy/docker-compose.cloudflare.yml sets it. Example: REPORTING_CLIENT_IP_HEADER=cf-connecting-ip
+REPORTING_CLIENT_IP_HEADER=
 
 # ------------------------------------------------------------------ report access (/generate, /reports)
 # required (default): a signed link, the X-Report-Token header or the admin token is needed.
@@ -127,6 +130,17 @@ ANALYTICS_MIN_REFRESH_MINUTES=15
 ANALYTICS_PYTHON_TIMEOUT_SECONDS=120
 ANALYTICS_PYTHON_MEMORY_MB=2048
 ANALYTICS_PYTHON_MAX_ROWS=1000000
+# A memory limit that cannot be set stops the script (fail-closed); ANALYTICS_PYTHON_MEMORY_MB=0 runs without one.
+# docker: every script in a container of its own (no network, read-only, memory and CPU caps, no privileges, an
+# unprivileged user; only its work folder is mounted). The image needs Python with pandas, numpy, scikit-learn and
+# scipy; the service's own image works. REPORTING_PYTHON_DOCKER is the command (docker, podman …).
+REPORTING_PYTHON_RUNNER=process
+REPORTING_PYTHON_IMAGE=
+REPORTING_PYTHON_DOCKER=docker
+# Result cache of dashboard visuals: seconds an answer is kept and how many answers (0 = off). A dataset refresh is
+# never answered from the cache (the key names the dataset's file). Measure with: python tools/analytics_benchmark.py
+ANALYTICS_QUERY_CACHE_SECONDS=300
+ANALYTICS_QUERY_CACHE_ENTRIES=200
 # Pipelines (the "Pipelines (ETL)" right): longest time one pipeline run may take.
 ANALYTICS_PIPELINE_TIMEOUT_SECONDS=900
 
@@ -136,6 +150,10 @@ REPORTING_STORAGE=files
 REPORTING_STORAGE_URL=
 # The organisation ID written on every row of the system database.
 REPORTING_ORG_ID=
+# Where calls per minute per API key are counted, the same for every instance: redis://host:6379/0 (Redis), db (the
+# system database above), memory (this instance only). Empty = db with a shared system database, memory with files.
+# A store that cannot be reached does not stop calls: that instance counts on its own meanwhile (the log says so).
+REPORTING_RATE_STORE=
 
 # ------------------------------------------------------------------ web address, cookies and sessions
 # The address people use, for links in e-mails (password links). Empty = no such links are sent.

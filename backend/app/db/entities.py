@@ -357,6 +357,12 @@ FLOW_RUNS = Entity("flow_runs", {
     "instance": ("str", 64, False),          # the server process that runs it (a restart marks its own unfinished runs)
 }, key=("runId",), indexes=(("flowId",),), table_name="flow_runs")
 
+RATE_HITS = Entity("rate_hits", {
+    # one row per API call in the last minute, so every instance counts the same calls (security/rate_store.py)
+    "id": ("str", 40, True), "orgId": ("str", 64, True), "keyId": ("str", 64, True),
+    "at": ("int", None, True),               # milliseconds since 1970 (the clock every instance shares)
+}, key=("id",), indexes=(("keyId",),), table_name="rate_hits")
+
 V2_STEP2 = (USERS_V2, USER_RIGHTS, USER_GROUPS, USER_GROUP_MEMBERS, FOLDER_ACCESS, PASSWORD_RESETS,
             API_KEYS_V2, API_KEY_FOLDERS, API_KEY_NETWORKS)
 
@@ -364,7 +370,7 @@ ENTITIES = (USERS, API_KEYS, FOLDER_PERMISSIONS, REPORT_VERSIONS, REPORT_HISTORY
             REPORTS, DRAFTS, FOLDERS, DATA_SOURCES,
             ANALYTICS_DATASETS, ANALYTICS_RELATIONSHIPS, ANALYTICS_DASHBOARDS, ANALYTICS_REFRESHES, ANALYTICS_QUERIES, SAVED_QUERIES, REPORT_LAYOUTS,
             *V2_STEP1, *V2_STEP2, SECRETS, SCHEDULES, SCHEDULE_TARGETS, RUN_FILES, RUN_DELIVERIES,
-            AUTOMATIONS, AUTOMATION_DELIVERIES, FLOWS, FLOW_RUNS)
+            AUTOMATIONS, AUTOMATION_DELIVERIES, FLOWS, FLOW_RUNS, RATE_HITS)
 
 
 # ------------------------------------------------------------------ record <-> stored values

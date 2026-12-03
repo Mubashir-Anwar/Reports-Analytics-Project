@@ -661,6 +661,7 @@ REPORTING_DATA_DIR=./data python -m backend.app.storage.migrate --url postgresql
 | `REPORTING_MAX_BODY_MB` | `25` | Larger request bodies get 413 |
 | `REPORTING_HSTS` | `false` | Send Strict-Transport-Security on HTTPS (directly or via a trusted proxy) |
 | `REPORTING_TRUSTED_PROXIES` | — | Proxies whose `X-Forwarded-For` / `X-Forwarded-Proto` are believed |
+| `REPORTING_CLIENT_IP_HEADER` | — | Behind Cloudflare: `cf-connecting-ip`, the visitor's IP (only from a trusted proxy) |
 | `REPORTING_SECURE_COOKIES` | `false` | Session cookie only over HTTPS (set `true` behind an HTTPS proxy) |
 
 ### Folders every instance must share
@@ -691,6 +692,20 @@ images; blob frames for the PDF preview), `X-Frame-Options: SAMEORIGIN`, `X-Cont
 **Data adapters for SQL databases.** Give each adapter a database user that can only `SELECT`. PostgreSQL, MySQL and
 Oracle queries run in a read-only transaction; SQL Server has no such mode, so every query is rolled back after it
 is read — a SELECT-only login is the real protection there.
+
+### Behind Cloudflare (`deploy/docker-compose.cloudflare.yml`)
+
+A Cloudflare Tunnel (`cloudflared`, Cloudflare's open-source connector) carries visitors from Cloudflare to nginx.
+The server then opens no port to the internet, and Cloudflare's WAF, DDoS protection and rate rules sit in front of
+the service. The file's comments list the three steps (make a tunnel, add the public hostname, start the stack
+with both compose files). It closes nginx's ports and sets `REPORTING_CLIENT_IP_HEADER=cf-connecting-ip`.
+Sign-in locks, API rate limits, the admin IP allowlist and the audit log then see the visitor's own address.
+
+- Without the tunnel (Cloudflare proxying to an open port), allow only Cloudflare's address ranges on ports 80/443
+  in the firewall. Otherwise a visitor can go around Cloudflare and send any `CF-Connecting-IP` they like.
+- Cloudflare's own rules are an extra layer. The service still checks every sign-in, right and rate limit itself.
+- Check from outside that the origin answers only through the tunnel (`tools/flan_scan.py`, see
+  `docs/SECURITY_TESTING.md`).
 
 ## Keeping the data safe (security checklist)
 

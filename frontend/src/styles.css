@@ -1212,8 +1212,17 @@ kbd { font: 11.5px ui-monospace, monospace; background: var(--bg); border: 1px s
 .design-pane { position: relative; }
 .canvas-scroll { background-color: var(--desk); background-image: radial-gradient(var(--desk-dot) 1px, transparent 1px); background-size: 22px 22px; padding-bottom: 80px; }
 .canvas-scroll .page, .canvas-scroll .sheet { animation: nl-rise .5s var(--ease) both; }
-.zoom-pill { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 20; display: flex; align-items: center; gap: 2px; padding: 4px;
-  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-pill); box-shadow: var(--shadow); }
+/* Zoom pill (CanvasChrome.jsx ZoomPill): bottom-right, away from the page; faint and small while idle; pin / drag */
+.zoom-pill { position: absolute; right: 18px; bottom: 16px; z-index: 20; display: flex; align-items: center; gap: 2px; padding: 4px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-pill); box-shadow: var(--shadow);
+  transition: opacity .25s, box-shadow .25s; }
+.zoom-pill.quiet { opacity: .55; box-shadow: none; }
+.zoom-pill.quiet .zp-more { display: none; }
+.zoom-pill .zp-grip { min-width: 18px; padding: 0 4px; color: var(--muted); cursor: grab; touch-action: none; }
+.zoom-pill .zp-grip:active { cursor: grabbing; }
+.zoom-pill .zp-grip:hover, .zoom-pill .zp-grip:active { transform: none; }
+.zoom-pill .zp-pin { color: var(--muted); }
+.zoom-pill .zp-pin.on { background: var(--tint-b); color: var(--tint-b-tx); }
 .zoom-pill button { height: 32px; min-width: 32px; padding: 0 8px; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--text); font: inherit; font-size: 15px;
   cursor: pointer; transition: background .15s, transform .2s var(--spring); }
 .zoom-pill button:hover { background: var(--soft); transform: translateY(-2px); }
@@ -1226,6 +1235,7 @@ kbd { font: 11.5px ui-monospace, monospace; background: var(--bg); border: 1px s
   .panel-rail button { width: 44px; font-size: 0; gap: 0; padding: 8px 0; }
   .zoom-pill .zp-flag:not(.on) { display: none; }
 }
+@media (prefers-reduced-motion: reduce) { .zoom-pill { transition: none; } }
 @media (max-width: 1100px) { .panel-rail { display: none; } }
 
 /* ---------- new look: Data screen, step 1 of a new report (DataStart.jsx) ---------- */

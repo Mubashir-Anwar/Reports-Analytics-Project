@@ -7,12 +7,20 @@ dataset with a SQL Server one.
 
 Every query has a memory limit (ANALYTICS_MEMORY_LIMIT; DuckDB spills to disk beyond it), a thread limit, a time
 limit (ANALYTICS_QUERY_TIMEOUT_SECONDS, then it is interrupted) and a row limit (ANALYTICS_QUERY_MAX_ROWS).
+
+Result cache: a visual's answer is kept in memory for ANALYTICS_QUERY_CACHE_SECONDS (default 300; 0 = off), at most
+ANALYTICS_QUERY_CACHE_ENTRIES answers (default 200), each at most CACHE_MAX_ROWS rows. The key is the SQL with its
+parameters, and the SQL names the Parquet file of every dataset it reads; a refresh writes a new file, so it never
+answers from old data. Saved DAX / SQL queries (queries.py) are not cached.
 """
 from __future__ import annotations
 
+import json
+import os
 import re
 import threading
 import time
+from collections import OrderedDict
 from datetime import date, datetime, time as clock_time
 from decimal import Decimal
 from typing import Any
@@ -411,6 +419,63 @@ def _execute(con: Any, sql: str, params: list[Any]) -> list[tuple]:
         timer.cancel()
 
 
+CACHE_MAX_ROWS = 20_000
+_CACHE: OrderedDict[str, tuple[float, list[tuple]]] = OrderedDict()
+_CACHE_LOCK = threading.Lock()
+_CACHE_STATS = {"hits": 0, "misses": 0}
+
+
+def _cache_setting(name: str, default: int, high: int) -> int:
+    try:
+        return max(0, min(high, int(os.getenv(name, str(default)))))
+    except ValueError:
+        return default
+
+
+def cache_seconds() -> int:
+    return _cache_setting("ANALYTICS_QUERY_CACHE_SECONDS", 300, 86_400)
+
+
+def cache_entries() -> int:
+    return _cache_setting("ANALYTICS_QUERY_CACHE_ENTRIES", 200, 10_000)
+
+
+def clear_cache() -> None:
+    with _CACHE_LOCK:
+        _CACHE.clear()
+        _CACHE_STATS.update(hits=0, misses=0)
+
+
+def cache_stats() -> dict[str, int]:
+    with _CACHE_LOCK:
+        return {**_CACHE_STATS, "entries": len(_CACHE)}
+
+
+def _cached_execute(con: Any, sql: str, params: list[Any]) -> tuple[list[tuple], bool]:
+    """(rows, from the cache?) for a visual's SQL (it names its Parquet files, so a refresh is a new key).
+    con may be a function that opens the connection: then a cached answer opens none (that is most of its cost)."""
+    seconds, size = cache_seconds(), cache_entries()
+    if not seconds or not size:
+        return _execute(con() if callable(con) else con, sql, params), False
+    key = sql + "\x00" + json.dumps(params, default=str)
+    now = time.monotonic()
+    with _CACHE_LOCK:
+        found = _CACHE.get(key)
+        if found and now - found[0] < seconds:
+            _CACHE.move_to_end(key)
+            _CACHE_STATS["hits"] += 1
+            return found[1], True
+        _CACHE.pop(key, None)
+        _CACHE_STATS["misses"] += 1
+    rows = _execute(con() if callable(con) else con, sql, params)
+    if len(rows) <= CACHE_MAX_ROWS:
+        with _CACHE_LOCK:
+            _CACHE[key] = (now, rows)
+            while len(_CACHE) > size:
+                _CACHE.popitem(last=False)
+    return rows, False
+
+
 def row_limit(visual: dict[str, Any]) -> int:
     if visual.get("ml"):
         return ml.MAX_ROWS
@@ -480,7 +545,12 @@ def run(visuals: list[dict[str, Any]], dashboard_filters: list[dict[str, Any]] |
     """Answer several visuals with one DuckDB connection (a dashboard asks for all its visuals at once).
     A visual that fails gets {"error": "…"}; the others still get their rows."""
     results = []
-    con = importer.connect()
+    opened: list[Any] = []
+
+    def con() -> Any:               # opened at the first visual the cache cannot answer
+        if not opened:
+            opened.append(importer.connect())
+        return opened[0]
     try:
         for visual in visuals:
             started = time.monotonic()
@@ -488,7 +558,7 @@ def run(visuals: list[dict[str, Any]], dashboard_filters: list[dict[str, Any]] |
             plans: list[Plan] = []
             try:
                 sql, params, columns, ignored = compile_query(visual, own, plan_out=plans)
-                rows = _execute(con, sql, params)
+                rows, cached = _cached_execute(con, sql, params)
             except AmbiguousPath as exc:
                 results.append({"error": str(exc), "ambiguous": {"dataset": exc.dataset, "options": exc.options}})
                 continue
@@ -506,9 +576,11 @@ def run(visuals: list[dict[str, Any]], dashboard_filters: list[dict[str, Any]] |
             limit = row_limit(visual)
             results.append({"columns": columns, "rows": [[json_value(value) for value in row] for row in rows[:limit]],
                             "rowCount": min(len(rows), limit), "truncated": len(rows) > limit,
-                            "ignoredFilters": ignored, "durationMs": int((time.monotonic() - started) * 1000), **joined})
+                            "ignoredFilters": ignored, "durationMs": int((time.monotonic() - started) * 1000),
+                            **({"cached": True} if cached else {}), **joined})
     finally:
-        con.close()
+        for connection in opened:
+            connection.close()
     return results
 
 

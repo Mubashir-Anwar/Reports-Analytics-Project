@@ -14,7 +14,6 @@ import hmac
 import logging
 import re
 import secrets
-import threading
 import time
 from datetime import datetime, timezone
 from typing import Any
@@ -135,9 +134,7 @@ def key_for_owner(key_id: str) -> dict[str, Any] | None:
     return item
 
 
-# ------------------------------------------------------------------ requests per minute, per key (this instance)
-_HITS: dict[str, list[float]] = {}
-_HITS_LOCK = threading.Lock()
+# ------------------------------------------------------------------ requests per minute, per key (every instance: rate_store.py)
 
 
 def rate_limit(item: dict[str, Any]) -> int:
@@ -150,18 +147,8 @@ def rate_limit(item: dict[str, Any]) -> int:
 
 def over_limit(item: dict[str, Any]) -> int:
     """0 when the call may go ahead, else the seconds to wait (sliding one-minute window; limit 0 = off)."""
-    limit = rate_limit(item)
-    if not limit:
-        return 0
-    now = time.monotonic()
-    with _HITS_LOCK:
-        hits = [moment for moment in _HITS.get(item["id"], []) if now - moment < 60]
-        if len(hits) >= limit:
-            _HITS[item["id"]] = hits
-            return max(1, int(60 - (now - hits[0])) + 1)
-        hits.append(now)
-        _HITS[item["id"]] = hits
-    return 0
+    from backend.app.security import rate_store  # noqa: PLC0415
+    return rate_store.hit(item["id"], rate_limit(item))
 
 
 def link_secret() -> str:
