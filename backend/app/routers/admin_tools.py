@@ -5,6 +5,7 @@
   * POST /api/admin/system-db/switch      copy the current data there and save the choice (.env); used after a restart
   * GET  /api/branding                    the product name and tagline (public: the sign-in page shows them)
   * PUT  /api/admin/branding              rename the product (super admin)
+  * PUT  /api/admin/ui-style              the default page style (PixelFX, Studio, Bold) for users without their own
   * GET  /api/admin/capacity              how busy the report server is: places in use, waiting, turned away; limits
   * GET  /api/admin/postman/collection.json, /api/admin/postman/environment.json   the Postman files for this server
 
@@ -18,7 +19,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 
-from backend.app import branding, limits
+from backend.app import branding, limits, ui_style
 from backend.app.constants import PROJECT_ROOT
 from backend.app.logs import LOG
 from backend.app.storage import switch
@@ -46,7 +47,21 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
 
     @app.get("/api/branding")
     def get_branding() -> dict[str, str]:
-        return branding.branding()
+        return {**branding.branding(), "style": ui_style.default_style()}
+
+    @app.put("/api/admin/ui-style")
+    async def put_ui_style(request: Request) -> dict[str, Any]:
+        """{"style": "pixelfx" | "studio" | "bold"}: the style of every page for users who did not pick their own."""
+        require_admin(request)
+        ctx.require_json_request(request)
+        payload = await json_body(request)
+        before = ui_style.default_style()
+        try:
+            style = ui_style.save_default(payload.get("style"))
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        ctx.audit_event(request, "ui_style.default_changed", style, {"before": before, "after": style})
+        return {"style": style, "styles": list(ui_style.STYLES)}
 
     @app.get("/brand/logo", include_in_schema=False)
     def brand_logo() -> Response:

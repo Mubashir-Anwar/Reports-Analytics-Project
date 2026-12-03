@@ -1,4 +1,5 @@
 @import './pixelfx.css';
+@import './ui-styles.css';
 /* Design tokens shared by the designer, /server and /admin. Light and dark themes; the page follows the system
    setting unless the user picked one (html[data-theme="light" | "dark"], see shared/theme.js). */
 :root {

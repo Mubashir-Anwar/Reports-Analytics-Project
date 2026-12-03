@@ -184,7 +184,30 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
             row = people.find_user_row(str(session["username"]))
             if row is not None:
                 view["recoveryCodesLeft"] = recovery.codes_state(row["userId"])["left"]
+        from backend.app import ui_style  # noqa: PLC0415
+        try:
+            view["style"] = ui_style.user_style(str(session.get("username") or ""))   # None: the admin's default
+        except Exception:  # noqa: BLE001 - the page style must never stop the menu from loading
+            view["style"] = None
+        view["defaultStyle"] = ui_style.default_style()
         return view
+
+    @app.put("/api/server/me/style")
+    async def server_my_style(request: Request) -> dict[str, Any]:
+        """{"style": "pixelfx" | "studio" | "bold" | ""}: this user's own page style ("" = the admin's default)."""
+        from backend.app import ui_style  # noqa: PLC0415
+        session = current_session(request)
+        if session is None:
+            raise HTTPException(status_code=401, detail="Sign in first")
+        require_json_request(request)
+        payload = await json_body(request)
+        try:
+            style = ui_style.save_user_style(str(session.get("username") or ""), payload.get("style"))
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        except LookupError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from None
+        return {"style": style, "defaultStyle": ui_style.default_style()}
 
     def samples_only(used: set[str]) -> set[str]:
         """The Analytics samples folder, when nothing but the demo dashboards is in it: the Server does not show it."""

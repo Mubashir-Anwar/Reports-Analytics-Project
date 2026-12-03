@@ -397,6 +397,12 @@ DEPLOY_STARTS = Entity("deploy_starts", {
     "secretsChanged": ("json", None, False),
 }, key=("startId",), indexes=(("server", "startedAt"),), table_name="deploy_starts")
 
+USER_SETTINGS = Entity("v2_user_settings", {
+    # a user's own choices that follow them to every browser (ui_style.py: the page style), one row per setting
+    "userId": ("str", 32, True), "settingName": ("str", 40, True), "orgId": ("str", 64, True),
+    "value": ("str", 200, False), "updatedAt": ("time", None, False),
+}, key=("userId", "settingName"), table_name="user_settings")
+
 # ---- scale: several instances behind one load balancer (cluster.py, services/deliveries.py, jobs/runner.py)
 SERVICE_INSTANCES = Entity("service_instances", {
     # one row per running instance, written every few seconds (its heartbeat): role and what it is doing
@@ -441,7 +447,7 @@ ENTITIES = (USERS, API_KEYS, FOLDER_PERMISSIONS, REPORT_VERSIONS, REPORT_HISTORY
             ANALYTICS_DATASETS, ANALYTICS_RELATIONSHIPS, ANALYTICS_DASHBOARDS, ANALYTICS_REFRESHES, ANALYTICS_QUERIES, SAVED_QUERIES, REPORT_LAYOUTS,
             *V2_STEP1, *V2_STEP2, SECRETS, SCHEDULES, SCHEDULE_TARGETS, RUN_FILES, RUN_DELIVERIES,
             AUTOMATIONS, AUTOMATION_DELIVERIES, FLOWS, FLOW_RUNS, RATE_HITS, API_KEY_SCOPES, RATE_DAYS,
-            RECOVERY_CODES, PASSWORD_HISTORY, DEPLOY_STARTS,
+            RECOVERY_CODES, PASSWORD_HISTORY, DEPLOY_STARTS, USER_SETTINGS,
             SERVICE_INSTANCES, WORK_QUEUE, WORK_RUNNING, LEASES, DELIVERY_TICKETS)
 
 

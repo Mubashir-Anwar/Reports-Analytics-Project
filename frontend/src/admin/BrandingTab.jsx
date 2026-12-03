@@ -6,6 +6,7 @@ import { request } from '../api.js';
 import { refreshBrand } from '../shared/brand.js';
 import { Logo } from '../shared/NavBar.jsx';
 import { LookPanel } from '../shared/ThemeMenu.jsx';
+import { StyleChoices } from '../shared/StyleMenu.jsx';
 
 const MAX_LOGO_KB = 300;
 const LOGO_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'];
@@ -16,6 +17,29 @@ const readAsDataUrl = (file) => new Promise((resolve, reject) => {
   reader.onerror = () => reject(new Error('The picture could not be read'));
   reader.readAsDataURL(file);
 });
+
+/** The style of every page for people who did not pick their own (any admin may set it). */
+function DefaultStyleCard({ notify, initial }) {
+  const [style, setStyle] = useState(initial || 'pixelfx');
+  const [busy, setBusy] = useState(false);
+  const pick = async (id) => {
+    if (busy || id === style) return;
+    setBusy(true);
+    try {
+      const value = await request('/api/admin/ui-style', { method: 'PUT', body: { style: id } });
+      setStyle(value.style);
+      window.ReportingLook?.syncStyle({ defaultStyle: value.style });
+      notify(`Default style: ${window.ReportingLook?.STYLES.find((s) => s.id === value.style)?.label || value.style}. People who did not pick their own see it on their next page.`, 'ok');
+    } catch (error) { notify(error.message, 'error'); } finally { setBusy(false); }
+  };
+  return (
+    <section className="card wide-card style-default-card" aria-busy={busy}>
+      <div className="card-head"><div><p className="eyebrow">Everyone</p><h2>Default style</h2></div></div>
+      <p className="muted">The look of every page (sign-in page included) for people who did not choose their own with the Style button in the top bar. Each style works by day and by night.</p>
+      <StyleChoices value={style} onPick={pick} showDefault={false} />
+    </section>
+  );
+}
 
 export default function BrandingTab({ who, notify }) {
   const [form, setForm] = useState(null);
@@ -101,6 +125,7 @@ export default function BrandingTab({ who, notify }) {
         <p className="muted">Each person picks their own theme (kept in their browser): also from the palette button in the top bar, and in the Designer under View → Theme.</p>
         <div className="lk-inline"><LookPanel /></div>
       </section>
+      <DefaultStyleCard notify={notify} initial={saved?.style} />
     </div>
   );
 }

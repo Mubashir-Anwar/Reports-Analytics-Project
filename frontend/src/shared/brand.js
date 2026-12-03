@@ -39,7 +39,7 @@ function publish(value) {
 export function refreshBrand() {
   loading = fetch('/api/branding', { credentials: 'same-origin' })
     .then((response) => (response.ok ? response.json() : null))
-    .then((value) => { if (value) publish(value); return BRAND; })
+    .then((value) => { if (value) { window.ReportingLook?.syncStyle({ defaultStyle: value.style }); publish(value); } return BRAND; })
     .catch(() => BRAND);
   return loading;
 }

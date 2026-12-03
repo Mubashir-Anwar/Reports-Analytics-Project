@@ -9,9 +9,29 @@ export function getMe() {
   if (!mePromise) {
     mePromise = fetch('/api/server/me', { credentials: 'same-origin', cache: 'no-store' })
       .then((response) => (response.ok ? response.json() : null))
+      .then((me) => { syncMyStyle(me); return me; })
       .catch(() => null);
   }
   return mePromise;
+}
+
+/** The page style follows the user: their own choice from the server ("" = the admin's default). A temporary setup
+ * account has no row on the server, so its choice stays in this browser only. */
+function syncMyStyle(me) {
+  const look = window.ReportingLook;
+  if (!me || !look?.syncStyle) return;
+  look.syncStyle(me.temporary || !('style' in me) ? { defaultStyle: me.defaultStyle } : { own: me.style || '', defaultStyle: me.defaultStyle });
+}
+
+/** Keep the user's page style on the server ('' = back to the default) and show it at once. */
+export async function saveMyStyle(style) {
+  window.ReportingLook?.saveStyle(style);
+  const me = await getMe();
+  if (!me || me.temporary) return;
+  try {
+    await fetch('/api/server/me/style', { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ style }) });
+  } catch { /* offline: this browser keeps it; the next sign-in shows the server's choice */ }
+  mePromise = Promise.resolve({ ...me, style: style || null });
 }
 
 export function useMe() {
