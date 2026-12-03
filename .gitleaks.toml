@@ -1,0 +1,19 @@
+# gitleaks (https://github.com/gitleaks/gitleaks): the default rules, minus the known example values of this repo.
+# Checked by hand on 2026-12-03: none of these is a real secret. tools/secret_scan.py runs the same idea in CI.
+#   gitleaks git .  --redact --log-opts="--all"     (every commit)
+#   gitleaks dir .  --redact                        (the files as they are now)
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Test fixtures and documented placeholders"
+regexTarget = "line"                     # the regexes below are matched against the whole line
+paths = [
+  '''^tests/''',                         # test passwords, fake keys the secret scanner is tested with
+  '''^ui/app/assets/.*\.js$''',          # the built frontend: the curl examples below, minified
+]
+regexes = [
+  '''YOUR_API_KEY''',                    # placeholder in the embed guide's curl example
+  '''PASSWORD_ALPHABET''',               # the letters new passwords are made of (backend/app/routers/users.py)
+]

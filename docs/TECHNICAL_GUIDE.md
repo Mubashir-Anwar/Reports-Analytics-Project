@@ -291,7 +291,7 @@ versions and shares them.
 |---|---|---|
 | Overview | `monitoring.py` | health and counts |
 | Users & rights | `users.py`, `accounts.py` | bulk add from pasted cells; passwords PBKDF2-SHA256 (600 000 iterations); a lock after failed sign-ins |
-| API keys | `api_keys.py` | folders, addresses, expiry, rate limit |
+| API keys | `api_keys.py` (`/api/admin/api-keys`; own keys at `/api/account/api-keys`) | owner, scopes, folders, addresses, expiry e-mail, rate limit, daily quota (`rate_store.day_hit`), rotation with grace, usage |
 | Automations | `automations.py` (route + `backend/app/automations.py`) | signed webhooks per event; [AUTOMATIONS.md](AUTOMATIONS.md) |
 | Flows | `flows.py` | trigger + up to 20 steps; [FLOWS.md](FLOWS.md) |
 | API & Postman | `public_api.py` | `postman/` collection |

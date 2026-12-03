@@ -296,10 +296,10 @@ def remove_rules_under(folder: str) -> None:
 
 
 # ------------------------------------------------------------------ API keys
-def _key_record(row: dict[str, Any], folders: list[str], networks: list[str]) -> dict[str, Any]:
+def _key_record(row: dict[str, Any], folders: list[str], networks: list[str], scopes: list[str] | None = None) -> dict[str, Any]:
     record = {name: value for name, value in row.items() if name not in ("apiKeyId", "keyHash", "isDisabled")}
     record.update({"id": row["apiKeyId"], "hash": row["keyHash"], "disabled": bool(row.get("isDisabled")),
-                   "folders": sorted(folders), "allowedIps": networks})
+                   "folders": sorted(folders), "allowedIps": networks, "scopes": sorted(scopes) if scopes else None})
     return record
 
 
@@ -313,13 +313,17 @@ def load_keys() -> list[dict[str, Any]]:
     networks: dict[str, list[str]] = {}
     for row in db.find(ent.API_KEY_NETWORKS):
         networks.setdefault(row["apiKeyId"], []).append(row["ipRange"])
-    return [_key_record(row, folders.get(row["apiKeyId"], []), networks.get(row["apiKeyId"], [])) for row in db.find(ent.API_KEYS_V2)]
+    scopes: dict[str, list[str]] = {}
+    for row in db.find(ent.API_KEY_SCOPES):
+        scopes.setdefault(row["apiKeyId"], []).append(row["scope"])
+    return [_key_record(row, folders.get(row["apiKeyId"], []), networks.get(row["apiKeyId"], []), scopes.get(row["apiKeyId"]))
+            for row in db.find(ent.API_KEYS_V2)]
 
 
 def put_key(record: dict[str, Any]) -> None:
     db = _db()
     key_id = record["id"]
-    row = {name: value for name, value in record.items() if name not in ("id", "hash", "disabled", "folders", "allowedIps")}
+    row = {name: value for name, value in record.items() if name not in ("id", "hash", "disabled", "folders", "allowedIps", "scopes")}
     db.put(ent.API_KEYS_V2, {**row, "apiKeyId": key_id, "keyHash": record["hash"], "isDisabled": bool(record.get("disabled"))})
     wanted_folders = {_folder_id(str(path).strip("/"), create=True) for path in record.get("folders") or [] if str(path).strip("/")}
     have = {row["folderId"] for row in db.find(ent.API_KEY_FOLDERS, {"apiKeyId": key_id})}
@@ -333,12 +337,18 @@ def put_key(record: dict[str, Any]) -> None:
         db.delete(ent.API_KEY_NETWORKS, key_id, value)
     for value in wanted_networks - have:
         db.put(ent.API_KEY_NETWORKS, {"apiKeyId": key_id, "ipRange": value})
+    wanted_scopes = set(record.get("scopes") or [])        # none = a key from before scopes: it may do everything
+    have = {row["scope"] for row in db.find(ent.API_KEY_SCOPES, {"apiKeyId": key_id})}
+    for value in have - wanted_scopes:
+        db.delete(ent.API_KEY_SCOPES, key_id, value)
+    for value in wanted_scopes - have:
+        db.put(ent.API_KEY_SCOPES, {"apiKeyId": key_id, "scope": value})
 
 
-def touch_key(key_id: str, when: str) -> None:
+def touch_key(key_id: str, when: str, address: str | None = None) -> None:
     row = _db().get(ent.API_KEYS_V2, key_id)
     if row is not None:
-        _db().put(ent.API_KEYS_V2, {**row, "lastUsedAt": when})
+        _db().put(ent.API_KEYS_V2, {**row, "lastUsedAt": when, **({"lastIp": address} if address else {})})
 
 
 def save_keys(keys: list[dict[str, Any]]) -> None:
@@ -349,6 +359,7 @@ def save_keys(keys: list[dict[str, Any]]) -> None:
             db.delete(ent.API_KEYS_V2, row["apiKeyId"])
             db.delete_where(ent.API_KEY_FOLDERS, {"apiKeyId": row["apiKeyId"]})
             db.delete_where(ent.API_KEY_NETWORKS, {"apiKeyId": row["apiKeyId"]})
+            db.delete_where(ent.API_KEY_SCOPES, {"apiKeyId": row["apiKeyId"]})
     for item in keys:
         put_key(item)
 

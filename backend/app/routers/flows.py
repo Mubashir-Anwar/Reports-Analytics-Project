@@ -154,7 +154,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
     @app.post("/api/v1/flows/{flow_id}/trigger", status_code=202, tags=["Public API v1"])
     async def v1_flow_trigger(flow_id: str, request: Request) -> JSONResponse:
         """Start a flow whose trigger is "webhook", with an API key that flow allows. The JSON body is {{trigger.body}}."""
-        ctx.require_report_access(request)
+        ctx.require_report_access(request, scope="flows")
         scope = getattr(request.state, "report_scope", None)
         if scope is None or scope[0] != "key":
             raise HTTPException(status_code=403, detail="Flows are started with an API key: send the X-API-Key header")

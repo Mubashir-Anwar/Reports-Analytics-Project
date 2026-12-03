@@ -179,7 +179,7 @@ def _index_name(table: str, fields: tuple[str, ...]) -> str:
     full = f"ix_{table}_{'_'.join(_snake(f) for f in fields)}"
     name = full[:30]
     if _INDEX_NAMES.get(name, full) != full:
-        name = f"{full[:21]}_{hashlib.sha1(full.encode()).hexdigest()[:8]}"
+        name = f"{full[:21]}_{hashlib.sha1(full.encode(), usedforsecurity=False).hexdigest()[:8]}"
     _INDEX_NAMES[name] = full
     return name
 
@@ -203,6 +203,7 @@ ENTITY_MIGRATIONS: list[tuple[int, str, Any]] = [
     (9, "schema v2: schedules, schedule_targets", _create_entities),
     (10, "schema v2: run_files, run_deliveries", _create_entities),
     (11, "automations, flows and API rate-limit hits (shared by every instance)", _create_entities),
+    (12, "API keys: scopes and calls per day (daily quota)", _create_entities),
 ]
 
 _ENGINES: dict[str, sa.Engine] = {}

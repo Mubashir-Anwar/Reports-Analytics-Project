@@ -40,9 +40,11 @@ def publish(client, report_id, folder, parameters=()):
 # ------------------------------------------------------------------ pages
 def test_signed_out_pages_go_to_sign_in(client):
     client.cookies.clear()
-    for page in ("/designer", "/admin", "/query", "/analytics"):
+    for page in ("/designer", "/query", "/analytics"):
         response = client.get(page, follow_redirects=False)
         assert response.status_code == 303 and response.headers["location"] == f"/login?next=%2F{page[1:]}"
+    hidden, missing = client.get("/admin", follow_redirects=False), client.get("/no-such-page", follow_redirects=False)
+    assert hidden.status_code == missing.status_code == 404 and hidden.content == missing.content   # /admin looks like nothing
     assert client.get("/login").status_code == 200
     assert client.get("/server").status_code == 200                  # the sign-in form
 

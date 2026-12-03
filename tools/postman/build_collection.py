@@ -351,6 +351,11 @@ req("Create API key", "POST", "/api/admin/api-keys", body={"name": "Postman site
     save={"apiKey": "pm.response.json().secret", "apiKeyId": "pm.response.json().key.id"})
 req("List API keys", "GET", "/api/admin/api-keys")
 req("Set its rate limit", "PUT", "/api/admin/api-keys/{{apiKeyId}}", body={"ratePerMinute": 600})
+req("Daily quota", "PUT", "/api/admin/api-keys/{{apiKeyId}}", body={"quotaPerDay": 10000})
+req("Usage (calls per day)", "GET", "/api/admin/api-keys/{{apiKeyId}}/usage?days=30")
+req("Rotate (old secret works 24 h)", "POST", "/api/admin/api-keys/{{apiKeyId}}/rotate", body={"graceHours": 24},
+    save={"apiKey": "pm.response.json().secret"})
+req("My own API keys (signed-in user)", "GET", "/api/account/api-keys")
 
 folder("11 Report access (website, token)")
 req("Reports (admin token)", "GET", "/reports", auth="admin")

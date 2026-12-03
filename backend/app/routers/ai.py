@@ -149,7 +149,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
     def mcp_caller(request: Request) -> tools.Caller:
         if not ai_settings.load()["mcpServer"]:
             raise HTTPException(status_code=404, detail="The MCP server is off (Admin → AI)")
-        access = ctx.require_report_access(request)          # API key (its folders, rate limit, addresses) or a sign-in
+        access = ctx.require_report_access(request, scope="mcp")         # API key (its folders, rate limit, addresses) or a sign-in
         scope = getattr(request.state, "report_scope", None)
         if scope and scope[0] == "key":
             return tools.Caller.of_key(request, scope[1])

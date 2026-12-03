@@ -24,6 +24,7 @@ from backend.app.logs import LOG
 from backend.app.mrd import parse_report_definition_xml, render_report_definition_xml
 from backend.app.security import permissions, shared_state
 from backend.app.security.access import client_address, enabled_areas
+from backend.app.security.headers import is_https
 from backend.app.security.users import (
     check_user_password,
     derived_role,
@@ -152,7 +153,8 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
                                  "superAdmin": super_admin,
                                  "mustChangePassword": bool(user.get("mustChangePassword")),
                                  "replacedOther": {"by": previous["agent"], "seconds": shared_state.grace_seconds()} if previous else None})
-        secure = request.url.scheme == "https" or os.getenv("REPORTING_SECURE_COOKIES", "false").strip().lower() == "true"
+        # HTTPS directly or through a trusted proxy (X-Forwarded-Proto), or forced by the setting
+        secure = is_https(request) or os.getenv("REPORTING_SECURE_COOKIES", "false").strip().lower() == "true"
         response.set_cookie(SESSION_COOKIE, cookie, max_age=session_lifetime_seconds(),
                             httponly=True, samesite="strict", secure=secure, path="/")
         return response

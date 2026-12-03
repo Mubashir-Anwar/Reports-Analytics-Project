@@ -114,7 +114,7 @@ function LoginShell({ children }) {
     return () => { document.title = before.startsWith('Sign in') ? `Report Server · ${brand.name}` : before; };
   }, [brand.name]);
   return (
-    <div className="pxl">
+    <main className="pxl">
       <section className="pxl-brand px-grid">
         <div className="pxl-hero px-in">
           <p className="px-kicker"><b>●</b> {brand.tagline || 'Reports · Queries · Dashboards'}</p>
@@ -139,7 +139,7 @@ function LoginShell({ children }) {
           <span>One account · you see the parts it has rights for</span>
         </footer>
       </section>
-    </div>
+    </main>
   );
 }
 

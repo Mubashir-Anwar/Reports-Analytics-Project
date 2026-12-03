@@ -42,6 +42,10 @@ A switched-off area answers `404`, as if it did not exist. `/generate`, `/report
 
 ### Restricting management paths to your network
 
+Signed out, `/admin` answers `404` exactly like an address that does not exist (no sign-in page, no "no access"),
+so someone trying addresses learns nothing. Administrators sign in on `/` and open Admin from their menu; a
+signed-in colleague without the Admin right still sees "No access" (403).
+
 `REPORTING_ADMIN_ALLOWED_IPS=10.0.0.0/8,192.168.1.0/24` lets only those addresses open `/admin`,
 `/designer` and `/api/admin/*` (others get `403`). Behind a reverse proxy, either let uvicorn read the
 real client IP (it trusts `X-Forwarded-For` from `127.0.0.1` by default), or set
@@ -392,22 +396,35 @@ These Java snippets are examples for your Grizzly code and were not compiled her
 An API key lets **another system** (a client website's server, a Java/Grizzly app, an ETL job) run reports without a
 person signing in. People use `/login`; systems use keys.
 
-1. **Create**: Admin → API keys → *New key*. Give it a name (the website), and limit it:
+1. **Create**: every key belongs to a **user** (its owner). A user makes their own keys in *their name → My API
+   keys*; Admin sees and controls every key in **Admin → API keys** and may make one for any user. Give it a name (the
+   website), and limit it:
+   * **Owner**: the key can do no more than its owner. It sees only the folders the owner may run (folder permissions
+     included), and a scope needs the owner's right. When the owner is disabled or deleted, the key stops (`401`).
+   * **Scopes**: what the key may call. `reports` (run reports: `/generate`, `/api/v1/reports`, jobs; needs *runner*),
+     `links` (signed links and embed tokens; *runner*), `analytics` (`/api/v1/analytics/…`; *analytics*), `flows`
+     (`/api/v1/flows/{id}/trigger`; *admin*), `mcp` (`/mcp`; *ai*). A call outside its scopes → `403`. Keys made before
+     scopes, and keys made with the admin token without an owner, keep every scope until Admin changes them.
    * **Folders**: the key can only see and run reports in those folders (and their subfolders); everything else answers 404.
    * **Allowed IPs**: only requests from the website server's address (or network, e.g. `10.20.0.0/24`) are accepted.
-   * **Expires**: optional end date; **Requests per minute**: optional own rate limit; **Webhook URL**; **Embedding** websites.
+   * **Expires**: optional end date; seven days before it, the owner and `REPORTING_ALERT_EMAIL` get one e-mail (needs
+     the mail settings). **Webhook URL**; **Embedding** websites.
+   * **Requests per minute** and **calls per day** (daily quota, counted per UTC day): set by Admin only.
 2. **Copy once**: the key looks like `mrk_<12-hex id>_<secret>`. It is shown **only once**. The server stores only the
-   SHA-256 of the secret, so nobody (not even an admin or someone with the database) can read it back. Lost it? Create a
-   new key and disable the old one.
+   SHA-256 of the secret, so nobody (not even an admin or someone with the database) can read it back. Lost it? Rotate it.
 3. **Use**: the website's **server** sends it on every call, `X-API-Key: mrk_…` (or `Authorization: Bearer mrk_…`).
    The key must never be put in a web page, JavaScript or a mobile app. For a browser, the server asks for a
    short-lived signed link (`POST /api/v1/links`) or an embed token (`POST /api/v1/embed-tokens`) and gives that out.
-4. **Each call is checked**: key exists → not disabled → not expired → caller's IP allowed → under its rate limit
-   (`429`) → report is in its folders (`404`) → a free report place (`429`/`503`, see "Large reports and many users").
-   Signed links carry the key's id, so disabling or expiring the key also stops its links.
-5. **Audit**: every run is logged with the key's name as actor (and `onBehalfOf`, the website's own user); creating,
-   changing and disabling keys are in the audit trail. *Last used* is shown in Admin → API keys.
-6. **Rotate**: create the new key, put it on the website server, check *Last used* moves to it, then disable the old one.
+4. **Each call is checked**: key exists → not disabled → not expired → owner still active → caller's IP allowed →
+   scope (`403`) → under its rate limit and daily quota (`429` with `Retry-After`) → report is in its folders and the
+   owner's (`404`) → a free report place (`429`/`503`, see "Large reports and many users"). Signed links carry the
+   key's id, so disabling or expiring the key (or taking away its `links` scope) also stops its links.
+5. **Audit and usage**: every run is logged with the key's name as actor (and `onBehalfOf`, the website's own user);
+   creating, changing, rotating and deleting keys are in the audit trail. **Usage** on each key shows calls per day for
+   30 days (errors and `429`s apart), the last address, the busiest addresses and endpoints, and today's count
+   against the quota.
+6. **Rotate**: *Rotate* gives a new secret with the same id, folders and scopes. The old secret keeps working for the
+   grace period you choose (0 to 168 hours); put the new key on the website server before it ends.
 
 The signed links of keys are signed with `REPORTING_SESSION_SECRET` (or, when it is not set, a value derived from
 `REPORTING_ADMIN_TOKEN`). Changing that secret makes every link already given out invalid; keys themselves keep working.
@@ -437,6 +454,8 @@ webhook URL and requests per minute). The key stays on the website's server: `X-
   "<timestamp>.<body>")`. The secret is shown once in Admin. Internal addresses are refused unless
   `REPORTING_WEBHOOK_ALLOW_PRIVATE=true`; redirects are not followed.
 * **Rate limit**: `REPORTING_API_RATE_PER_MINUTE` (default 120, `0` = off) or per key; over it → `429` with `Retry-After`.
+  The **daily quota** of a key is counted where the rate limit is (Redis or the system database, table
+  `rs_rate_days`); over it → `429` until midnight UTC.
 * Every call is in the run log (channel `api`, actor = the key's name, `onBehalfOf` = the website's own user).
 * **Postman**: `postman/` has a collection for every endpoint and how to run it (see `postman/README.md`).
 
@@ -662,7 +681,7 @@ REPORTING_DATA_DIR=./data python -m backend.app.storage.migrate --url postgresql
 | `REPORTING_HSTS` | `false` | Send Strict-Transport-Security on HTTPS (directly or via a trusted proxy) |
 | `REPORTING_TRUSTED_PROXIES` | — | Proxies whose `X-Forwarded-For` / `X-Forwarded-Proto` are believed |
 | `REPORTING_CLIENT_IP_HEADER` | — | Behind Cloudflare: `cf-connecting-ip`, the visitor's IP (only from a trusted proxy) |
-| `REPORTING_SECURE_COOKIES` | `false` | Session cookie only over HTTPS (set `true` behind an HTTPS proxy) |
+| `REPORTING_SECURE_COOKIES` | `false` | Session cookie only over HTTPS. Set automatically on HTTPS, and behind a proxy listed in `REPORTING_TRUSTED_PROXIES` that sends `X-Forwarded-Proto: https`; `true` forces it |
 
 ### Folders every instance must share
 
@@ -918,7 +937,7 @@ Git, e-mail or chat. `docs/SETTINGS.md` lists every setting.
 | `REPORTING_ACCESS_SECRET`, `REPORTING_DESIGNER_TOKEN` | Older token access | Make new ones, give them to the systems that use them |
 | `REPORTING_STORAGE` / `REPORTING_STORAGE_URL` | Where the service keeps its own data (system database) | You cannot find reports, users and keys |
 | Data adapter connection details (host, database, read-only user) | To re-create adapters | Ask the DBA |
-| API keys: **name, owner, which website/IP, folders, created** (not the key itself, which is only on the website server) | To know whom to call when rotating | Create a new key for that website |
+| API keys: **name, owner, which website/IP, folders, scopes, created** (not the key itself, which is only on the website server) | To know whom to call when rotating | Rotate the key (old secret works during the grace period) |
 | Super admin user names (2+) | Recovery | `reset_password` (above) |
 | Server: host names, ports, TLS certificate renewal date, reverse proxy config, service/Docker command | Restart and renewal | — |
 | Limits you chose: `REPORT_MAX_*`, `REPORT_EXPORT_*`, `REPORTING_JOB_WORKERS`, `REPORTING_OUTPUT_DAYS`, `ANALYTICS_*`, `REPORTING_LOGIN_*` | Capacity decisions | Defaults apply |
