@@ -185,7 +185,12 @@ export default function TemplateGallery({ report, design, onApply, onClose, onIm
   const searchBox = useRef(null);
   const grid = useRef(null);
   useEffect(() => {
-    api.layouts().then((r) => { setMine(r.mine || []); setShared(r.shared || []); }).catch(() => { /* no Designer right or offline: built-in layouts only */ });
+    // a layout saved before this list arrives (a slow server) stays in it
+    api.layouts().then((r) => {
+      const listed = r.mine || [];
+      setMine((saved) => [...listed, ...saved.filter((item) => !listed.some((l) => l.id === item.id))]);
+      setShared(r.shared || []);
+    }).catch(() => { /* no Designer right or offline: built-in layouts only */ });
   }, []);
   const builtIn = useMemo(() => TEMPLATES.map((t) => ({ key: `t:${t.id}`, id: t.id, name: t.name, text: t.text, design: pageOf(t.id, report.columns, report.title),
     group: (TEMPLATE_GROUPS.find(([, ids]) => ids.includes(t.id)) || ['Start'])[0] })), [report.columns, report.title]);
