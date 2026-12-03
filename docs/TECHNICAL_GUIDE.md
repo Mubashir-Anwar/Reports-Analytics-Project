@@ -302,9 +302,19 @@ versions and shares them.
 | Data sources | `connections.py` | every area's data sources |
 | Analytics | `analytics.py` | storage and limits |
 | Deployment record | `deploy_record.py`, `routers/deploy_record.py` (`/api/admin/deploy-record`, `…/notes`, `…/download?format=md|pdf`; super admin or admin token) | built from the running service; secrets as set + PBKDF2 fingerprint; notes in `settings/deploy_notes.json`; `note_start()` in the lifespan writes `deploy_starts` (last 200) and feeds the `secret_changed` alert |
+| Capacity | `cluster.py`, `routers/cluster_capacity.py` (`/api/admin/cluster?people=n`) | heartbeats in `service_instances` (`REPORTING_HEARTBEAT_SECONDS`); `REPORTING_ROLE` all / web / worker; `lease()` (atomic `insert` in every backend) for the scheduler; shared folder check by marker files in `<exports>/.instances`; the plan (≈75 people per web instance); alerts `queue_backlog`, `instance_gone` |
 | System database | `system.py`, `backend/app/db/` | backups and restore (`db/recovery.py`) |
 | Limits, Monitoring, Logs | `admin_tools.py`, `monitoring.py`, `server_logs.py` | |
 | Name & look | `branding.py` | product name, logo, colours |
+
+**Several instances (scale).** Background runs wait in `work_queue` (system database); a worker takes one by deleting
+its row (only one delete succeeds), marks it in `work_running`, and `JobRunner.recover()` fails runs whose instance
+stopped. Parameter values are sealed with `REPORTING_SECRETS_KEY` (Fernet); without it, runs with sensitive values stay
+in the memory of the instance that queued them. "Deliver later" tickets are rows of `delivery_tickets`; their files
+are in `REPORTING_EXPORT_DIR` (written as `.part`, then renamed). Years of data: `slices.py` (a report's
+`exportSlices`: a big background export reads its date range a month / week / day / year at a time) and incremental
+dataset refresh (`analytics/importer.py`: `$P{since}` from the largest imported value, merged by key with DuckDB).
+Schema step 15 adds these tables. Load test across instances: `tools/load_test.py --base A,B --jobs|--later`.
 
 Security of the whole: [SECURITY_TESTING.md](SECURITY_TESTING.md) and ARCHITECTURE.md §3.9.
 

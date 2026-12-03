@@ -131,6 +131,11 @@ def clean_dataset(payload: dict[str, Any], adapters: dict[str, str], current: di
            "description": _text(merged.get("description"), "Description", 500), "refreshEveryMinutes": every, **source}
     if current is not None:
         out["columns"] = clean_columns(payload.get("columns"), current.get("columns") or []) if "columns" in payload else current.get("columns") or []
+    if not source["sourceKind"] and merged.get("incremental"):   # years of data: only new records read again
+        from backend.app.analytics.importer import clean_incremental  # noqa: PLC0415
+        out["incremental"] = clean_incremental(merged.get("incremental"), source["querySource"])
+    elif "incremental" in payload or (current or {}).get("incremental"):
+        out["incremental"] = None
     return out
 
 

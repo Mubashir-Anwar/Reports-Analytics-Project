@@ -536,3 +536,20 @@ body:has(.adm-new) { background: var(--bg); }
 .adm-new .dr-changes { margin: 0; padding-left: 16px; }
 .adm-new .dr-changes li.is-secret { color: var(--warning-tx, #8a5a00); }
 .adm-new .dr-changes .status-chip { margin-left: 6px; }
+
+/* Capacity: instances, meters, plan */
+.cap { display: grid; gap: 16px; }
+.cap-stats, .cap-plan { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.cap-stat { display: grid; gap: 4px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--soft); }
+.cap-stat > span { font-size: 12px; color: var(--muted); }
+.cap-stat > b { font-size: 20px; }
+.cap-meter { display: grid; gap: 4px; }
+.cap-meter-bar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.cap-meter-bar span { display: block; height: 100%; border-radius: 4px; background: var(--accent, #2f6fdf); transition: width .3s; }
+.cap-meter-bar span.hot { background: #d9822b; }
+.cap-meter small { font-size: 15px; font-weight: 800; color: inherit; }
+.cap-gone td { opacity: .6; }
+.cap-here { margin-left: 6px; }
+.cap-plan-form { align-items: flex-end; gap: 10px; margin-bottom: 12px; }
+.cap-plan-form input { width: 160px; }
+.cap-advice { margin: 12px 0 0; padding-left: 18px; display: grid; gap: 6px; }

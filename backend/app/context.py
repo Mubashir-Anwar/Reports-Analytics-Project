@@ -71,9 +71,19 @@ def create_context() -> SimpleNamespace:
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         set_worker_threads()
-        from backend.app import background, flows  # noqa: PLC0415 - background: automations, flows, API-key webhooks
-        flows.recover()                    # flow runs cut off by a restart
-        ctx.analytics_refresher.recover()  # imports cut off by a restart
+        from backend.app import background, cluster, flows  # noqa: PLC0415 - background: automations, flows, API-key webhooks
+        from backend.app.services.deliveries import DELIVERIES  # noqa: PLC0415
+        cluster.add_stats("reports", ctx.run_gate.stats)          # what this instance reports in its heartbeat
+        cluster.add_stats("downloads", DELIVERIES.stats)
+        cluster.add_stats("jobs", ctx.job_runner.queue_stats)
+        try:
+            alone = not cluster.others_alive()
+        except Exception:  # noqa: BLE001 - the system database may be down at start
+            alone = True
+        cluster.start()                    # this instance's heartbeat (cluster.py)
+        flows.recover()                    # flow runs cut off by a restart (only this instance's)
+        if alone:                          # another instance may be importing right now: leave its imports alone
+            ctx.analytics_refresher.recover()  # imports cut off by a restart
         ctx.job_runner.start()  # scheduled reports and background runs (its loop also starts due dataset refreshes)
         ctx.monitor.start()     # system database check and alert rules (monitoring.py)
         try:                    # deployment record: this start, and what changed since the last one (deploy_record.py)
@@ -87,6 +97,7 @@ def create_context() -> SimpleNamespace:
         background.shutdown()
         ctx.job_runner.stop()
         ctx.analytics_refresher.stop()
+        cluster.stop()
         for client in state["clients"].values():
             client.close()
 

@@ -397,6 +397,42 @@ DEPLOY_STARTS = Entity("deploy_starts", {
     "secretsChanged": ("json", None, False),
 }, key=("startId",), indexes=(("server", "startedAt"),), table_name="deploy_starts")
 
+# ---- scale: several instances behind one load balancer (cluster.py, services/deliveries.py, jobs/runner.py)
+SERVICE_INSTANCES = Entity("service_instances", {
+    # one row per running instance, written every few seconds (its heartbeat): role and what it is doing
+    "instanceId": ("str", 80, True), "orgId": ("str", 64, True), "name": ("str", 80, False), "role": ("str", 16, True),
+    "host": ("str", 120, False), "pid": ("int", None, False), "version": ("str", 40, False), "startedAt": ("str", 32, False),
+    "seenAt": ("int", None, True),          # milliseconds since 1970
+    "stats": ("json", None, False),
+}, key=("instanceId",), table_name="service_instances")
+
+WORK_QUEUE = Entity("work_queue", {
+    # background report runs waiting for a worker; a worker takes one by deleting its row (only one delete succeeds)
+    "runId": ("str", 40, True), "orgId": ("str", 64, True), "queuedAt": ("int", None, True), "queuedBy": ("str", 80, False),
+    "onlyOn": ("str", 80, False),           # set when the run holds sensitive values and no REPORTING_SECRETS_KEY seals them
+    "payload": ("json", None, True),        # {"sealed": fernet text} or {"plain": the run}
+}, key=("runId",), indexes=(("queuedAt",),), table_name="work_queue")
+
+WORK_RUNNING = Entity("work_running", {
+    # which instance runs which background run, so a run left behind by a stopped instance is marked failed
+    "runId": ("str", 40, True), "orgId": ("str", 64, True), "instanceId": ("str", 80, True), "startedAt": ("int", None, True),
+}, key=("runId",), table_name="work_running")
+
+LEASES = Entity("leases", {
+    # one holder at a time for work done by a single instance (the scheduler): taken with insert, renewed by its holder
+    "name": ("str", 40, True), "orgId": ("str", 64, True), "holder": ("str", 80, True), "until": ("int", None, True),
+}, key=("name",), table_name="leases")
+
+DELIVERY_TICKETS = Entity("delivery_tickets", {
+    # "deliver later" downloads, readable by every instance; the files are in the shared export folder
+    "id": ("str", 40, True), "orgId": ("str", 64, True), "owner": ("str", 64, True), "status": ("str", 16, True),
+    "label": ("str", 120, False), "path": ("str", 300, False), "method": ("str", 8, False), "createdAt": ("str", 32, False),
+    "startedAt": ("str", 32, False), "finishedAt": ("str", 32, False), "downloadedAt": ("str", 32, False),
+    "filename": ("str", 200, False), "mediaType": ("str", 120, False), "size": ("int", None, False),
+    "error": ("str", 1000, False), "statusCode": ("int", None, False), "waitedForPlace": ("bool", None, False),
+    "instanceId": ("str", 80, False), "file": ("str", 120, False), "doneAt": ("int", None, False),
+}, key=("id",), indexes=(("owner",), ("status",)), table_name="delivery_tickets")
+
 V2_STEP2 = (USERS_V2, USER_RIGHTS, USER_GROUPS, USER_GROUP_MEMBERS, FOLDER_ACCESS, PASSWORD_RESETS,
             API_KEYS_V2, API_KEY_FOLDERS, API_KEY_NETWORKS)
 
@@ -405,7 +441,8 @@ ENTITIES = (USERS, API_KEYS, FOLDER_PERMISSIONS, REPORT_VERSIONS, REPORT_HISTORY
             ANALYTICS_DATASETS, ANALYTICS_RELATIONSHIPS, ANALYTICS_DASHBOARDS, ANALYTICS_REFRESHES, ANALYTICS_QUERIES, SAVED_QUERIES, REPORT_LAYOUTS,
             *V2_STEP1, *V2_STEP2, SECRETS, SCHEDULES, SCHEDULE_TARGETS, RUN_FILES, RUN_DELIVERIES,
             AUTOMATIONS, AUTOMATION_DELIVERIES, FLOWS, FLOW_RUNS, RATE_HITS, API_KEY_SCOPES, RATE_DAYS,
-            RECOVERY_CODES, PASSWORD_HISTORY, DEPLOY_STARTS)
+            RECOVERY_CODES, PASSWORD_HISTORY, DEPLOY_STARTS,
+            SERVICE_INSTANCES, WORK_QUEUE, WORK_RUNNING, LEASES, DELIVERY_TICKETS)
 
 
 # ------------------------------------------------------------------ record <-> stored values
@@ -470,6 +507,11 @@ class EntityBackend:
         raise NotImplementedError
 
     def delete_where(self, entity: Entity, where: dict[str, Any]) -> int:
+        raise NotImplementedError
+
+    def insert(self, entity: Entity, record: dict[str, Any]) -> bool:
+        """Add the row only when no row has its key; True when this call added it. Atomic in the database: of two
+        instances inserting the same key at the same moment exactly one gets True (leases in cluster.py)."""
         raise NotImplementedError
 
     def replace_all(self, entity: Entity, records: list[dict[str, Any]]) -> None:
@@ -610,6 +652,14 @@ class FileEntities(EntityBackend):
                 self._save(entity, items)
         return found is not None
 
+    def insert(self, entity, record):
+        stored = encode(entity, record)
+        with _FILE_LOCK:
+            if self.get(entity, *key_of(entity, stored)) is not None:
+                return False
+            self.put(entity, record)
+            return True
+
     def delete_where(self, entity, where):
         with _FILE_LOCK:
             if entity.row_files:
@@ -720,6 +770,16 @@ class SqlEntities(EntityBackend):
         with self.engine.begin() as connection:
             return connection.execute(table.delete().where(*self._match(entity, table, where))).rowcount
 
+    def insert(self, entity, record):
+        table = self.tables[entity.name]
+        values = self._row(entity, encode(entity, record))
+        try:
+            with self.engine.begin() as connection:
+                connection.execute(table.insert().values(**values))
+            return True
+        except self.sql.sa.exc.IntegrityError:
+            return False                       # the key is taken (the primary key decides, in the database)
+
 
 class MongoEntities(EntityBackend):
     def __init__(self, url: str):
@@ -796,6 +856,14 @@ class MongoEntities(EntityBackend):
 
     def delete_where(self, entity, where):
         return self.db[entity.table].delete_many(self._query(entity, where)).deleted_count
+
+    def insert(self, entity, record):
+        from pymongo.errors import DuplicateKeyError
+        try:
+            self.db[entity.table].insert_one(self._doc(entity, encode(entity, record)))
+            return True
+        except DuplicateKeyError:
+            return False                       # the _id is taken
 
 
 # ------------------------------------------------------------------ access

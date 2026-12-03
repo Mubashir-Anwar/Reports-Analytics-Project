@@ -62,7 +62,7 @@ class Refresher:
         with self._lock:
             return dataset_id in self._busy
 
-    def request(self, dataset: dict[str, Any], trigger: str, actor: str) -> dict[str, Any]:
+    def request(self, dataset: dict[str, Any], trigger: str, actor: str, full: bool = False) -> dict[str, Any]:
         """Queue a refresh. Returns the dataset with status "queued" (or as it is when already busy)."""
         if dataset.get("sample"):                    # synthetic demo data (samples.py): there is no adapter to read again
             return {**dataset, "lastError": "This is synthetic demo data with no data adapter: install the samples again "
@@ -73,12 +73,12 @@ class Refresher:
             self._busy.add(dataset["id"])
         queued = store.save_dataset({**dataset, "status": "queued"})
         if self.inline:
-            self._run(dataset["id"], trigger, actor)
+            self._run(dataset["id"], trigger, actor, full)
             return store.dataset(dataset["id"]) or queued
-        self.executor.submit(self._run, dataset["id"], trigger, actor)
+        self.executor.submit(self._run, dataset["id"], trigger, actor, full)
         return queued
 
-    def _run(self, dataset_id: str, trigger: str, actor: str) -> None:
+    def _run(self, dataset_id: str, trigger: str, actor: str, full: bool = False) -> None:
         started = _now()
         record = {"id": store.new_id("rf"), "datasetId": dataset_id, "trigger": trigger, "actor": actor[:128],
                   "status": "running", "startedAt": _iso(started)}
@@ -89,7 +89,7 @@ class Refresher:
                 return
             store.save_dataset({**dataset, "status": "refreshing"})
             try:
-                result = importer.run_import(self.ctx, dataset)
+                result = importer.run_import(self.ctx, dataset, full=full)
             except Exception as exc:  # noqa: BLE001 - every failure is written to the dataset and the log
                 if not isinstance(exc, (ValueError, HTTPException, ConnectorQueryError, MongoReadAccessError)):
                     LOG.exception("Refresh of dataset %s failed", dataset_id)
@@ -116,6 +116,8 @@ class Refresher:
             importer.remove_old_files(dataset_id, result["file"])
             record.update({"status": "success", "rowCount": result["rowCount"], "sizeBytes": result["sizeBytes"],
                            "durationMs": result["durationMs"]})
+            if "incremental" in result:
+                record["added"] = result["incremental"]["added"]
             self._log_run(dataset, "success", started, rows=result["rowCount"], duration=result["durationMs"])
             LOG.info("Dataset %s refreshed: %d records, %d bytes, %d ms", dataset_id, result["rowCount"], result["sizeBytes"],
                      result["durationMs"])

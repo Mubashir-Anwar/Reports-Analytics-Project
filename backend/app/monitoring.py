@@ -328,11 +328,38 @@ def evaluate(rules: Rules, metrics: Metrics, *, memory: tuple[int, int], rejecte
     changed = deploy_record.secret_alert()
     if changed:
         found["secret_changed"] = changed
+    try:
+        found.update(cluster_alerts())
+    except Exception:  # noqa: BLE001 - the system database check reports the database itself
+        pass
 
     if rules.busy_rejections and rejected_since_last >= rules.busy_rejections:
         found["server_busy"] = {"severity": "warning", "summary": f"{rejected_since_last} requests were turned away because all "
                                 "report places were taken", "detail": ["Raise REPORT_MAX_CONCURRENT (Admin → Limits) or add an instance"]}
     return found
+
+
+QUEUE_WAIT_ALERT_MS = 10 * 60 * 1000
+
+
+def cluster_alerts(now_ms: int | None = None) -> dict[str, dict[str, Any]]:
+    """Several instances: background runs waiting long for a worker, and instances that stopped without saying so."""
+    from backend.app import cluster  # noqa: PLC0415
+    from backend.app.db import entities as ent  # noqa: PLC0415
+    moment = now_ms or cluster.now_ms()
+    out: dict[str, dict[str, Any]] = {}
+    queued = ent.get_entities().find(ent.WORK_QUEUE, order=("queuedAt", False), limit=200)
+    late = [row for row in queued if moment - int(row["queuedAt"]) > QUEUE_WAIT_ALERT_MS]
+    if late:
+        out["queue_backlog"] = {"severity": "warning", "summary": f"{len(late)} background runs have waited more than 10 minutes "
+                                "for a worker", "detail": ["Start a worker instance (REPORTING_ROLE=worker) or raise REPORTING_JOB_WORKERS",
+                                                          "Admin → Capacity shows the instances and the queue"]}
+    gone = [row for row in cluster.instances() if not row["alive"] and moment - int(row.get("seenAt") or 0) < 30 * 60 * 1000]
+    if gone:
+        out["instance_gone"] = {"severity": "warning", "summary": f"{len(gone)} instance(s) stopped without a clean stop: "
+                                + ", ".join(sorted({row.get('name') or row['instanceId'] for row in gone})),
+                                "detail": ["What they were making is marked failed; check the container or service log"]}
+    return out
 
 
 # ------------------------------------------------------------------ notifications

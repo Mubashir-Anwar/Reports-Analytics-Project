@@ -11,11 +11,38 @@ import { optionalFilters } from '../errorHelp.js';
 export const RESOURCE_TABS = [['run', 'Run'], ['overview', 'Overview'], ['parameters', 'Parameters'], ['datasource', 'Data Source'], ['query', 'Query'], ['schedules', 'Schedules'], ['versions', 'Versions'], ['history', 'History']];
 const ACTION_ICONS = { published: '⇪', edited: '✎', copied: '⧉', moved: '➜', uploaded: '⤒', deleted: '✕' };
 
+const SLICE_SIZES = [['month', 'a month'], ['week', 'a week'], ['day', 'a day'], ['year', 'a year']];
+
+// Years of data: a big CSV / Excel export (background or scheduled) reads its date range a slice at a time.
+function ExportSlices({ info, value, onChange }) {
+  const dates = info.parameters.filter((p) => p.type === 'date' && !p.computed);
+  if (dates.length < 2) return null;
+  const on = Boolean(value);
+  const set = (change) => onChange({ from: dates[0].name, to: dates[1].name, toIs: 'inclusive', size: 'month', ...(value || {}), ...change });
+  return (
+    <div className="field"><span>Large exports</span>
+      <label className="check"><input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked ? { from: dates[0].name, to: dates[1].name, toIs: 'inclusive', size: 'month' } : null)} /> Read long date ranges a slice at a time</label>
+      {on && (
+        <div className="row slice-row">
+          <select aria-label="Start of the range" value={value.from} onChange={(e) => set({ from: e.target.value })}>{dates.map((p) => <option key={p.name} value={p.name}>from: {p.label || p.name}</option>)}</select>
+          <select aria-label="End of the range" value={value.to} onChange={(e) => set({ to: e.target.value })}>{dates.map((p) => <option key={p.name} value={p.name}>to: {p.label || p.name}</option>)}</select>
+          <select aria-label="How the query uses the end date" value={value.toIs} onChange={(e) => set({ toIs: e.target.value })}>
+            <option value="inclusive">query uses date &lt;= end</option><option value="exclusive">query uses date &lt; end</option>
+          </select>
+          <select aria-label="Slice size" value={value.size} onChange={(e) => set({ size: e.target.value })}>{SLICE_SIZES.map(([k, label]) => <option key={k} value={k}>{label} at a time</option>)}</select>
+        </div>
+      )}
+      <small className="muted">Background and scheduled CSV / Excel files bigger than a normal run are made one slice after another into the same file: each query stays small, however many years you ask for.</small>
+    </div>
+  );
+}
+
 function OverviewTab({ info, onSave }) {
-  const [form, setForm] = useState({ title: info.title, description: info.description, formats: info.formats, defaultFormat: info.defaultFormat });
-  useEffect(() => setForm({ title: info.title, description: info.description, formats: info.formats, defaultFormat: info.defaultFormat }), [info]);
+  const initial = () => ({ title: info.title, description: info.description, formats: info.formats, defaultFormat: info.defaultFormat, exportSlices: info.exportSlices || null });
+  const [form, setForm] = useState(initial);
+  useEffect(() => setForm(initial()), [info]);
   const toggle = (f) => setForm((v) => ({ ...v, formats: v.formats.includes(f) ? v.formats.filter((x) => x !== f) : [...v.formats, f] }));
-  const changed = JSON.stringify(form) !== JSON.stringify({ title: info.title, description: info.description, formats: info.formats, defaultFormat: info.defaultFormat });
+  const changed = JSON.stringify(form) !== JSON.stringify(initial());
   const d = info.design;
   return (
     <div className="stack">
@@ -29,6 +56,7 @@ function OverviewTab({ info, onSave }) {
               <select value={form.defaultFormat} onChange={(e) => setForm({ ...form, defaultFormat: e.target.value })} title="Default format">{form.formats.map((f) => <option key={f} value={f}>default: {f}</option>)}</select>
             </div>
           </div>
+          <ExportSlices info={info} value={form.exportSlices} onChange={(exportSlices) => setForm({ ...form, exportSlices })} />
           <div className="row"><button className="btn primary sm" disabled={!changed || !form.formats.length || !form.title.trim()} onClick={() => onSave(form)}>Save changes</button></div>
         </>
       ) : <p className="muted">{info.description || 'No description.'}</p>}

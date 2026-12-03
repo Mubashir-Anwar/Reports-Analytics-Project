@@ -505,6 +505,7 @@ def _dynamic_report(payload: dict[str, Any], source_path: Path | None = None) ->
         "defaultFormat": default_format,
         "layout": layout,
         **({"dateRange": date_range} if date_range else {}),
+        **({"exportSlices": payload["exportSlices"]} if isinstance(payload.get("exportSlices"), dict) else {}),
         **({"design": design} if design else {}),
     }
     return ReportDefinition(
