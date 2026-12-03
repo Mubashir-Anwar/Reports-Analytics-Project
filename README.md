@@ -36,7 +36,7 @@ Open `http://127.0.0.1:8000/login` and sign in with the setup admin the command 
 own admin exists, whether the 24 hours are over or not. Time over too early? Run the setup command
 again. Every setting: [docs/SETTINGS.md](docs/SETTINGS.md).
 
-Frontend (React 18 + Vite; the build goes to `ui/app/`, which the service serves):
+Frontend (React 19 + Vite 8, see `frontend/package.json`; the build goes to `ui/app/`, which the service serves):
 
 ```bash
 cd frontend
@@ -61,8 +61,10 @@ ui/                 Served as is: app/ (built React pages), the /ui runner (inde
 tests/              pytest suite (service_names.py: every module's names in one namespace, for older tests)
 postman/            Collection and environment for every endpoint (built by tools/postman/build_collection.py)
 tools/              Postman builder and demo data, embed example, theme generator, harden_env.py (Admin checklist
-                    settings into .env), test_mailbox.py, load_test.py, sanity_test.py (load + security test)
-deploy/             docker-compose (PostgreSQL + 2 instances + nginx HTTPS), nginx.conf
+                    settings into .env), test_mailbox.py, load_test.py, sanity_test.py (load + security test),
+                    secret_scan.py (keys in git), flan_scan.py (network scan), analytics_benchmark.py
+deploy/             docker-compose (PostgreSQL + 2 instances + nginx HTTPS), nginx.conf, docker-compose.cloudflare.yml
+                    (Cloudflare Tunnel in front)
 Dockerfile          Multi-stage image (frontend build, then the Python service; no data inside)
 data/               Runtime data (local only: never in git or the image)
 ```

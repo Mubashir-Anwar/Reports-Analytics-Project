@@ -65,11 +65,20 @@ def _in_networks(address: str, networks: list) -> bool:
 
 
 def client_address(request: Request) -> str:
-    """Caller IP. X-Forwarded-For is trusted only when the direct peer is in REPORTING_TRUSTED_PROXIES."""
+    """Caller IP. X-Forwarded-For is trusted only when the direct peer is in REPORTING_TRUSTED_PROXIES.
+    Behind Cloudflare, REPORTING_CLIENT_IP_HEADER=cf-connecting-ip names the header Cloudflare puts the visitor's IP
+    in; it is read only from a trusted proxy too (the nginx or cloudflared in front), never from the visitor."""
     direct = request.client.host if request.client else ""
     proxies = _parse_networks(os.getenv("REPORTING_TRUSTED_PROXIES", ""), "REPORTING_TRUSTED_PROXIES")
     if not proxies or not _in_networks(direct, proxies):
         return direct
+    header = os.getenv("REPORTING_CLIENT_IP_HEADER", "").strip().lower()
+    if header:
+        value = request.headers.get(header, "").strip()
+        try:
+            return str(ipaddress.ip_address(value))
+        except ValueError:
+            pass                                    # missing or not an IP: X-Forwarded-For as usual
     forwarded = [part.strip() for part in request.headers.get("x-forwarded-for", "").split(",") if part.strip()]
     for hop in reversed(forwarded):
         if not _in_networks(hop, proxies):

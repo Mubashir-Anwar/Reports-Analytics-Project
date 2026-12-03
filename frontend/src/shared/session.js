@@ -20,10 +20,7 @@ export function useMe() {
   return me;
 }
 
-/** A local path to come back to after signing in ("/designer?open=X"); anything else is ignored. */
-export function safeNext(value) {
-  return typeof value === 'string' && value.startsWith('/') && !value.startsWith('//') && !value.startsWith('/\\') ? value : '';
-}
+export { safeNext } from './safeNext.js';
 
 /** Send the browser to the sign-in page and come back here afterwards. */
 export function goSignIn() {

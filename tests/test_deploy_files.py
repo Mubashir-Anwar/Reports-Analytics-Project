@@ -73,7 +73,7 @@ def test_no_env_file_is_committed_and_gitignore_covers_it():
 
 
 def test_nginx_keeps_all_calls_of_one_api_key_on_one_instance():
-    """The rate limit of a key is counted per instance: the balancer must pin by the key alone, not key + address."""
+    """A deliver-later ticket lives in one instance: the balancer pins by the key alone, not key + address."""
     conf = (ROOT / "deploy" / "nginx.conf").read_text(encoding="utf-8")
     assert "hash $rs_balance_key consistent;" in conf
     assert "map $http_x_api_key $rs_api_key" in conf and "$http_authorization" in conf

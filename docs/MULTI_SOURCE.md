@@ -81,9 +81,11 @@ the other side, repeated rows). The visual editor shows it under **Join → Prev
 * Each tile's ⓘ shows its data sources (adapter name and type — never an address or password), the last refresh,
   the relationships it follows, and warnings.
 * All tiles of a dashboard are answered in one request (`query-batch`, at most 40 tiles) with one DuckDB connection
-  and one place in the run queue. There is no result cache: each request reads the Parquet files from local disk
-  (fast for the usual dataset sizes, not measured here for very large ones); large datasets should be summarised in
-  their query or in a pipeline, and the join preview shows the joined row count before a visual is built. "Auto refresh" in the viewer asks again on a timer (at most every 10 s).
+  and one place in the run queue. Answers are kept in a result cache for 5 minutes (ANALYTICS_QUERY_CACHE_SECONDS);
+  a refresh writes a new Parquet file, and the cache key names the file, so a refreshed dataset is always read again.
+  `python tools/analytics_benchmark.py` measures typical visuals on generated datasets of the sizes you give (cold
+  and cached; the numbers of this machine are in docs/ANALYTICS_BENCHMARK.md). Very large datasets should still be
+  summarised in their query or in a pipeline, and the join preview shows the joined row count before a visual is built. "Auto refresh" in the viewer asks again on a timer (at most every 10 s).
 
 ## Reports and the Query workspace: the "Analytics model" data source
 

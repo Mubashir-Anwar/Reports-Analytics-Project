@@ -3,8 +3,9 @@
 * Every response: X-Content-Type-Options, Referrer-Policy, Permissions-Policy, X-Frame-Options (SAMEORIGIN: the
   designer previews PDFs in a frame of its own page).
 * HTML pages: a Content-Security-Policy that allows only this site's own scripts (the React build has no inline
-  script), inline styles, data:/blob: images and blob: frames (PDF preview). /docs and /redoc load Swagger from a CDN,
-  so they get no CSP.
+  script), inline styles, data:/blob: images and blob: frames (PDF preview). XML and SVG answers get it too (a browser
+  can run a script inside them). /docs and /redoc (signed in only) load their viewer from one CDN: their policy allows
+  that CDN and nothing else, and the page may call only this site.
 * HTTPS (directly, or X-Forwarded-Proto from a trusted proxy): Strict-Transport-Security when REPORTING_HSTS=true.
 * Request bodies larger than REPORTING_MAX_BODY_MB (default 25) are refused with 413 before they are read."""
 from __future__ import annotations
@@ -19,7 +20,12 @@ from backend.app.security.access import _in_networks, _parse_networks
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
        "font-src 'self' data:; connect-src 'self'; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; "
        "form-action 'self'; frame-ancestors 'self'")
-NO_CSP_PATHS = ("/docs", "/redoc", "/openapi.json")
+DOCS_PATHS = ("/docs", "/redoc")
+DOCS_CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+            "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; "
+            "font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: https://fastapi.tiangolo.com https://cdn.redoc.ly; "
+            "connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
+ACTIVE_TYPES = ("text/html", "application/xhtml+xml", "image/svg+xml", "application/xml", "text/xml")
 
 
 def max_body_bytes() -> int:
@@ -55,8 +61,8 @@ def add_security_headers(request: Request, response: Response) -> Response:
     if "frame-ancestors" not in own_policy or "frame-ancestors 'self'" in own_policy:
         headers.setdefault("X-Frame-Options", "SAMEORIGIN")
     headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
-    if response.headers.get("content-type", "").startswith("text/html") and not request.url.path.startswith(NO_CSP_PATHS):
-        headers.setdefault("Content-Security-Policy", CSP)
+    if response.headers.get("content-type", "").startswith(ACTIVE_TYPES):
+        headers.setdefault("Content-Security-Policy", DOCS_CSP if request.url.path.startswith(DOCS_PATHS) else CSP)
     if os.getenv("REPORTING_HSTS", "false").strip().lower() == "true" and is_https(request):
         headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
     return response

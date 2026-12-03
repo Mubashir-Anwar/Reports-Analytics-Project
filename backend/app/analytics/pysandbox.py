@@ -13,10 +13,12 @@ Guard rails, set up before the script runs (an audit hook: Python tells it about
     network      every socket operation is refused
     programs     subprocess, os.system, exec and spawn are refused
     native code  ctypes, and loading a compiled module from the work folder, are refused
-    memory       ANALYTICS_PYTHON_MEMORY_MB (a Windows job object, or RLIMIT_AS elsewhere)
+    memory       ANALYTICS_PYTHON_MEMORY_MB (a Windows job object, or RLIMIT_AS elsewhere). When the limit cannot be
+                 set the script does not run (fail-closed); 0 means no limit, chosen on purpose by an administrator
 The service also starts the process with an empty environment (no secrets), in the work folder, with a time limit.
-This guards against mistakes and curious scripts. It is not a security boundary like a container: give the Python
-right to people you trust with the data, or run the service in Docker (see deploy/).
+This guards against mistakes and curious scripts. It is not a security boundary like a container: for that, set
+REPORTING_PYTHON_RUNNER=docker and every script runs in its own container (pyscript.py: no network, read-only,
+memory and CPU caps, no privileges), or give the Python right only to people you trust with the data.
 """
 from __future__ import annotations
 
@@ -222,8 +224,12 @@ def main() -> int:
     report: dict[str, object] = {"ok": False}
     notes = []
     memory_note = limit_memory(int(job.get("memoryMb") or 0))
-    if memory_note:
-        notes.append(memory_note)
+    if memory_note:                                          # fail-closed: no script without the limit asked for
+        report["error"] = (f"The script did not run: its memory limit could not be set ({memory_note}). An administrator "
+                           "can run scripts in containers (REPORTING_PYTHON_RUNNER=docker), or set ANALYTICS_PYTHON_MEMORY_MB=0 "
+                           "to run them without a limit on a machine they trust.")
+        write_report(work, report, Capped(), notes)
+        return 0
     import numpy as np  # noqa: PLC0415
     import pandas as pd  # noqa: PLC0415
     for name in job.get("preload") or ():                    # modules scripts often need, loaded before the guard

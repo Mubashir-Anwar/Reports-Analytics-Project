@@ -1,0 +1,36 @@
+# Behind Cloudflare: a Cloudflare Tunnel (cloudflared, open source) carries every visitor to nginx, so the server
+# opens no port to the internet and Cloudflare's WAF, DDoS protection and rate rules sit in front.
+#
+#   1. Cloudflare dashboard → Zero Trust → Networks → Tunnels → Create a tunnel (cloudflared). Copy its token into
+#      deploy/.env as CLOUDFLARE_TUNNEL_TOKEN=… (never commit it).
+#   2. In the tunnel, add a public hostname: reports.example.com → service https://proxy:443, and under
+#      TLS set "Origin Server Name" to the name in your nginx certificate (or turn on "No TLS Verify" for a
+#      self-signed one).
+#   3. docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.cloudflare.yml --env-file deploy/.env up -d --build
+#
+# What changes against the plain stack: nginx publishes no ports (only cloudflared reaches it), and the service
+# takes the visitor's address from CF-Connecting-IP (sent by Cloudflare; read only from the proxies in
+# REPORTING_TRUSTED_PROXIES, so a visitor cannot choose it). Sign-in locks, rate limits, the admin IP allowlist and
+# the audit log then see the real visitor instead of Cloudflare. See DEPLOYMENT.md, "Behind Cloudflare".
+services:
+  app-1:
+    environment:
+      REPORTING_CLIENT_IP_HEADER: cf-connecting-ip
+  app-2:
+    environment:
+      REPORTING_CLIENT_IP_HEADER: cf-connecting-ip
+
+  proxy:
+    ports: !reset []
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest    # pin a tested version in production, e.g. cloudflare/cloudflared:<version>
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?set CLOUDFLARE_TUNNEL_TOKEN in deploy/.env}
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    depends_on:
+      proxy:
+        condition: service_started
