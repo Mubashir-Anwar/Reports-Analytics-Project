@@ -1236,7 +1236,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
 
     # ------------------------------------------------------------- public API v1
     def api_key(request: Request) -> dict[str, Any]:
-        ctx.require_report_access(request)
+        ctx.require_report_access(request, scope="analytics")
         scope = getattr(request.state, "report_scope", None)
         if scope is None or scope[0] != "key":
             raise HTTPException(status_code=403, detail="Analytics in the public API needs an API key (X-API-Key)")

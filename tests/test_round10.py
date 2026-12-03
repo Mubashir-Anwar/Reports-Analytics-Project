@@ -50,8 +50,22 @@ class FakeRedis:
 
     def __init__(self):
         self.sets = {}
+        self.counts = {}
+
+    def get(self, key):
+        return self.counts.get(key)
 
     def register_script(self, text):
+        if "INCR" in text:                       # the daily quota: one counter per key and day
+            assert "EXPIRE" in text and "DECR" in text
+
+            def day(keys, args):
+                used = self.counts.get(keys[0], 0) + 1
+                if used > int(args[0]):
+                    return 0
+                self.counts[keys[0]] = used
+                return used
+            return day
         assert "ZREMRANGEBYSCORE" in text and "PEXPIRE" in text
 
         def script(keys, args):
@@ -71,6 +85,15 @@ def test_redis_store_counts_in_one_shared_set():
     assert one.hit("k", 2, 1000) == 0 and two.hit("k", 2, 2000) == 0
     assert 59 <= one.hit("k", 2, 3000) <= 60
     assert list(fake.sets) == ["rs:rate:k"]
+
+
+def test_redis_store_counts_calls_per_day_for_every_instance():
+    fake = FakeRedis()
+    one, two = rate_store.RedisStore("redis://x", client=fake), rate_store.RedisStore("redis://x", client=fake)
+    noon = 1_796_299_200_000.0                                   # 2026-12-03 12:00 UTC
+    assert one.day_hit("k", 2, noon) == 0 and two.day_hit("k", 2, noon + 1) == 0
+    assert 11 * 3600 < one.day_hit("k", 2, noon + 2) <= 12 * 3600
+    assert two.day_used("k", noon) == 2 and list(fake.counts) == ["rs:day:k:2026-12-03"]
 
 
 def test_which_store(monkeypatch):

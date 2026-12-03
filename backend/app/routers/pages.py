@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from urllib.parse import quote
 
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from backend.app.branding import brand_name
 from backend.app.constants import RIGHT_LABELS
@@ -82,7 +82,12 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         return RedirectResponse(url="/", status_code=303)
 
     @app.get("/admin", include_in_schema=False)
+    @app.get("/admin/", include_in_schema=False)          # without this, /admin/ would redirect and give /admin away
     def admin_ui(request: Request) -> Response:
+        """Signed out, /admin answers exactly like an address that does not exist: a stranger who tries it learns
+        nothing (no sign-in page, no "no access"). Administrators sign in on / and open it from their menu."""
+        if current_session(request) is None:
+            return JSONResponse({"detail": "Not Found"}, status_code=404)
         return guarded(request, "admin", react_page("admin.html"))
 
     @app.get("/designer", include_in_schema=False)

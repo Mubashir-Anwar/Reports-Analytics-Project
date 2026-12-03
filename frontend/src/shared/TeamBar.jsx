@@ -269,7 +269,7 @@ export default function TeamBar({ app }) {
           ⚠ {same.map((p) => p.username).join(', ')} {same.length > 1 ? 'are' : 'is'} also on this {WHAT[app] || 'page'}
         </button>
       )}
-      <div className="tm-people" aria-label="Working now">
+      <div className="tm-people" role="group" aria-label="Working now">
         {people.slice(0, 4).map((p) => (
           <button key={p.username} type="button" className="tm-person" onClick={() => talkTo(p.username)}
             title={`${p.username} — ${p.places.map(where).join('; ')}\nClick to send a message`}>

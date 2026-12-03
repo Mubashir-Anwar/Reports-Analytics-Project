@@ -82,6 +82,7 @@ class JobRunner:
                 if time.monotonic() - last_cleanup > 3600:
                     last_cleanup = time.monotonic()
                     self.remove_old_outputs()
+                    api_keys.expiry_reminders()           # keys that expire within a week: tell their owners
             except Exception:  # noqa: BLE001 - the scheduler must keep running
                 LOG.exception("Scheduler tick failed")
 

@@ -250,6 +250,7 @@ def test_server_area_can_be_switched_off(tmp_path, monkeypatch, client):
 
 
 def test_designer_server_and_admin_are_pages_of_the_react_build(client):
+    assert setup_login(client).status_code == 200          # signed out, /admin answers 404 (test_round12_security.py)
     for path in ("/designer", "/server", "/admin"):
         page = client.get(path)
         assert page.status_code == 200, path

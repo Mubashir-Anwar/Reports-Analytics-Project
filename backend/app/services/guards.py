@@ -67,7 +67,19 @@ def _verify_signed_link(ctx: SimpleNamespace, request: Request, report_file: str
         raise HTTPException(status_code=403, detail=f"A signed link cannot be valid for more than {max_lifetime} seconds")
 
 
-def require_report_access(ctx: SimpleNamespace, request: Request, report_file: str | None = None) -> str:
+def key_refused(request: Request, key: dict[str, Any], status: int, detail: str, headers: dict[str, str] | None = None) -> HTTPException:
+    """The answer for a key that may not go on, also noted in the API calls (the key's usage page counts them)."""
+    try:
+        from backend.app.db import get_records  # noqa: PLC0415
+        get_records().add_api_call({"apiKeyId": key["id"], "caller": key.get("name") or "?", "callerType": "api-key",
+                                    "channel": "api", "method": request.method, "endpoint": request.url.path,
+                                    "httpStatus": status, "clientIp": client_address(request)})
+    except Exception:  # noqa: BLE001 - bookkeeping must not change the answer
+        LOG.debug("The refused API call could not be noted", exc_info=True)
+    return HTTPException(status_code=status, detail=detail, headers=headers)
+
+
+def require_report_access(ctx: SimpleNamespace, request: Request, report_file: str | None = None, scope: str = "reports") -> str:
     """Who may list and run reports (/reports, /generate). Returns how access was granted (stored in the audit record).
 
     REPORTING_ACCESS_MODE=required (default) accepts any one of:
@@ -77,6 +89,8 @@ def require_report_access(ctx: SimpleNamespace, request: Request, report_file: s
       * X-Report-Token header equal to REPORTING_ACCESS_SECRET, or X-Admin-Token (automation).
     request.state.report_scope is set to a check that the caller may run a given report (see report_in_scope).
     REPORTING_ACCESS_MODE=open keeps the old behaviour for a private, network-protected setup.
+    scope: what the caller wants (api_keys.SCOPES); an API key needs that scope, and its owner the right for it.
+    A signed link issued to a key needs the key's "links" scope.
     """
     request.state.report_scope = None
     mode = os.getenv("REPORTING_ACCESS_MODE", "required").strip().lower()
@@ -104,10 +118,12 @@ def require_report_access(ctx: SimpleNamespace, request: Request, report_file: s
         if key is None:
             LOG.warning("Unknown, disabled or expired API key used for %s", request.url.path)
             raise HTTPException(status_code=401, detail="The API key is not valid, disabled, expired or not allowed from this address")
-        wait = api_keys.over_limit(key)
+        refusal = api_keys.scope_refusal(key, scope)
+        if refusal:
+            raise key_refused(request, key, 403, refusal)
+        wait, why = api_keys.check_limits(key)
         if wait:
-            raise HTTPException(status_code=429, detail=f"Too many requests for this API key; try again in {wait} s",
-                                headers={"Retry-After": str(wait)})
+            raise key_refused(request, key, 429, why, {"Retry-After": str(wait)})
         request.state.report_scope = ("key", key)
         return f"api-key:{key['name']}"
     if report_file is not None and "Signature" in request.query_params:
@@ -116,6 +132,9 @@ def require_report_access(ctx: SimpleNamespace, request: Request, report_file: s
             key = api_keys.key_by_id(key_id, client_address(request))
             if key is None:
                 raise HTTPException(status_code=403, detail="The API key of this link is disabled, expired or not allowed from this address")
+            refusal = api_keys.scope_refusal(key, "links")
+            if refusal:
+                raise key_refused(request, key, 403, refusal)
             ctx._verify_signed_link(request, report_file, api_keys.link_secret())
             request.state.report_scope = ("key", key)
             return f"signed-link:{key['name']}"

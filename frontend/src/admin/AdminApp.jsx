@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import SiteFooter from '../shared/SiteFooter.jsx';
 import { api } from '../api.js';
 import AnalyticsTab from './AnalyticsTab.jsx';
-import ApiKeysTab from './ApiKeysTab.jsx';
+import ApiKeysPanel from '../shared/ApiKeysPanel.jsx';
 import AutomationsTab from './AutomationsTab.jsx';
 import AiTab from './AiTab.jsx';
 import '../shared/ask-ai.css';
@@ -109,7 +109,7 @@ export default function AdminApp() {
               {message && <div style={{ marginBottom: 14 }}><Notice message={message} /></div>}
               {tab === 'overview' && <OverviewTab who={who} notify={notify} onOpen={(id) => { setTab(id); setMessage(null); }} />}
               {tab === 'users' && <UsersTab notify={notify} />}
-              {tab === 'keys' && <ApiKeysTab notify={notify} />}
+              {tab === 'keys' && <ApiKeysPanel notify={notify} me={who.user} />}
               {tab === 'automations' && <AutomationsTab notify={notify} />}
               {tab === 'flows' && <FlowsTab notify={notify} />}
               {tab === 'sources' && <DataSourcesPanel notify={notify} />}

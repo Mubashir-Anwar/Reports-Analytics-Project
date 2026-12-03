@@ -1,10 +1,11 @@
 // The navigation bar of every React page (Designer, Server, Admin): logo, the parts this account may open,
 // the page's own buttons, theme and the account menu.
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import '../../../ui/brand/navbar.css';
 import { useBrand } from './brand.js';
 import { signOut, useMe } from './session.js';
 import AccountDialog from './AccountDialog.jsx';
+import MyApiKeysDialog from './MyApiKeysDialog.jsx';
 import ThemeMenu, { useLook } from './ThemeMenu.jsx';
 import TeamBar from './TeamBar.jsx';
 import AskAi from './AskAi.jsx';
@@ -94,6 +95,8 @@ function UserMenu({ me }) {
     document.addEventListener('keydown', escape);
     return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', escape); };
   }, [open]);
+  const [myKeys, setMyKeys] = useState(false);
+  const closeMyKeys = useCallback(() => setMyKeys(false), []);
   const [account, setAccount] = useState(null);   // null | 'open' | 'forced' (an admin set the password)
   useEffect(() => {
     let must = false;
@@ -115,15 +118,17 @@ function UserMenu({ me }) {
             <div><b>{me.username}</b><small>{(me.rights || []).length} of 5 parts</small><br /><span className="fx-badge">{me.superAdmin ? 'Super admin' : isAdmin ? 'Admin' : me.role === 'designer' ? 'Designer' : 'User'}</span></div>
           </div>
           <button type="button" role="menuitem" onClick={() => { setOpen(false); setAccount('open'); }}><Icon name="key" />My account and password</button>
+          <button type="button" role="menuitem" onClick={() => { setOpen(false); setMyKeys(true); }}><Icon name="api" />My API keys</button>
           <button type="button" role="menuitem" onClick={() => { setOpen(false); showShortcuts(); }}><Icon name="api" />Keyboard shortcuts<kbd className="fx-kbd">?</kbd></button>
           {isAdmin && <a role="menuitem" href="/admin#developer"><Icon name="api" />API, Postman and curl</a>}
-          {isAdmin && <a role="menuitem" href="/admin#keys"><Icon name="key" />API keys</a>}
+          {isAdmin && <a role="menuitem" href="/admin#keys"><Icon name="key" />All API keys</a>}
           {me.superAdmin && <a role="menuitem" href="/admin#branding"><Icon name="brand" />Name and logo</a>}
           {isAdmin && <div className="fx-sep" />}
           <button type="button" role="menuitem" className="fx-danger" onClick={signOut}><Icon name="out" />Sign out</button>
           <div className="fx-menu-copy">{copyrightLine(brand.name)}</div>
         </div>
       )}
+      {myKeys && <MyApiKeysDialog me={me.username} onClose={closeMyKeys} />}
       {account && <AccountDialog forced={account === 'forced'} onClose={() => setAccount(null)} />}
     </div>
   );

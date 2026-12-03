@@ -67,7 +67,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         {"report": "KFS_FAL", "folder": "cascade/KMBL/Reports", "parameters": {"Identifier": "123"}, "expiresInSeconds": 900,
         "onBehalfOf": "ali"} ("folder" only when the same ID is published in several folders).
         The given parameters are fixed (the viewer shows them locked); the others the visitor may fill in."""
-        require_report_access(request)
+        require_report_access(request, scope="links")
         scope = getattr(request.state, "report_scope", None)
         if scope is None or scope[0] != "key":
             raise HTTPException(status_code=403, detail="Embed tokens are issued to API keys: send the X-API-Key header")
@@ -138,6 +138,8 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         key = api_keys.key_for_owner(str(body.get("k", "")))
         if key is None:
             raise HTTPException(status_code=401, detail="The website's API key is disabled or expired")
+        if not api_keys.allows(key, "links"):
+            raise HTTPException(status_code=403, detail="The website's API key may no longer embed (its scope or its owner's right)")
         wait = api_keys.over_limit(key)
         if wait:
             raise HTTPException(status_code=429, detail=f"Too many requests; try again in {wait} s", headers={"Retry-After": str(wait)})
@@ -186,6 +188,8 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         key = api_keys.key_for_owner(str(body.get("k", "")))
         if key is None:
             raise HTTPException(status_code=401, detail="The website's API key is disabled or expired")
+        if not api_keys.allows(key, "links"):
+            raise HTTPException(status_code=403, detail="The website's API key may no longer embed (its scope or its owner's right)")
         wait = api_keys.over_limit(key)
         if wait:
             raise HTTPException(status_code=429, detail=f"Too many requests; try again in {wait} s", headers={"Retry-After": str(wait)})

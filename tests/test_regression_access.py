@@ -28,7 +28,8 @@ PUBLIC = {
     ("POST", "/api/server/reset-password"),                          # needs the e-mailed code (400 without it)
 }
 # downloads are looked up by the caller's own sign-in or API key: without one nothing is found (404, nothing leaks)
-NOT_FOUND_FOR_STRANGERS = {"/api/deliveries/{delivery_id}", "/api/deliveries/{delivery_id}/file"}
+NOT_FOUND_FOR_STRANGERS = {"/api/deliveries/{delivery_id}", "/api/deliveries/{delivery_id}/file",
+                           "/admin", "/admin/"}            # signed out, /admin looks like a page that does not exist
 REFUSED = {401, 403, 303, 307}
 
 

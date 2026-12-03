@@ -265,6 +265,12 @@ API_KEY_NETWORKS = Entity("v2_api_key_networks", {
     "apiKeyId": ("str", 32, True), "ipRange": ("str", 64, True), "orgId": ("str", 64, True),   # e.g. 10.0.0.0/24
 }, key=("apiKeyId", "ipRange"), table_name="api_key_networks")
 
+API_KEY_SCOPES = Entity("v2_api_key_scopes", {
+    # what a key may do: reports, links, analytics, flows, mcp (security/api_keys.py SCOPES). A key with no row here
+    # was made before scopes existed and may do all of them.
+    "apiKeyId": ("str", 32, True), "scope": ("str", 32, True), "orgId": ("str", 64, True),
+}, key=("apiKeyId", "scope"), table_name="api_key_scopes")
+
 # ------------------------------------------------------------------ schema v2, step 3: secrets
 # Every password, URL with a password, key and token: one row each, linked to its owner, encrypted with
 # REPORTING_SECRETS_KEY (Fernet) when it is set. Nothing else in the database holds a secret.
@@ -363,6 +369,12 @@ RATE_HITS = Entity("rate_hits", {
     "at": ("int", None, True),               # milliseconds since 1970 (the clock every instance shares)
 }, key=("id",), indexes=(("keyId",),), table_name="rate_hits")
 
+RATE_DAYS = Entity("rate_days", {
+    # calls per API key and day (UTC), one row per instance: the key's daily quota (security/rate_store.py)
+    "id": ("str", 64, True), "orgId": ("str", 64, True), "keyId": ("str", 64, True), "day": ("str", 10, True),
+    "instance": ("str", 16, True), "calls": ("int", None, True),
+}, key=("id",), indexes=(("keyId",),), table_name="rate_days")
+
 V2_STEP2 = (USERS_V2, USER_RIGHTS, USER_GROUPS, USER_GROUP_MEMBERS, FOLDER_ACCESS, PASSWORD_RESETS,
             API_KEYS_V2, API_KEY_FOLDERS, API_KEY_NETWORKS)
 
@@ -370,7 +382,7 @@ ENTITIES = (USERS, API_KEYS, FOLDER_PERMISSIONS, REPORT_VERSIONS, REPORT_HISTORY
             REPORTS, DRAFTS, FOLDERS, DATA_SOURCES,
             ANALYTICS_DATASETS, ANALYTICS_RELATIONSHIPS, ANALYTICS_DASHBOARDS, ANALYTICS_REFRESHES, ANALYTICS_QUERIES, SAVED_QUERIES, REPORT_LAYOUTS,
             *V2_STEP1, *V2_STEP2, SECRETS, SCHEDULES, SCHEDULE_TARGETS, RUN_FILES, RUN_DELIVERIES,
-            AUTOMATIONS, AUTOMATION_DELIVERIES, FLOWS, FLOW_RUNS, RATE_HITS)
+            AUTOMATIONS, AUTOMATION_DELIVERIES, FLOWS, FLOW_RUNS, RATE_HITS, API_KEY_SCOPES, RATE_DAYS)
 
 
 # ------------------------------------------------------------------ record <-> stored values

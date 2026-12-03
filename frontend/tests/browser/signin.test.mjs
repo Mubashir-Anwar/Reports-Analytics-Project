@@ -67,8 +67,11 @@ describe('sign-in', () => {
     }
     await page.goto(`${service.url}/server`);
     await page.waitFor(`!!document.querySelector('input[name="password"]')`, { what: 'the sign-in form' });
-    await page.goto(`${service.url}/admin`);
+    await page.goto(`${service.url}/designer`);
     await page.waitFor(`location.pathname === '/login'`);
+    // signed out, /admin looks like an address that does not exist (no sign-in page that gives it away)
+    await page.goto(`${service.url}/admin`);
+    await page.waitFor(`location.pathname === '/admin' && document.body.innerText.includes('Not Found')`, { what: 'the 404 of /admin' });
   }));
 });
 
