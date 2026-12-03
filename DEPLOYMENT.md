@@ -456,6 +456,11 @@ webhook URL and requests per minute). The key stays on the website's server: `X-
 * **Rate limit**: `REPORTING_API_RATE_PER_MINUTE` (default 120, `0` = off) or per key; over it → `429` with `Retry-After`.
   The **daily quota** of a key is counted where the rate limit is (Redis or the system database, table
   `rs_rate_days`); over it → `429` until midnight UTC.
+* **Several instances**: set `REPORTING_RATE_STORE` to Redis (`redis://…`) or `db` so every instance counts the same
+  calls. Redis uses its own clock, so instances whose clocks differ still agree; with `db`, keep the servers' clocks in
+  sync (NTP). If the store stops answering, `REPORTING_RATE_STORE_DOWN` decides: `local` (default) lets each instance
+  count alone with its share of the limit (`limit / REPORTING_INSTANCES`), `closed` refuses every API-key call (`429`,
+  try again in 30 s) until it answers. Either way Admin → Monitoring shows the alert `rate_store_down`.
 * Every call is in the run log (channel `api`, actor = the key's name, `onBehalfOf` = the website's own user).
 * **Postman**: `postman/` has a collection for every endpoint and how to run it (see `postman/README.md`).
 
@@ -676,7 +681,8 @@ REPORTING_DATA_DIR=./data python -m backend.app.storage.migrate --url postgresql
 | `REPORTING_SCHEDULER` | `on` | Run the report scheduler here; set `off` on every instance but one |
 | `REPORTING_SCHEDULER_POLL` / `REPORTING_JOB_WORKERS` | `20` s / `2` | How often schedules are checked / reports made at the same time |
 | `REPORTING_TIMEZONE` | `UTC` | Default time zone for new schedules and relative dates (e.g. `Asia/Karachi`) |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_SECURITY` | — / 587 / — / — / — / `starttls` | E-mail for scheduled reports |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_SECURITY` | — / 587 / — / — / — / `starttls` | E-mail for scheduled reports, forgot-password codes and password notices |
+| `REPORTING_RESET_CODE_MINUTES`, `REPORTING_RESET_APPROVAL_HOURS` | 10 / 24 | How long an e-mailed forgot-password code and an approved link work (also Admin → Limits) |
 | `REPORTING_MAX_BODY_MB` | `25` | Larger request bodies get 413 |
 | `REPORTING_HSTS` | `false` | Send Strict-Transport-Security on HTTPS (directly or via a trusted proxy) |
 | `REPORTING_TRUSTED_PROXIES` | — | Proxies whose `X-Forwarded-For` / `X-Forwarded-Proto` are believed |
@@ -841,8 +847,19 @@ folders (folder **Analytics** when none is set).
 **Python scripts** (the *Python scripts* right, with Analytics): a script reads up to five datasets with pandas,
 scikit-learn and scipy and can be saved as a dataset that runs again on every refresh. Each run is a separate Python
 process with an empty environment, a temporary folder, the time and memory limits above, and guard rails (no network,
-no files of the server, no other programs, no ctypes). Those guard rails stop mistakes and curious scripts; they are
-not a container. Give the right to people you trust with the data, or run the service in Docker for a hard boundary.
+no files of the server, no other programs, no ctypes, no reaching the guard itself). On Windows the process is in a
+job object that allows no second process and no clipboard or desktop; on Linux it gets no core files, 256 open files
+and 2 GB per file. Those guard rails stop mistakes and curious scripts; they are not a container. For a hard boundary
+choose `REPORTING_PYTHON_RUNNER`:
+
+| Value | Each script runs in | Needs |
+|---|---|---|
+| `process` (default) | a guarded child process (above) | nothing |
+| `docker` | its own container: no network, read-only, memory/CPU/process caps, no privileges, user 65534 | Docker or Podman, `REPORTING_PYTHON_IMAGE` |
+| `bwrap` | a bubblewrap sandbox (Linux): new namespaces (no network), only Python's folders and its work folder visible | `bwrap` installed |
+| `off` | nothing: Python scripts and Python pipeline steps are switched off | — |
+
+Give the right only to people you trust with the data, or use `docker` / `bwrap`.
 Every run is in the audit trail (`analytics.python.run`).
 
 **Pipelines (ETL / ELT)** (the *Pipelines (ETL)* right, with Analytics): steps over datasets — source, filter, choose
@@ -907,9 +924,34 @@ analytics node (`readPreference=secondaryPreferred` in the adapter URL) so a hea
 application that writes the data. Ask report designers to filter by a date range parameter instead of reading
 "everything".
 
+## Forgotten passwords
+
+**Other people** choose under *Forgot your password?* on the sign-in page:
+
+* **A code by e-mail** (when `SMTP_HOST` / `SMTP_FROM` are set): a 6-digit code goes to the account's e-mail address and
+  is typed on the sign-in page together with the new password. It works once, for 10 minutes (Admin → Limits →
+  Sign-in → *Forgot password: e-mailed code*, or `REPORTING_RESET_CODE_MINUTES`, 3-60). Five wrong codes end it.
+* **Ask an administrator**: the request waits in Admin → Users → Password requests. Approving it gives a one-time link
+  to pass on; it works for 24 hours (*Forgot password: approved link*, `REPORTING_RESET_APPROVAL_HOURS`, 1-168).
+
+The answer never says whether an account exists. Every request is e-mailed to the administrators who have an e-mail
+address (and to `REPORTING_ALERT_EMAIL`); every changed password is e-mailed to its owner. None of the last 5
+passwords of an account can be chosen again (old hashes are kept in `password_history`, never the passwords).
+Links e-mailed by earlier versions keep working until they expire; new ones are not sent.
+
 ## If a super admin forgets the password
 
-No database editing is needed. Anybody who can open a shell on the server (and so could read `.env` anyway) runs:
+A super admin gets no e-mailed code and no approval from somebody else: those would let whoever reads their mailbox,
+or another administrator, take over the highest account. There are two ways back.
+
+**1. A recovery code.** In *My account → Recovery codes* a super admin makes 10 one-time codes (the current password
+first) and keeps them somewhere safe, away from the computer. On the sign-in page: *Forgot your password? → I am a
+super admin: use a recovery code*, then the username, one code and the new password. Each code works once; making new
+codes stops the old ones. Only a hash of each code is stored. Five wrong codes for an account (or from one address)
+wait 10-60 minutes. The account menu warns a super admin who has 3 codes or fewer left.
+
+**2. The server command.** No database editing is needed. Anybody who can open a shell on the server (and so could
+read `.env` anyway) runs:
 
 ```bash
 python -m backend.app.reset_password                       # list the accounts, super admins first
@@ -920,9 +962,8 @@ docker compose exec reporting python -m backend.app.reset_password admin   # in 
 ```
 
 It works with every system database (files, SQL Server, PostgreSQL, MySQL, Oracle, SQLite, MongoDB), enables the
-account again, signs out all its sessions and writes the audit event `user.password_recovered`. Other people: a
-super admin resets their password in Admin → Users & rights. The sign-in page shows both ways under *Forgot your
-password?*. Tip: keep **two** super admins, so one can always reset the other.
+account again, signs out all its sessions and writes the audit event `user.password_recovered`. Tip: keep **two**
+super admins, both with recovery codes.
 
 ## What to keep (deployment record)
 
@@ -938,7 +979,7 @@ Git, e-mail or chat. `docs/SETTINGS.md` lists every setting.
 | `REPORTING_STORAGE` / `REPORTING_STORAGE_URL` | Where the service keeps its own data (system database) | You cannot find reports, users and keys |
 | Data adapter connection details (host, database, read-only user) | To re-create adapters | Ask the DBA |
 | API keys: **name, owner, which website/IP, folders, scopes, created** (not the key itself, which is only on the website server) | To know whom to call when rotating | Rotate the key (old secret works during the grace period) |
-| Super admin user names (2+) | Recovery | `reset_password` (above) |
+| Super admin user names (2+), and where each keeps their recovery codes | Recovery | A recovery code, else `reset_password` (above) |
 | Server: host names, ports, TLS certificate renewal date, reverse proxy config, service/Docker command | Restart and renewal | — |
 | Limits you chose: `REPORT_MAX_*`, `REPORT_EXPORT_*`, `REPORTING_JOB_WORKERS`, `REPORTING_OUTPUT_DAYS`, `ANALYTICS_*`, `REPORTING_LOGIN_*` | Capacity decisions | Defaults apply |
 | Backups: what is backed up (storage database or data folder, **excluding** `data/exports`; `data/analytics` is optional: datasets can be imported again from their sources), how often, where, and the last restore test | Disaster recovery | — |

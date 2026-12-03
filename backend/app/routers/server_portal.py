@@ -177,7 +177,14 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         session = current_session(request)
         if session is None:
             raise HTTPException(status_code=401, detail="Sign in first")
-        return session_view(session)
+        view = session_view(session)
+        if session.get("superAdmin") and session.get("username"):     # the menu warns a super admin without recovery codes
+            from backend.app.db import people  # noqa: PLC0415
+            from backend.app.security import recovery  # noqa: PLC0415
+            row = people.find_user_row(str(session["username"]))
+            if row is not None:
+                view["recoveryCodesLeft"] = recovery.codes_state(row["userId"])["left"]
+        return view
 
     def samples_only(used: set[str]) -> set[str]:
         """The Analytics samples folder, when nothing but the demo dashboards is in it: the Server does not show it."""

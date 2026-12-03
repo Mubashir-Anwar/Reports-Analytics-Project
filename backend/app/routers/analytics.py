@@ -309,7 +309,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         return {"user": session["username"], "mayModel": modelling, "limits": settings.limits(), "mayPython": python,
                 "python": {"available": not pyscript.available(), "problem": pyscript.available(), "timeoutSeconds": pyscript.timeout_seconds(),
                            "memoryMb": pyscript.memory_mb(), "maxRows": pyscript.max_rows(), "maxInputs": pyscript.MAX_INPUTS,
-                           "example": pyscript.EXAMPLE} if python else None,
+                           "example": pyscript.EXAMPLE, "isolation": pyscript.isolation()} if python else None,
                 "mayPipelines": may_pipeline(session),
                 "pipeline": {"kinds": list(pipeline.KINDS), "operators": list(pipeline.OPERATORS), "types": list(pipeline.TYPES),
                              "aggregations": list(pipeline.AGGS), "joins": list(pipeline.HOWS), "maxSteps": pipeline.MAX_STEPS,

@@ -11,10 +11,15 @@ report as result.json; the service reads both, never a pickle the script made.
 Guard rails, set up before the script runs (an audit hook: Python tells it about every sensitive operation):
     files        read only Python's own folders and the work folder; write only in the work folder
     network      every socket operation is refused
-    programs     subprocess, os.system, exec and spawn are refused
+    programs     subprocess, os.system, exec and spawn are refused; on Windows the job object also allows this one
+                 process only, so no other program can start even past the hook
     native code  ctypes, and loading a compiled module from the work folder, are refused
+    the guard    gc.get_objects / get_referrers / get_referents and sys._current_frames are refused, so a script cannot
+                 reach the hook's own settings to change them
     memory       ANALYTICS_PYTHON_MEMORY_MB (a Windows job object, or RLIMIT_AS elsewhere). When the limit cannot be
                  set the script does not run (fail-closed); 0 means no limit, chosen on purpose by an administrator
+    more limits  Windows: no clipboard, desktop, global atoms or system settings (job UI limits). Linux / macOS: no core
+                 files, at most 256 open files and 2 GB per written file.
 The service also starts the process with an empty environment (no secrets), in the work folder, with a time limit.
 This guards against mistakes and curious scripts. It is not a security boundary like a container: for that, set
 REPORTING_PYTHON_RUNNER=docker and every script runs in its own container (pyscript.py: no network, read-only,
@@ -31,11 +36,16 @@ import traceback
 MAX_OUTPUT = 64_000
 
 
+UI_LIMITS = 0xFF          # JOB_OBJECT_UILIMIT_*: handles, clipboard read / write, system parameters, display settings,
+                          # global atoms, desktop, exit Windows
+OPEN_FILES = 256
+FILE_BYTES = 2 * 1024 ** 3
+
+
 def limit_memory(megabytes: int) -> str:
-    """Cap this process's memory. Returns "" or why it could not be capped."""
-    if megabytes <= 0:
-        return ""
-    limit = megabytes * 1024 * 1024
+    """Cap this process (memory, child processes, …). Returns "" or why the memory limit asked for could not be set.
+    The other limits are extra: when one of them cannot be set, the script still runs (the audit hook still applies)."""
+    limit = max(0, megabytes) * 1024 * 1024
     try:
         if os.name == "nt":
             import ctypes  # noqa: PLC0415 - before the guard; the script itself may not use ctypes
@@ -61,19 +71,32 @@ def limit_memory(megabytes: int) -> str:
             kernel.GetCurrentProcess.restype = wintypes.HANDLE
             job = kernel.CreateJobObjectW(None, None)
             info = ExtendedLimits()
-            info.BasicLimitInformation.LimitFlags = 0x100 | 0x2000 | 0x8   # process memory, kill on close, one process
+            # kill on close, one process (no child programs), and the memory limit when one is asked for
+            info.BasicLimitInformation.LimitFlags = 0x2000 | 0x8 | (0x100 if limit else 0)
             info.BasicLimitInformation.ActiveProcessLimit = 1
             info.ProcessMemoryLimit = limit
+            failed = "no memory limit (Windows error {})" if limit else ""
             if not job or not kernel.SetInformationJobObject(wintypes.HANDLE(job), 9, ctypes.byref(info), ctypes.sizeof(info)):
-                return f"no memory limit (Windows error {ctypes.get_last_error()})"
+                return failed.format(ctypes.get_last_error())
+            ui = wintypes.DWORD(UI_LIMITS)                                # JobObjectBasicUIRestrictions (4)
+            kernel.SetInformationJobObject(wintypes.HANDLE(job), 4, ctypes.byref(ui), ctypes.sizeof(ui))
             if not kernel.AssignProcessToJobObject(wintypes.HANDLE(job), wintypes.HANDLE(kernel.GetCurrentProcess())):
-                return f"no memory limit (Windows error {ctypes.get_last_error()})"
+                return failed.format(ctypes.get_last_error())
             return ""
         import resource  # noqa: PLC0415
-        resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+        for name, value in (("RLIMIT_CORE", 0), ("RLIMIT_NOFILE", OPEN_FILES), ("RLIMIT_FSIZE", FILE_BYTES)):
+            try:
+                kind = getattr(resource, name)
+                hard = resource.getrlimit(kind)[1]
+                cap = value if hard == resource.RLIM_INFINITY else min(value, hard)
+                resource.setrlimit(kind, (cap, cap))
+            except (AttributeError, ValueError, OSError):
+                pass
+        if limit:
+            resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
         return ""
     except Exception as exc:  # noqa: BLE001 - the time limit still applies
-        return f"no memory limit ({type(exc).__name__})"
+        return f"no memory limit ({type(exc).__name__})" if limit else ""
 
 
 # ctypes only for these library files (scikit-learn sets the number of BLAS threads through threadpoolctl)
@@ -82,7 +105,9 @@ BLOCKED_EVENTS = ("socket.", "subprocess.", "_posixsubprocess.", "os.system", "o
                   "os.forkpty", "os.startfile", "os.kill", "os.killpg", "os.putenv", "os.unsetenv", "os.chdir", "ctypes.",
                   "_winapi.", "winreg.", "msvcrt.", "urllib.Request", "http.client.", "ftplib.", "smtplib.", "poplib.", "imaplib.",
                   "nntplib.", "telnetlib.", "webbrowser.", "sqlite3.", "mmap.", "sys.remote_exec", "os.link", "os.symlink",
-                  "pdb.", "cpython.run_", "resource.setrlimit", "resource.prlimit", "os.setuid", "os.setgid")
+                  "pdb.", "cpython.run_", "resource.setrlimit", "resource.prlimit", "os.setuid", "os.setgid",
+                  "gc.get_objects", "gc.get_referrers", "gc.get_referents", "sys._current_frames", "sys.setprofile",
+                  "sys.settrace", "sys.monitoring.")
 BLOCKED_MODULES = {"socket", "_socket", "ssl", "_ssl", "ctypes", "_ctypes", "subprocess", "_posixsubprocess", "multiprocessing",
                    "_multiprocessing", "_winapi", "winreg", "_overlapped", "duckdb", "_duckdb", "sqlite3", "_sqlite3", "mmap",
                    "pymongo", "bson", "psycopg", "pyodbc", "pymssql", "pymysql", "oracledb", "sqlalchemy", "requests", "urllib3",

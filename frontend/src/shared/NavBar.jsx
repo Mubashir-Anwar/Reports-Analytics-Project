@@ -105,11 +105,14 @@ function UserMenu({ me }) {
   }, []);
   if (!me) return null;
   const isAdmin = me.rights?.includes('admin');
+  // a super admin with few or no recovery codes left: a lost password would need the server command
+  const codesLow = me.superAdmin && typeof me.recoveryCodesLeft === 'number' && me.recoveryCodesLeft <= 3;
   return (
     <div className="fx-user" ref={box}>
       <button type="button" className="fx-user-btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} title={`Signed in as ${me.username}`}>
         <span className="fx-avatar" aria-hidden="true">{initials(me.username)}</span>
         <span className="fx-user-name">{me.username}</span><span className="fx-caret" aria-hidden="true">▾</span>
+        {codesLow && <span className="fx-dot" title="Recovery codes: few or none left" />}
       </button>
       {open && (
         <div className="fx-menu" role="menu">
@@ -117,6 +120,7 @@ function UserMenu({ me }) {
             <span className="fx-avatar" aria-hidden="true">{initials(me.username)}</span>
             <div><b>{me.username}</b><small>{(me.rights || []).length} of 5 parts</small><br /><span className="fx-badge">{me.superAdmin ? 'Super admin' : isAdmin ? 'Admin' : me.role === 'designer' ? 'Designer' : 'User'}</span></div>
           </div>
+          {codesLow && <button type="button" role="menuitem" className="fx-warn" onClick={() => { setOpen(false); setAccount('open'); }}><Icon name="key" />{me.recoveryCodesLeft === 0 ? 'Make your recovery codes' : `Only ${me.recoveryCodesLeft} recovery code${me.recoveryCodesLeft === 1 ? '' : 's'} left`}</button>}
           <button type="button" role="menuitem" onClick={() => { setOpen(false); setAccount('open'); }}><Icon name="key" />My account and password</button>
           <button type="button" role="menuitem" onClick={() => { setOpen(false); setMyKeys(true); }}><Icon name="api" />My API keys</button>
           <button type="button" role="menuitem" onClick={() => { setOpen(false); showShortcuts(); }}><Icon name="api" />Keyboard shortcuts<kbd className="fx-kbd">?</kbd></button>

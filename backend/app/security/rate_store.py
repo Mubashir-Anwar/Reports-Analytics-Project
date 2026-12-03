@@ -7,8 +7,16 @@ Where the count is kept (REPORTING_RATE_STORE):
     memory                     this process only (right for one instance)
     (not set)                  db when the system database is shared, memory when it is the files backend
 
-hit(key_id, limit) answers 0 when the call may go ahead, else the seconds to wait. A store that cannot be reached
-does not stop the calls: this instance counts in memory meanwhile and the service log says so once a minute.
+hit(key_id, limit) answers 0 when the call may go ahead, else the seconds to wait.
+
+When the shared store cannot be reached (REPORTING_RATE_STORE_DOWN):
+    local (default)   this instance counts in memory meanwhile, with its share of the limit: limit / REPORTING_INSTANCES
+                      (the number of instances behind the load balancer, default 1), so together they stay near the
+                      limit. The service log says so once a minute and Admin → Monitoring shows "rate_store_down".
+    closed            every API-key call is refused (429, try again in 30 s) until the store answers again: no instance
+                      can let more through than the limit, at the price of the API being unavailable meanwhile.
+
+Redis takes the time from the Redis server (TIME), so instances whose clocks differ still count the same minute.
 
 day_hit(key_id, quota) does the same for the calls of one day (UTC) per key, the key's daily quota. Redis keeps one
 counter per key and day; the system database one row per key, day and instance (each instance writes only its own
@@ -28,9 +36,12 @@ from backend.app.logs import LOG
 WINDOW_MS = 60_000
 
 # One Redis call: drop calls older than the window, count, then add this one only if there is room.
-# Answers 0 (go ahead) or the milliseconds until the oldest call leaves the window.
+# Answers 0 (go ahead) or the milliseconds until the oldest call leaves the window. The time is the Redis server's own
+# (TIME), the same for every instance; ARGV[1] (the instance's clock) is used only by a store without TIME.
 REDIS_SCRIPT = """
-local now = tonumber(ARGV[1]); local window = tonumber(ARGV[2]); local limit = tonumber(ARGV[3])
+local clock = redis.call('TIME')
+local now = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
+local window = tonumber(ARGV[2]); local limit = tonumber(ARGV[3])
 redis.call('ZREMRANGEBYSCORE', KEYS[1], 0, now - window)
 if redis.call('ZCARD', KEYS[1]) >= limit then
   local oldest = redis.call('ZRANGE', KEYS[1], 0, 0, 'WITHSCORES')
@@ -49,6 +60,7 @@ if used > tonumber(ARGV[1]) then redis.call('DECR', KEYS[1]); return 0 end
 return used
 """
 INSTANCE = secrets.token_hex(6)            # this process, for its own row of the day counts
+DOWN_WAIT_SECONDS = 30                     # "closed": how long a caller is told to wait while the store is down
 
 
 def _wait_seconds(milliseconds: float) -> int:
@@ -187,6 +199,58 @@ _LOCK = threading.Lock()
 _STORE: Any = None
 _FALLBACK = MemoryStore()
 _LAST_PROBLEM = 0.0
+_DOWN_SINCE = 0.0                          # time.time() of the first failure in a row (0 = the store answers)
+_DOWN_ERROR = ""
+
+
+def when_down() -> str:
+    """local | closed (REPORTING_RATE_STORE_DOWN): what to do while the shared store does not answer."""
+    value = os.getenv("REPORTING_RATE_STORE_DOWN", "local").strip().lower() or "local"
+    if value not in ("local", "closed"):
+        raise RuntimeError("REPORTING_RATE_STORE_DOWN must be local or closed")
+    return value
+
+
+def instances() -> int:
+    """How many instances share the limit (REPORTING_INSTANCES, 1-1000); used only while the store is down."""
+    try:
+        return max(1, min(1000, int(os.getenv("REPORTING_INSTANCES", "1") or 1)))
+    except ValueError:
+        return 1
+
+
+def local_share(limit: int) -> int:
+    """This instance's part of a limit while it counts alone (at least 1)."""
+    return max(1, -(-limit // instances()))
+
+
+def status() -> dict[str, Any]:
+    """For Admin → Monitoring: which store, and whether it is down (since when, why)."""
+    try:
+        kind = choice()
+    except RuntimeError as exc:
+        return {"store": "invalid", "down": True, "since": 0, "error": str(exc), "whenDown": "local"}
+    return {"store": kind, "down": bool(_DOWN_SINCE), "since": _DOWN_SINCE, "error": _DOWN_ERROR, "whenDown": when_down(),
+            "instances": instances()}
+
+
+def _answered() -> None:
+    global _DOWN_SINCE, _DOWN_ERROR  # noqa: PLW0603
+    if _DOWN_SINCE:
+        LOG.info("The rate-limit store answers again after %.0f s", time.time() - _DOWN_SINCE)
+        _DOWN_SINCE, _DOWN_ERROR = 0.0, ""
+
+
+def _failed(chosen: Any, exc: BaseException) -> None:
+    global _LAST_PROBLEM, _DOWN_SINCE, _DOWN_ERROR  # noqa: PLW0603
+    if not _DOWN_SINCE:
+        _DOWN_SINCE = time.time()
+    _DOWN_ERROR = type(exc).__name__
+    if time.monotonic() - _LAST_PROBLEM > 60:
+        _LAST_PROBLEM = time.monotonic()
+        how = ("refusing API-key calls meanwhile (REPORTING_RATE_STORE_DOWN=closed)" if when_down() == "closed"
+               else f"counting in this instance meanwhile ({instances()} instance(s) share the limit)")
+        LOG.warning("The rate-limit store (%s) could not be reached (%s); %s", chosen.kind, type(exc).__name__, how)
 
 
 def choice() -> str:
@@ -215,47 +279,49 @@ def store() -> Any:
 def reset(replacement: Any = None) -> None:
     """Forget the store (settings changed, or a test hands one in)."""
     global _STORE  # noqa: PLW0603
+    global _DOWN_SINCE, _DOWN_ERROR  # noqa: PLW0603
     with _LOCK:
         _STORE = replacement
     _FALLBACK.clear()
+    _DOWN_SINCE, _DOWN_ERROR = 0.0, ""
 
 
 def hit(key_id: str, limit: int) -> int:
     """0 when the call may go ahead, else the seconds to wait."""
-    global _LAST_PROBLEM  # noqa: PLW0603
     if limit <= 0:
         return 0
     now_ms = time.time() * 1000
     chosen = store()
     try:
-        return chosen.hit(key_id, limit, now_ms)
-    except Exception as exc:  # noqa: BLE001 - a store that is down must not stop every API call
+        wait = chosen.hit(key_id, limit, now_ms)
+    except Exception as exc:  # noqa: BLE001 - a store that is down: REPORTING_RATE_STORE_DOWN decides
         if chosen is _FALLBACK or isinstance(chosen, MemoryStore):
             raise
-        if time.monotonic() - _LAST_PROBLEM > 60:
-            _LAST_PROBLEM = time.monotonic()
-            LOG.warning("The rate-limit store (%s) could not be reached (%s); counting in this instance meanwhile",
-                        chosen.kind, type(exc).__name__)
-        return _FALLBACK.hit(key_id, limit, now_ms)
+        _failed(chosen, exc)
+        if when_down() == "closed":
+            return DOWN_WAIT_SECONDS
+        return _FALLBACK.hit(key_id, local_share(limit), now_ms)
+    _answered()
+    return wait
 
 
 def day_hit(key_id: str, quota: int) -> int:
     """0 when today's quota has room (and counts this call), else the seconds until tomorrow (UTC)."""
-    global _LAST_PROBLEM  # noqa: PLW0603
     if quota <= 0:
         return 0
     now_ms = time.time() * 1000
     chosen = store()
     try:
-        return chosen.day_hit(key_id, quota, now_ms)
-    except Exception as exc:  # noqa: BLE001 - as hit(): a store that is down must not stop the calls
+        wait = chosen.day_hit(key_id, quota, now_ms)
+    except Exception as exc:  # noqa: BLE001 - as hit(): REPORTING_RATE_STORE_DOWN decides
         if chosen is _FALLBACK or isinstance(chosen, MemoryStore):
             raise
-        if time.monotonic() - _LAST_PROBLEM > 60:
-            _LAST_PROBLEM = time.monotonic()
-            LOG.warning("The rate-limit store (%s) could not be reached (%s); counting in this instance meanwhile",
-                        chosen.kind, type(exc).__name__)
-        return _FALLBACK.day_hit(key_id, quota, now_ms)
+        _failed(chosen, exc)
+        if when_down() == "closed":
+            return DOWN_WAIT_SECONDS
+        return _FALLBACK.day_hit(key_id, local_share(quota), now_ms)
+    _answered()
+    return wait
 
 
 def day_used(key_id: str) -> int | None:

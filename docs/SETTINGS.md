@@ -134,6 +134,8 @@ ANALYTICS_PYTHON_MAX_ROWS=1000000
 # docker: every script in a container of its own (no network, read-only, memory and CPU caps, no privileges, an
 # unprivileged user; only its work folder is mounted). The image needs Python with pandas, numpy, scikit-learn and
 # scipy; the service's own image works. REPORTING_PYTHON_DOCKER is the command (docker, podman …).
+# bwrap: Linux, every script in a bubblewrap sandbox (no network, only Python's folders and its own folder visible;
+# REPORTING_PYTHON_BWRAP is the command). off: Python scripts are switched off.
 REPORTING_PYTHON_RUNNER=process
 REPORTING_PYTHON_IMAGE=
 REPORTING_PYTHON_DOCKER=docker
@@ -152,8 +154,11 @@ REPORTING_STORAGE_URL=
 REPORTING_ORG_ID=
 # Where calls per minute per API key are counted, the same for every instance: redis://host:6379/0 (Redis), db (the
 # system database above), memory (this instance only). Empty = db with a shared system database, memory with files.
-# A store that cannot be reached does not stop calls: that instance counts on its own meanwhile (the log says so).
+# When the store cannot be reached: local = each instance counts alone with limit / REPORTING_INSTANCES (the log and
+# Admin → Monitoring say so), closed = every API-key call is refused (429) until it answers again.
 REPORTING_RATE_STORE=
+REPORTING_RATE_STORE_DOWN=local
+REPORTING_INSTANCES=1
 
 # ------------------------------------------------------------------ web address, cookies and sessions
 # The address people use, for links in e-mails (password links). Empty = no such links are sent.

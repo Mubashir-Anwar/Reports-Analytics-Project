@@ -54,7 +54,7 @@ def main(argv: list[str] | None = None) -> int:
     from backend.app.db.recovery import upgrade_guard  # noqa: PLC0415
     from backend.app.db.upgrade import upgrade_storage  # noqa: PLC0415
     from backend.app.db.urls import redact  # noqa: PLC0415
-    from backend.app.security.users import find_user, is_super_admin, load_users, save_user, set_user_password  # noqa: PLC0415
+    from backend.app.security.users import find_user, is_super_admin, load_users, save_user  # noqa: PLC0415
     from backend.app.storage.files import initialize_data_directory  # noqa: PLC0415
     from backend.app.storage.store import storage_settings  # noqa: PLC0415
     with upgrade_guard():
@@ -93,7 +93,9 @@ def main(argv: list[str] | None = None) -> int:
             print("The two passwords are different; nothing was changed.", file=sys.stderr)
             return 2
 
-    set_user_password(user, password)
+    from backend.app.security import recovery  # noqa: PLC0415
+    recovery.MAIL_IN_BACKGROUND = False                                   # this process ends right after
+    recovery.change_password(user, password, how="with the server command (reset_password)", check_reuse=False)
     user["disabled"] = False
     user["sessionVersion"] = int(user.get("sessionVersion", 0)) + 1      # signs out every session of this account
     user["updatedAt"] = datetime.now(timezone.utc).isoformat()
