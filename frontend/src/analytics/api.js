@@ -16,7 +16,7 @@ export const bi = {
   createDataset: (body) => request('/api/analytics/datasets', { method: 'POST', body }),
   updateDataset: (datasetId, body) => request(`/api/analytics/datasets/${id(datasetId)}`, { method: 'PUT', body }),
   deleteDataset: (datasetId, force = false) => request(`/api/analytics/datasets/${id(datasetId)}${force ? '?force=true' : ''}`, { method: 'DELETE' }),
-  refresh: (datasetId) => request(`/api/analytics/datasets/${id(datasetId)}/refresh`, { method: 'POST' }),
+  refresh: (datasetId, full = false) => request(`/api/analytics/datasets/${id(datasetId)}/refresh`, { method: 'POST', ...(full ? { body: { full: true } } : {}) }),
   refreshes: (datasetId) => request(`/api/analytics/datasets/${id(datasetId)}/refreshes`),
   rows: (datasetId, limit = 50) => request(`/api/analytics/datasets/${id(datasetId)}/rows?limit=${limit}`),
   relationships: () => request('/api/analytics/relationships'),

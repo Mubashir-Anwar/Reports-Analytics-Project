@@ -23,6 +23,7 @@ from backend.app.routers import (
     analytics,
     api_keys,
     automations as automations_router,
+    cluster_capacity,
     connections,
     deliveries,
     deploy_record as deploy_record_router,
@@ -157,6 +158,7 @@ def make_app() -> FastAPI:
     flows_router.register(app, ctx)
     system.register(app, ctx)
     deploy_record_router.register(app, ctx)
+    cluster_capacity.register(app, ctx)
     generate.register(app, ctx)
     public_api.register(app, ctx)
     embed.register(app, ctx)

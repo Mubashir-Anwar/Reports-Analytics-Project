@@ -150,6 +150,6 @@ def test_the_command_line_prints_the_same_fingerprint(monkeypatch, capsys):
     assert len(deploy_record.fingerprint("x")) == 14 and deploy_record.fingerprint("x") != deploy_record.fingerprint("y")
 
 
-def test_the_schema_reaches_version_14():
+def test_the_schema_has_version_14():
     from backend.app.db import sql
-    assert sql.ENTITY_MIGRATIONS[-1][0] == 14
+    assert sql.ENTITY_MIGRATIONS[13][0] == 14

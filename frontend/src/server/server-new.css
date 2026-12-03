@@ -113,3 +113,7 @@ body:has(.srv-new) { background: var(--bg); }
 }
 @media (prefers-reduced-motion: reduce) { .srv-new, .srv-new * { animation: none !important; } }
 .srv-bars i.none { height: 18%; background: var(--soft); animation: none; }
+
+/* Large exports in slices (Overview of a report) */
+.slice-row { flex-wrap: wrap; gap: 6px; margin: 6px 0 4px; }
+.slice-row select { max-width: 220px; }

@@ -143,7 +143,7 @@ def test_a_restart_marks_unfinished_runs_failed_and_the_schedule_goes_on(client)
     job = new_schedule(client)
     [run] = runner.tick(datetime.now(UTC) + timedelta(days=1))
     store.save_run({**run, "status": "running", "finishedAt": ""})     # the process stopped half-way
-    runner._recover()                                                  # what start() does after a restart
+    runner.recover(grace_seconds=0)                                    # what start() does after a restart
     after = runs_of(client, job["id"])[0]
-    assert after["status"] == "failed" and "restarted" in after["error"]
+    assert after["status"] == "failed" and "stopped" in after["error"]
     assert len(runner.tick(datetime.now(UTC) + timedelta(days=2))) == 1

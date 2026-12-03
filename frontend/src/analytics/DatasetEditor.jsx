@@ -22,7 +22,8 @@ const SCHEDULES = [[0, 'Only by hand'], [15, 'Every 15 minutes'], [30, 'Every 30
 const STATUS = { new: ['Not imported', ''], queued: ['Waiting to import', 'warn'], refreshing: ['Importing…', 'warn'], ready: ['Ready', 'ok'], failed: ['Import failed', 'error'] };
 const when = (iso) => (iso ? new Date(iso).toLocaleString() : '—');
 
-const EMPTY = { name: '', folder: 'Analytics', description: '', connectionId: '', queryLanguage: 'aggregation-json', collection: '', querySource: '[\n  { "$match": {} }\n]', refreshEveryMinutes: 0 };
+const EMPTY = { name: '', folder: 'Analytics', description: '', connectionId: '', queryLanguage: 'aggregation-json', collection: '', querySource: '[\n  { "$match": {} }\n]', refreshEveryMinutes: 0, incremental: null };
+const INCREMENTAL_START = { column: '', parameter: 'since', type: 'date', start: '2015-01-01', key: '' };
 
 export default function DatasetEditor({ datasetId, info, folders = [], notify, onConnected, onSaved, onDeleted, onFolders }) {
   const isNew = datasetId === 'new';
@@ -93,7 +94,7 @@ export default function DatasetEditor({ datasetId, info, folders = [], notify, o
   const adapter = info.adapters.find((a) => a.id === form.connectionId);
   const isSql = adapter ? adapter.type !== 'mongodb' : form.queryLanguage === 'sql';
   const set = (change) => setForm((f) => ({ ...f, ...change }));
-  const source = { connectionId: form.connectionId, queryLanguage: form.queryLanguage, collection: form.collection, querySource: form.querySource };
+  const source = { connectionId: form.connectionId, queryLanguage: form.queryLanguage, collection: form.collection, querySource: form.querySource, incremental: form.incremental || null };
 
   const runTest = async () => {
     setBusy('test'); setTest(null);
@@ -120,8 +121,8 @@ export default function DatasetEditor({ datasetId, info, folders = [], notify, o
     try { const { dataset } = await bi.updateDataset(datasetId, { columns }); setItem(dataset); setColumns(dataset.columns); notify('Columns saved.', 'ok'); onSaved?.(); }
     catch (error) { notify(error.message, 'error'); } finally { setBusy(''); }
   };
-  const refresh = async () => {
-    try { const { dataset } = await bi.refresh(datasetId); setItem(dataset); } catch (error) { notify(error.message, 'error'); }
+  const refresh = async (full = false) => {
+    try { const { dataset } = await bi.refresh(datasetId, full); setItem(dataset); } catch (error) { notify(error.message, 'error'); }
   };
   const remove = async () => {
     if (!window.confirm(`Delete the dataset “${item.name}” and its imported data? This cannot be undone.`)) return;
@@ -152,7 +153,8 @@ export default function DatasetEditor({ datasetId, info, folders = [], notify, o
         </div>
         {!isNew && mayModel && (
           <div className="row">
-            <button type="button" className="btn" onClick={refresh} disabled={working}>{working ? 'Importing…' : 'Refresh now'}</button>
+            <button type="button" className="btn" onClick={() => refresh(false)} disabled={working}>{working ? 'Importing…' : item.incremental ? 'Refresh new records' : 'Refresh now'}</button>
+            {item.incremental && <button type="button" className="btn" onClick={() => refresh(true)} disabled={working} title="Read every record again from the start value">Full refresh</button>}
             <button type="button" className="btn danger" onClick={remove}>Delete</button>
           </div>
         )}
@@ -210,6 +212,26 @@ export default function DatasetEditor({ datasetId, info, folders = [], notify, o
                   {schedules.map(([m, name]) => <option key={m} value={m}>{name}</option>)}
                 </select>
               </label>
+              <div className="field ds-incremental"><span>Years of data</span>
+                <label className="check"><input type="checkbox" checked={Boolean(form.incremental)} onChange={(e) => set({ incremental: e.target.checked ? { ...INCREMENTAL_START } : null })} /> Read only the new records on each refresh (incremental)</label>
+                {form.incremental && (
+                  <>
+                    <div className="grid-3 tight">
+                      <label className="field"><span>Column that grows</span><input value={form.incremental.column} maxLength={120} placeholder="updatedAt" onChange={(e) => set({ incremental: { ...form.incremental, column: e.target.value } })} /></label>
+                      <label className="field"><span>Type</span>
+                        <select value={form.incremental.type} onChange={(e) => set({ incremental: { ...form.incremental, type: e.target.value } })}>
+                          <option value="date">date</option><option value="string">date and time / text</option><option value="integer">number</option>
+                        </select>
+                      </label>
+                      <label className="field"><span>First refresh from</span><input value={form.incremental.start} maxLength={60} onChange={(e) => set({ incremental: { ...form.incremental, start: e.target.value } })} /></label>
+                      <label className="field"><span>Parameter in the query</span><input value={form.incremental.parameter} maxLength={60} onChange={(e) => set({ incremental: { ...form.incremental, parameter: e.target.value } })} /></label>
+                      <label className="field"><span>Key column (optional)</span><input value={form.incremental.key} maxLength={120} placeholder="orderId" onChange={(e) => set({ incremental: { ...form.incremental, key: e.target.value } })} /></label>
+                    </div>
+                    <small className="hint">Filter the query with <code>{`$P{${form.incremental.parameter || 'since'}}`}</code>, e.g. {isSql ? <code>{`WHERE ${form.incremental.column || 'updated_at'} >= $P{${form.incremental.parameter || 'since'}}`}</code> : <code>{`{ "$match": { "${form.incremental.column || 'updatedAt'}": { "$gte": $P{${form.incremental.parameter || 'since'}} } } }`}</code>}.
+                      The first refresh reads from the start value; each later one from the largest value already imported. With a key column, records read again replace the old ones (so use &gt;=); without it new records are added.</small>
+                  </>
+                )}
+              </div>
               <div className="row">
                 <button type="button" className="btn" onClick={runTest} disabled={busy !== '' || !form.connectionId}>{busy === 'test' ? 'Testing…' : 'Test the query'}</button>
                 <span className="spacer" />

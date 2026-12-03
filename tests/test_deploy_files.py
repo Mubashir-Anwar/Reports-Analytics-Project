@@ -72,10 +72,15 @@ def test_no_env_file_is_committed_and_gitignore_covers_it():
         assert subprocess.run([git, "check-ignore", "-q", name], cwd=root, check=False).returncode == 0, name
 
 
-def test_nginx_keeps_all_calls_of_one_api_key_on_one_instance():
-    """A deliver-later ticket lives in one instance: the balancer pins by the key alone, not key + address."""
+def test_nginx_needs_no_sticky_sessions_and_follows_new_instances():
+    """Tickets, the queue, sessions and rate limits are shared: nginx spreads the load and resolves every web replica."""
     conf = (ROOT / "deploy" / "nginx.conf").read_text(encoding="utf-8")
-    assert "hash $rs_balance_key consistent;" in conf
-    assert "map $http_x_api_key $rs_api_key" in conf and "$http_authorization" in conf
-    hash_lines = [line for line in conf.splitlines() if line.strip().startswith("hash ")]
-    assert hash_lines == ["    hash $rs_balance_key consistent;"]
+    assert "least_conn;" in conf and "server web:8000 resolve" in conf and "resolver 127.0.0.11" in conf
+    assert not [line for line in conf.splitlines() if line.strip().startswith(("hash ", "ip_hash", "sticky"))]
+
+
+def test_compose_has_web_and_worker_roles_sharing_the_export_folder():
+    text = (ROOT / "deploy" / "docker-compose.yml").read_text(encoding="utf-8")
+    assert "REPORTING_ROLE: web" in text and "REPORTING_ROLE: worker" in text
+    assert "REPORTING_EXPORT_DIR: /data/exports" in text and "- exports:/data/exports" in text
+    assert "replicas: ${WEB_INSTANCES:-2}" in text

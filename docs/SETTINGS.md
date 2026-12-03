@@ -180,8 +180,18 @@ REPORTING_MAX_BODY_MB=25
 REPORTING_REQUEST_LOG=on
 REPORTING_REQUEST_LOG_DAYS=30
 
+# ------------------------------------------------------------------ several instances (DEPLOYMENT.md, "Many people at once")
+# all = answers requests and makes background reports; web = only answers (its runs wait in the shared queue);
+# worker = makes background and scheduled reports (keep it out of the load balancer).
+REPORTING_ROLE=all
+# Seconds between looks at the shared queue (REPORTING_JOB_WORKERS, above: background reports per instance).
+REPORTING_QUEUE_POLL=2
+# Seconds between heartbeats (Admin → Capacity); an instance silent for three is taken as stopped.
+REPORTING_HEARTBEAT_SECONDS=10
+
 # ------------------------------------------------------------------ schedules and e-mail
-# off on every instance but one; seconds between looks for due schedules; days a finished output is kept.
+# off = this instance never holds the scheduler (one instance at a time does, by a lease in the system database);
+# seconds between looks for due schedules; days a finished output is kept.
 REPORTING_SCHEDULER=on
 REPORTING_SCHEDULER_POLL=20
 REPORTING_OUTPUT_DAYS=30

@@ -1,10 +1,20 @@
 """Background jobs: scheduled reports and "run in background" requests.
 
-One scheduler thread checks the schedules every REPORTING_SCHEDULER_POLL seconds (default 20) and hands due jobs to
-a small worker pool (REPORTING_JOB_WORKERS, default 2). Run several app instances? Turn the scheduler on in only
-one of them (REPORTING_SCHEDULER=off in the others); background runs work in every instance."""
+A queued run is a row in the shared queue (work_queue, in the system database). Every instance whose role runs work
+(REPORTING_ROLE all or worker, cluster.py) takes runs from it with its own small worker pool (REPORTING_JOB_WORKERS,
+default 2), checking every REPORTING_QUEUE_POLL seconds (default 2) and at once when it queued the run itself. Taking a
+run deletes its queue row: only one instance's delete succeeds, so a run is never made twice. Web instances
+(REPORTING_ROLE=web) only queue runs.
+
+The run's parameter values travel in the queue sealed with REPORTING_SECRETS_KEY. Without that key a run that holds
+sensitive values (masked parameters) is not put where other instances read it: the instance that queued it runs it.
+
+The scheduler (schedules, dataset refreshes, flows, clean-up) runs every REPORTING_SCHEDULER_POLL seconds (default 20)
+in one instance at a time: the one holding the "scheduler" lease (cluster.py). REPORTING_SCHEDULER=off keeps an
+instance from ever taking it. A run left "running" by an instance that stopped is marked failed."""
 from __future__ import annotations
 
+import json
 import os
 import threading
 import time
@@ -17,7 +27,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 
-from backend.app import monitoring
+from backend.app import cluster, monitoring, slices
 from backend.app.connectors.errors import MongoReadAccessError
 from backend.app.connectors.mongo_fallback import _row_value
 from backend.app.definitions import AmbiguousReport, validate_parameters
@@ -45,14 +55,31 @@ class JobRunner:
         self.workers = max(1, min(8, int(os.getenv("REPORTING_JOB_WORKERS", "2") or 2)))
         self.poll = max(5, int(os.getenv("REPORTING_SCHEDULER_POLL", "20") or 20))
         self.scheduler_on = os.getenv("REPORTING_SCHEDULER", "on").strip().lower() not in ("off", "false", "0", "no")
+        self.queue_poll = max(0.5, float(os.getenv("REPORTING_QUEUE_POLL", "2") or 2))
         self.executor = ThreadPoolExecutor(max_workers=self.workers, thread_name_prefix="report-job")
         self.inline = False  # tests: run jobs in the calling thread
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self._worker: threading.Thread | None = None
+        self._busy = 0
+        self._busy_lock = threading.Lock()
+        self._wake = threading.Event()
+        self._local: dict[str, dict[str, Any]] = {}   # runs only this instance may make (see _queue)
+        self.scheduler_held = False
 
     # ------------------------------------------------------------- life cycle
     def start(self) -> None:
-        self._recover()
+        self._stop = threading.Event()
+        try:
+            self.recover()
+        except Exception:  # noqa: BLE001 - a system database that is down at start is reported by monitoring
+            LOG.exception("Unfinished background runs could not be checked")
+        if self._worker is None:               # web instances too: they make the runs only they may make
+            self._worker = threading.Thread(target=self._work_loop, name="report-queue", daemon=True)
+            self._worker.start()
+        if not cluster.runs_work():
+            LOG.info("REPORTING_ROLE=web: background and scheduled runs wait in the shared queue for a worker")
+            return
         if self.scheduler_on and self._thread is None:
             self._thread = threading.Thread(target=self._loop, name="report-scheduler", daemon=True)
             self._thread.start()
@@ -60,19 +87,173 @@ class JobRunner:
 
     def stop(self) -> None:
         self._stop.set()
+        self._wake.set()
         self.executor.shutdown(wait=False, cancel_futures=True)
+        if self.scheduler_held:
+            cluster.release("scheduler")
+        self._thread = self._worker = None
 
-    def _recover(self) -> None:
-        """Runs that were queued or running when the service stopped will not finish: mark them failed."""
+    def recover(self, *, grace_seconds: int = 60) -> int:
+        """Runs that will never finish are marked failed: "running" on an instance that stopped (or no longer known),
+        and "queued" with no queue row left (queued before this version, or lost). Runs of live instances, and runs
+        still in the queue, are left alone, so a new instance starting never touches another's work."""
+        from backend.app.db import entities as ent  # noqa: PLC0415
+        db = ent.get_entities()
+        alive = cluster.alive_ids()
+        running = {row["runId"]: row for row in db.find(ent.WORK_RUNNING)}
+        queued = set()
+        for row in db.find(ent.WORK_QUEUE):
+            if row.get("onlyOn") and row["onlyOn"] not in alive:
+                db.delete(ent.WORK_QUEUE, row["runId"])     # only its stopped instance could make it
+            else:
+                queued.add(row["runId"])
+        cutoff = _iso(_now() - timedelta(seconds=grace_seconds))
+        marked = 0
         for run in store.load_runs():
-            if run.get("status") in ("queued", "running"):
-                store.save_run({**run, "status": "failed", "error": "The service was restarted before the run finished",
-                                "finishedAt": _iso(_now())})
+            status = run.get("status")
+            if status not in ("queued", "running"):
+                continue
+            holder = running.get(run["id"])
+            if holder is not None and holder["instanceId"] in alive:
+                continue
+            if status == "queued" and (run["id"] in queued or (run.get("queuedAt") or "") > cutoff):
+                continue                       # still waiting for a worker (or just being taken)
+            if status == "running" and holder is None and (run.get("startedAt") or "") > cutoff:
+                continue
+            store.save_run({**run, "status": "failed", "finishedAt": _iso(_now()),
+                            "error": "The server running it stopped before the run finished"})
+            if holder is not None:
+                db.delete(ent.WORK_RUNNING, run["id"])
+            marked += 1
+        if marked:
+            LOG.warning("%d background runs were left unfinished by a stopped server and are marked failed", marked)
+        return marked
+
+    # ------------------------------------------------------------- the shared queue
+    def _queue(self, run: dict[str, Any]) -> bool:
+        """Put the run in the shared queue. False: it holds sensitive values that cannot be sealed (no
+        REPORTING_SECRETS_KEY), so it is marked for this instance only (stored as the runs table stores it)."""
+        from backend.app.db import entities as ent  # noqa: PLC0415
+        from backend.app.security import secrets as secret_store  # noqa: PLC0415
+        cipher = secret_store._cipher()
+        sensitive = [name for name in run.get("_sensitive") or () if (run.get("parameters") or {}).get(name) not in (None, "")]
+        only_here = bool(sensitive) and cipher is None
+        if cipher is not None:
+            payload = {"sealed": cipher.encrypt(json.dumps(run, default=str).encode("utf-8")).decode("ascii")}
+        elif only_here:
+            with self._busy_lock:
+                self._local[run["id"]] = run   # the values stay in this process, never in the database
+            payload = {"here": True}
+        else:
+            payload = {"plain": run}
+        ent.get_entities().put(ent.WORK_QUEUE, {"runId": run["id"], "queuedAt": cluster.now_ms(), "queuedBy": cluster.INSTANCE_ID,
+                                                "onlyOn": cluster.INSTANCE_ID if only_here else "", "payload": payload})
+        return not only_here
+
+    def _open(self, row: dict[str, Any]) -> dict[str, Any]:
+        payload = row["payload"] or {}
+        if payload.get("here"):
+            with self._busy_lock:
+                run = self._local.pop(row["runId"], None)
+            if run is None:
+                raise RuntimeError("The server that queued this run was restarted before it started")
+            return run
+        if "sealed" in payload:
+            from backend.app.security import secrets as secret_store  # noqa: PLC0415
+            cipher = secret_store._cipher()
+            if cipher is None:
+                raise RuntimeError("This run was queued sealed with REPORTING_SECRETS_KEY; set the same key on every instance")
+            return json.loads(cipher.decrypt(payload["sealed"].encode("ascii")))
+        return dict(payload.get("plain") or {})
+
+    def free_places(self) -> int:
+        with self._busy_lock:
+            return self.workers - self._busy
+
+    def take(self, limit: int | None = None) -> int:
+        """Take queued runs (oldest first) up to the free places of this instance and start them. Returns how many."""
+        from backend.app.db import entities as ent  # noqa: PLC0415
+        db = ent.get_entities()
+        room = self.free_places() if limit is None else limit
+        if room <= 0:
+            return 0
+        taken = 0
+        for row in db.find(ent.WORK_QUEUE, order=("queuedAt", False), limit=max(20, room * 4)):
+            if taken >= room:
+                break
+            if row.get("onlyOn") and row["onlyOn"] != cluster.INSTANCE_ID:
+                continue
+            if not row.get("onlyOn") and not cluster.runs_work():
+                continue                       # web: the workers make it
+            if not db.delete(ent.WORK_QUEUE, row["runId"]):
+                continue                       # another instance took it first
+            db.put(ent.WORK_RUNNING, {"runId": row["runId"], "instanceId": cluster.INSTANCE_ID, "startedAt": cluster.now_ms()})
+            try:
+                run = self._open(row)
+            except Exception as exc:  # noqa: BLE001 - shown on the run
+                db.delete(ent.WORK_RUNNING, row["runId"])
+                stored = next((r for r in store.load_runs() if r["id"] == row["runId"]), None)
+                if stored:
+                    store.save_run({**stored, "status": "failed", "error": str(exc)[:500], "finishedAt": _iso(_now())})
+                continue
+            with self._busy_lock:
+                self._busy += 1
+            taken += 1
+            if self.inline:
+                self._run_taken(run)
+            else:
+                self.executor.submit(self._run_taken, run)
+        return taken
+
+    def _run_taken(self, run: dict[str, Any]) -> None:
+        from backend.app.db import entities as ent  # noqa: PLC0415
+        try:
+            job = None
+            if run.get("jobId"):
+                job = next((item for item in store.load_schedules() if item["id"] == run["jobId"]), None)
+            self.execute(run, job)
+        except Exception:  # noqa: BLE001 - execute records its own failures; this is the last guard
+            LOG.exception("Background run %s failed outside the report", run.get("id"))
+        finally:
+            with self._busy_lock:
+                self._busy -= 1
+            try:
+                ent.get_entities().delete(ent.WORK_RUNNING, run["id"])
+            except Exception:  # noqa: BLE001
+                LOG.exception("Could not clear the running mark of %s", run.get("id"))
+            self._wake.set()                   # a place is free: look at the queue now
+
+    def _work_loop(self) -> None:
+        while not self._stop.is_set():
+            self._wake.wait(self.queue_poll)
+            self._wake.clear()
+            if self._stop.is_set():
+                return
+            if self.inline:
+                continue                       # tests: the calling thread takes its own runs
+            try:
+                self._catch_up()
+                self.take()
+            except Exception:  # noqa: BLE001 - the worker must keep running
+                LOG.exception("Taking queued runs failed")
+
+    def queue_stats(self) -> dict[str, Any]:
+        from backend.app.db import entities as ent  # noqa: PLC0415
+        db = ent.get_entities()
+        return {"workers": self.workers, "busy": self.workers - self.free_places(), "queued": len(db.find(ent.WORK_QUEUE)),
+                "runningEverywhere": len(db.find(ent.WORK_RUNNING)), "scheduler": self.scheduler_held}
 
     def _loop(self) -> None:
-        last_cleanup = 0.0
+        last_cleanup = last_reap = 0.0
         while not self._stop.wait(self.poll):
             try:
+                self._catch_up()
+                self.scheduler_held = cluster.lease("scheduler", max(60, self.poll * 3))
+                if not self.scheduler_held:
+                    continue                   # another instance schedules
+                if time.monotonic() - last_reap > 60:
+                    last_reap = time.monotonic()
+                    self.recover()
                 self.tick()
                 refresher = getattr(self.ctx, "analytics_refresher", None)
                 if refresher is not None:
@@ -121,8 +302,25 @@ class JobRunner:
                 for job in due]
 
     def report(self, report_id: str, folder: str | None) -> Any:
-        """The report of a schedule or run: <folder>/<ID>. Older records have no folder: the only report with the ID."""
-        return self.ctx.reports_by_id.find(report_id, folder or None)
+        """The report of a schedule or run: <folder>/<ID>. Older records have no folder: the only report with the ID.
+        Not found here: another instance may have published it a moment ago, so look at the shared revision once."""
+        found = self.ctx.reports_by_id.find(report_id, folder or None)
+        if found is None and self._catch_up(now=True):
+            found = self.ctx.reports_by_id.find(report_id, folder or None)
+        return found
+
+    def _catch_up(self, now: bool = False) -> bool:
+        """A worker gets no web requests, so it reloads the published reports itself when another instance changed them."""
+        refresh = getattr(self.ctx, "refresh_if_changed", None)
+        if refresh is None:
+            return False
+        if now:
+            self.ctx.state["revision_checked"] = 0.0
+        try:
+            return bool(refresh())
+        except Exception:  # noqa: BLE001 - a failed check must not stop a run
+            LOG.warning("Checking the shared report list failed", exc_info=True)
+            return False
 
     # ------------------------------------------------------------- running
     def enqueue(self, report_id: str, output_format: str, parameters: dict[str, str], owner: str, kind: str,
@@ -142,10 +340,14 @@ class JobRunner:
             "_sensitive": sorted(self.ctx.sensitive_parameters(definition)) if definition else [],
         }
         store.save_run(run)
-        if self.inline or wait:
+        if wait:
             self.execute(run, job)
             return next((r for r in store.load_runs() if r["id"] == run["id"]), run)
-        self.executor.submit(self.execute, run, job)
+        self._queue(run)
+        if self.inline:
+            self.take()
+            return next((r for r in store.load_runs() if r["id"] == run["id"]), run)
+        self._wake.set()                       # this instance looks at the queue now (others within REPORTING_QUEUE_POLL)
         return run
 
     def _quiet_report(self, run: dict[str, Any]) -> Any:
@@ -249,7 +451,7 @@ class JobRunner:
             if too_many.status_code != 413 or output_format not in ("csv", "xlsx") or ctx.settings.export_max_rows <= max_rows:
                 raise
             try:
-                stream = ctx.iter_report_rows(definition, parameters, definition.connection_id, limit=ctx.settings.export_max_rows)
+                stream = self._export_rows(definition, parameters)
                 first = list(islice(stream, max_rows + 1))
             except MongoReadAccessError:
                 raise too_many from None          # no aggregate permission: only the normal (limited) run is possible
@@ -259,6 +461,27 @@ class JobRunner:
         LOG.info("Report %s has more than %d records: writing the %s to disk while reading", definition.report_id, max_rows,
                  output_format.upper())
         return first, stream
+
+    def _export_rows(self, definition: Any, parameters: dict[str, Any]) -> Any:
+        """The records of a big export: one query, or one query per slice of a long date range (slices.py)."""
+        ctx = self.ctx
+        limit = ctx.settings.export_max_rows
+
+        def read(values: dict[str, Any]) -> Any:
+            return ctx.iter_report_rows(definition, values, definition.connection_id, limit=limit)
+        setting = slices.config(definition)
+        rows = slices.sliced(read, parameters, setting) if setting else None
+        if rows is None:
+            return read(parameters)
+        LOG.info("Report %s: exporting %s to %s a %s at a time", definition.report_id, parameters.get(setting["from"]),
+                 parameters.get(setting["to"]), setting["size"])
+
+        def capped() -> Any:
+            try:
+                yield from islice(rows, limit)
+            finally:
+                rows.close()
+        return capped()
 
     @staticmethod
     def _spool(definition: Any, output_format: str, name: str, rows: Any) -> int:

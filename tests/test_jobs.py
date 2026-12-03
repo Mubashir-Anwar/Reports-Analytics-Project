@@ -159,7 +159,7 @@ def test_failed_runs_and_restart_recovery(client, monkeypatch):
     assert failed["status"] == "failed" and "database down" in failed["error"] and not failed["file"]
 
     store.save_run({**failed, "id": schedule.new_id("run"), "status": "running", "error": ""})
-    runner._recover()
+    runner.recover(grace_seconds=0)
     assert all(r["status"] != "running" for r in store.load_runs())
 
 

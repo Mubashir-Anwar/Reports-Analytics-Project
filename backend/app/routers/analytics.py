@@ -57,6 +57,7 @@ Public API v1 (an API key; its folders apply to the datasets' and dashboards' fo
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import shutil
 import time
@@ -189,6 +190,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         view["sample"] = bool(item.get("sample"))
         if full:                                  # the source (query text) only for people who may change it
             view.update({name: item.get(name) for name in ("connectionId", "queryLanguage", "collection", "querySource")})
+            view["incremental"] = item.get("incremental") or None
         if is_python(item) and (full or python):  # the script: modellers and people with the Python right
             view["script"] = item.get("querySource") or ""
         if is_pipeline(item):
@@ -332,7 +334,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         try:
             source = store.clean_source(payload, adapters())
             with ctx.run_gate.slot(caller_of("", user=ctx.current_session(request)["username"])):
-                return importer.preview(ctx, {**source, "name": "test"})
+                return importer.preview(ctx, {**source, "name": "test", "incremental": payload.get("incremental")})
         except HTTPException:
             raise
         except (ValueError, ConnectorQueryError, MongoReadAccessError) as exc:
@@ -420,7 +422,12 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
             session = pipeline_user(request)
         else:
             session = modeller(request)
-        item = refresher.request(current, "manual", session["username"])
+        try:                                      # {"full": true}: read everything again (incremental datasets)
+            body = json.loads(await request.body() or b"{}")
+        except ValueError:
+            body = {}
+        full = bool(body.get("full")) if isinstance(body, dict) else False
+        item = refresher.request(current, "manual", session["username"], full=full)
         return JSONResponse({"dataset": dataset_view(item, True)}, status_code=202)
 
     @app.get("/api/analytics/datasets/{dataset_id}/refreshes")

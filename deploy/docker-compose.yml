@@ -1,13 +1,59 @@
-# Production-style stack: nginx (HTTPS) → two app instances → PostgreSQL (the shared repository / storage).
+# Production-style stack: nginx (HTTPS) → web instances → PostgreSQL (the shared system database), and worker
+# instances that make the background and scheduled reports.
 #
 #   python deploy/make_env.py        # once: makes deploy/.env with random secrets (never commit it)
 #   docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
-#   docker compose -f deploy/docker-compose.yml exec app-1 python -m backend.app.setup     # the first sign-in (24 hours)
+#   docker compose -f deploy/docker-compose.yml exec worker python -m backend.app.setup     # the first sign-in (24 hours)
+#
+# More people? Add instances; nothing else changes (Admin → Capacity plans how many):
+#   docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --scale web=14 --scale worker=4
+#
+# The instances share everything through the system database and the shared volumes: the background-run queue,
+# "deliver later" tickets, sign-in sessions and the API-key rate limits are in PostgreSQL; export files ("exports"),
+# Analytics datasets ("analytics") and backups on volumes every instance mounts. So nginx needs no sticky sessions:
+# any web instance answers any request. On several hosts, make "exports" and "analytics" a shared folder (NFS / SMB)
+# mounted at the same path on each host.
 #
 # Reports still read from your own MongoDB / SQL databases (data adapters); this PostgreSQL only stores the
-# service's own data: reports, versions, users, schedules, outputs, audit log. Analytics datasets (Parquet files)
-# are on the shared volume "analytics", so every instance reads the same imports.
+# service's own data: reports, versions, users, schedules, outputs, audit log.
 name: reporting
+
+x-app: &app
+  build: ..
+  image: analysis:latest
+  restart: unless-stopped
+  init: true
+  security_opt: ["no-new-privileges:true"]
+  stop_grace_period: 30s
+  volumes:
+    - analytics:/data/analytics
+    - exports:/data/exports                # files of background runs and downloads: every instance gives them
+    - backups:/data/backups                # the backup taken before each upgrade (db/recovery.py)
+
+x-app-env: &app-env
+  REPORTING_STORAGE: postgresql
+  REPORTING_STORAGE_URL: postgresql://reporting:${STORAGE_DB_PASSWORD}@storage-db:5432/reporting
+  REPORTING_ADMIN_TOKEN: ${REPORTING_ADMIN_TOKEN:?set REPORTING_ADMIN_TOKEN}
+  REPORTING_SESSION_SECRET: ${REPORTING_SESSION_SECRET:?set REPORTING_SESSION_SECRET (same in every instance)}
+  REPORTING_ACCESS_SECRET: ${REPORTING_ACCESS_SECRET:-}
+  # the same in every instance: adapter passwords, and the parameter values of queued runs, are sealed with it
+  REPORTING_SECRETS_KEY: ${REPORTING_SECRETS_KEY:?set REPORTING_SECRETS_KEY (encrypts adapter passwords)}
+  REPORTING_TRUSTED_PROXIES: 172.16.0.0/12,10.0.0.0/8,192.168.0.0/16
+  REPORTING_SECURE_COOKIES: "true"
+  REPORTING_HSTS: "true"
+  REPORTING_PUBLIC_URL: ${REPORTING_PUBLIC_URL:-}
+  REPORTING_TIMEZONE: ${REPORTING_TIMEZONE:-UTC}
+  REPORTING_EXPORT_DIR: /data/exports
+  REPORTING_JOB_WORKERS: ${REPORTING_JOB_WORKERS:-2}
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  SMTP_FROM: ${SMTP_FROM:-}
+  REPORTING_ALERT_EMAIL: ${REPORTING_ALERT_EMAIL:-}
+  REPORTING_ALERT_WEBHOOK_URL: ${REPORTING_ALERT_WEBHOOK_URL:-}
+  REPORTING_METRICS_TOKEN: ${REPORTING_METRICS_TOKEN:-}
 
 services:
   storage-db:
@@ -17,6 +63,8 @@ services:
       POSTGRES_DB: reporting
       POSTGRES_USER: reporting
       POSTGRES_PASSWORD: ${STORAGE_DB_PASSWORD:?set STORAGE_DB_PASSWORD in deploy/.env}
+      # 10 connections per instance: raise for many instances (Admin → Capacity says how many)
+    command: ["postgres", "-c", "max_connections=${STORAGE_DB_MAX_CONNECTIONS:-300}"]
     volumes:
       - storage-db:/var/lib/postgresql/data
     healthcheck:
@@ -24,62 +72,36 @@ services:
       interval: 5s
       retries: 20
 
-  # The first instance also runs the report scheduler; scale the web side with app-2, app-3 … (scheduler off).
-  app-1: &app
-    build: ..
-    image: analysis:latest
-    restart: unless-stopped
-    init: true
-    security_opt: ["no-new-privileges:true"]
-    stop_grace_period: 30s
+  # Background and scheduled reports (the shared queue) and the scheduler (one instance at a time holds it).
+  # Not behind nginx. Starts first: it makes or updates the tables before the web instances start.
+  worker:
+    <<: *app
     depends_on:
       storage-db:
         condition: service_healthy
-    volumes:
-      - analytics:/data/analytics
-      - exports:/data/exports                # files of background runs: every instance can send them
-      - backups:/data/backups                # the backup taken before each upgrade (db/recovery.py)
-    environment: &app-env
-      REPORTING_STORAGE: postgresql
-      REPORTING_STORAGE_URL: postgresql://reporting:${STORAGE_DB_PASSWORD}@storage-db:5432/reporting
-      REPORTING_ADMIN_TOKEN: ${REPORTING_ADMIN_TOKEN:?set REPORTING_ADMIN_TOKEN}
-      REPORTING_SESSION_SECRET: ${REPORTING_SESSION_SECRET:?set REPORTING_SESSION_SECRET (same in every instance)}
-      REPORTING_ACCESS_SECRET: ${REPORTING_ACCESS_SECRET:-}
-      REPORTING_SECRETS_KEY: ${REPORTING_SECRETS_KEY:?set REPORTING_SECRETS_KEY (encrypts adapter passwords)}
-      REPORTING_TRUSTED_PROXIES: 172.16.0.0/12,10.0.0.0/8,192.168.0.0/16
-      REPORTING_SECURE_COOKIES: "true"
-      REPORTING_HSTS: "true"
-      REPORTING_PUBLIC_URL: ${REPORTING_PUBLIC_URL:-}
-      REPORTING_TIMEZONE: ${REPORTING_TIMEZONE:-UTC}
-      REPORTING_SCHEDULER: "on"
-      SMTP_HOST: ${SMTP_HOST:-}
-      SMTP_PORT: ${SMTP_PORT:-587}
-      SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
-      SMTP_USER: ${SMTP_USER:-}
-      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
-      SMTP_FROM: ${SMTP_FROM:-}
-      REPORTING_INSTANCE_NAME: app-1
-      REPORTING_ALERT_EMAIL: ${REPORTING_ALERT_EMAIL:-}
-      REPORTING_ALERT_WEBHOOK_URL: ${REPORTING_ALERT_WEBHOOK_URL:-}
-      REPORTING_METRICS_TOKEN: ${REPORTING_METRICS_TOKEN:-}
-
-  app-2:
-    <<: *app
-    depends_on:
-      app-1:
-        condition: service_healthy            # app-1 makes or updates the tables first
     environment:
       <<: *app-env
+      REPORTING_ROLE: worker
+      REPORTING_SCHEDULER: "on"
+
+  # What people and API clients reach, through nginx. Scale with --scale web=N.
+  web:
+    <<: *app
+    depends_on:
+      worker:
+        condition: service_healthy            # the tables are made or updated first
+    environment:
+      <<: *app-env
+      REPORTING_ROLE: web
       REPORTING_SCHEDULER: "off"
-      REPORTING_INSTANCE_NAME: app-2
+    deploy:
+      replicas: ${WEB_INSTANCES:-2}
 
   proxy:
     image: nginx:1.28-alpine
     restart: unless-stopped
     depends_on:
-      app-1:
-        condition: service_healthy
-      app-2:
+      web:
         condition: service_healthy
     ports: ["80:80", "443:443"]
     volumes:

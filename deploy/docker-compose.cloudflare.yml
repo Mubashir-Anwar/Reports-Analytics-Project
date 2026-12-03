@@ -13,10 +13,10 @@
 # REPORTING_TRUSTED_PROXIES, so a visitor cannot choose it). Sign-in locks, rate limits, the admin IP allowlist and
 # the audit log then see the real visitor instead of Cloudflare. See DEPLOYMENT.md, "Behind Cloudflare".
 services:
-  app-1:
+  web:
     environment:
       REPORTING_CLIENT_IP_HEADER: cf-connecting-ip
-  app-2:
+  worker:
     environment:
       REPORTING_CLIENT_IP_HEADER: cf-connecting-ip
 

@@ -342,7 +342,8 @@ def resource_details(ctx: SimpleNamespace, definition: ReportDefinition, session
     return {
         "id": definition.report_id, "ref": definition.ref, "title": definition.title, "description": config.get("description", ""),
         "folder": definition.folder, "formats": config.get("formats", sorted(OUTPUT_FORMATS)),
-        "defaultFormat": config.get("defaultFormat", "pdf"), "connection": ctx.connection_summary(definition.connection_id),
+        "defaultFormat": config.get("defaultFormat", "pdf"), "exportSlices": config.get("exportSlices") or None,
+        "connection": ctx.connection_summary(definition.connection_id),
         "collection": config.get("collection", definition.collection), "columns": list(definition.columns),
         "parameters": [{"name": p.get("name"), "type": p.get("type", "string"), "label": p.get("label", p.get("name")),
                         "description": p.get("description", ""), "required": bool(p.get("required")),

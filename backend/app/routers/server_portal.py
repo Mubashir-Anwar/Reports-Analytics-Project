@@ -313,6 +313,16 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
             payload["formats"] = formats
         if "defaultFormat" in changes:
             payload["defaultFormat"] = str(changes["defaultFormat"])
+        if "exportSlices" in changes:                     # years of data: big exports read a slice at a time (slices.py)
+            from backend.app import slices  # noqa: PLC0415
+            try:
+                setting = slices.clean(changes["exportSlices"], payload.get("parameters") or [])
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            if setting:
+                payload["exportSlices"] = setting
+            else:
+                payload.pop("exportSlices", None)
         if payload.get("defaultFormat") not in payload.get("formats", sorted(OUTPUT_FORMATS)):
             payload["defaultFormat"] = payload.get("formats", ["pdf"])[0]
         if "connectionId" in changes:

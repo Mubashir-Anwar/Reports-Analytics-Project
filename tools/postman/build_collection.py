@@ -672,6 +672,10 @@ req("Deployment record: download as Markdown (format=pdf for a PDF)", "GET", "/a
     checks="pm.test('markdown', function () { pm.expect(pm.response.text()).to.include('# Deployment record'); });")
 req("Capacity: report places in use, background queue, limits", "GET", "/api/admin/capacity",
     checks="pm.test('has limits', function () { pm.expect(pm.response.json().limits.maxConcurrent).to.be.above(0); });")
+req("Instances (Admin → Capacity): every instance's heartbeat, the shared queue, and a plan for 1000 people", "GET",
+    "/api/admin/cluster?people=1000",
+    checks="pm.test('this instance is listed', function () { var d = pm.response.json(); "
+           "pm.expect(d.instances.some(x => x.self && x.alive)).to.eql(true); pm.expect(d.plan.total).to.be.above(1); });")
 req("Report Server logs: every request today (system database)", "GET", "/api/server/logs/requests?limit=50",
     checks="pm.test('requests are recorded', function () { pm.expect(pm.response.json().totals.requests).to.be.above(0); });")
 req("Report Server logs: only the errors", "GET", "/api/server/logs/requests?status=errors&limit=50")

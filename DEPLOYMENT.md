@@ -231,6 +231,8 @@ the last 15 minutes (`REPORTING_ALERT_WINDOW_MINUTES`). A number of `0` switches
 | `reports_failing` | this % of the reports people wait for failed (at least 10 runs) | `REPORTING_ALERT_ERROR_PERCENT` (25), `REPORTING_ALERT_ERROR_MIN_RUNS` (10) |
 | `server_busy` | requests turned away because all report places were taken, since the last check | `REPORTING_ALERT_BUSY_REJECTIONS` (10) |
 | `secret_changed` | a secret setting (session secret, secrets key, admin token…) differs from this server's previous start; 24 hours | — (Admin → Deployment record) |
+| `queue_backlog` | background runs have waited more than 10 minutes for a worker | — (Admin → Capacity: add a worker or raise `REPORTING_JOB_WORKERS`) |
+| `instance_gone` | an instance stopped without a clean stop in the last 30 minutes (its unfinished work is marked failed) | `REPORTING_HEARTBEAT_SECONDS` (10) |
 
 A firing alert goes to the service log, the audit trail (`alert.firing`, `alert.resolved`), the e-mail addresses in
 `REPORTING_ALERT_EMAIL` (needs `SMTP_HOST` / `SMTP_FROM`) and `REPORTING_ALERT_WEBHOOK_URL` (a POST with JSON:
@@ -658,14 +660,56 @@ version there first.
 
 ## Several instances: PostgreSQL storage, HTTPS and a load balancer (`deploy/`)
 
-`deploy/docker-compose.yml` starts PostgreSQL (the service's own storage), two app instances and nginx (HTTPS,
-load balancing, 25 MB uploads):
+`deploy/docker-compose.yml` starts PostgreSQL (the service's own storage), a **worker** instance (background and
+scheduled reports), two **web** instances (what people and API clients reach) and nginx (HTTPS, load balancing, 25 MB
+uploads):
 
 ```bash
 python deploy/make_env.py --url https://reports.example.com   # deploy/.env with random secrets; run again: values stay
 mkdir -p deploy/certs                        # fullchain.pem + privkey.pem
 docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+# more people: more instances, nothing else changes (Admin → Capacity says how many)
+docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --scale web=14 --scale worker=4
 ```
+
+### Many people at once: web and worker instances
+
+Every instance runs the same image; `REPORTING_ROLE` says what it does:
+
+| `REPORTING_ROLE` | Answers requests | Makes background / scheduled reports | Use |
+|---|---|---|---|
+| `all` (default) | yes | yes | one instance, or a few identical ones |
+| `web` | yes | no: its runs wait in the shared queue | behind the load balancer |
+| `worker` | yes, but keep it out of the load balancer (`/health` for the container check) | yes, and may hold the scheduler | next to the web instances |
+
+What they share, so **the load balancer needs no sticky sessions** (`deploy/nginx.conf` uses `least_conn` and follows
+every `web` replica through Docker's DNS):
+
+* **Background runs** wait in a queue in the system database (`work_queue`). Each worker takes the oldest run when it
+  has a free place (`REPORTING_JOB_WORKERS`, default 2, up to 8 per instance); taking a run deletes its queue row, and
+  only one instance's delete succeeds, so a run is never made twice. Parameter values travel **sealed with
+  `REPORTING_SECRETS_KEY`** (the same key on every instance). Without that key a run with sensitive (masked) values is
+  made by the instance that queued it and its values never reach the database.
+* **The scheduler** runs in one instance at a time: the one holding the `scheduler` lease in the system database
+  (renewed every `REPORTING_SCHEDULER_POLL` seconds). When that instance stops, another worker takes it over within a
+  minute. `REPORTING_SCHEDULER=off` keeps an instance from ever taking it; there is no need to switch it off by hand.
+* **"Deliver later" downloads**: the ticket is a row in the system database (`delivery_tickets`) and the file is in
+  `REPORTING_EXPORT_DIR`, so any web instance answers the status and gives the file.
+* **Heartbeats**: every instance writes its row (`service_instances`) every `REPORTING_HEARTBEAT_SECONDS` (10): role,
+  version, reports running and waiting, background runs, memory. An instance silent for three heartbeats (at least
+  30 s) is taken as stopped: its unfinished runs and downloads are marked failed instead of waiting for ever, and
+  Monitoring raises `instance_gone`.
+
+**Admin → Capacity** shows every instance from its heartbeat (role, last seen, reports, background runs, downloads,
+memory, whether it sees the same export folder as this one), the queue, which instance holds the scheduler, what needs
+attention, and a **plan**: for a number of people active at once, how many web and worker instances, background
+places, database connections and CPU for sign-ins. The plan uses the measurement below (about 75 active people per
+web instance); check your own numbers with `tools/load_test.py` (several `--base` addresses, `--jobs` for the queue).
+
+For **1 000+ people at once** the plan is about 14 web and 4 worker instances: on one big host with
+`--scale web=14 --scale worker=4`, or spread over several hosts with the system database and the shared folders below
+on the network (each host runs the same compose file without `storage-db`, pointing `REPORTING_STORAGE_URL` at one
+PostgreSQL). Give PostgreSQL enough connections (about 10 per instance; `STORAGE_DB_MAX_CONNECTIONS`, default 300).
 
 Moving an existing `data/` folder into PostgreSQL (one time; the folder is not changed):
 
@@ -679,8 +723,11 @@ REPORTING_DATA_DIR=./data python -m backend.app.storage.migrate --url postgresql
 | `REPORTING_STORAGE_URL` | — | The storage database (not a report data adapter) |
 | `REPORTING_ORG_ID` | `default` | Written on every run and audit record (one value per client installation) |
 | `REPORTING_SESSION_SECRET` | random per process | **Set it, the same in every instance**, or sign-ins only work on one |
-| `REPORTING_SCHEDULER` | `on` | Run the report scheduler here; set `off` on every instance but one |
-| `REPORTING_SCHEDULER_POLL` / `REPORTING_JOB_WORKERS` | `20` s / `2` | How often schedules are checked / reports made at the same time |
+| `REPORTING_ROLE` | `all` | `all`, `web` or `worker` (above) |
+| `REPORTING_SCHEDULER` | `on` | May this instance hold the scheduler (one instance at a time does, by a lease); `off` = never |
+| `REPORTING_SCHEDULER_POLL` / `REPORTING_JOB_WORKERS` | `20` s / `2` | How often schedules are checked / background reports made at the same time per instance |
+| `REPORTING_QUEUE_POLL` | `2` s | How often a worker looks at the shared queue (at once when it queued the run itself) |
+| `REPORTING_HEARTBEAT_SECONDS` | `10` | How often an instance writes its heartbeat; silent for three = stopped |
 | `REPORTING_TIMEZONE` | `UTC` | Default time zone for new schedules and relative dates (e.g. `Asia/Karachi`) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_SECURITY` | — / 587 / — / — / — / `starttls` | E-mail for scheduled reports, forgot-password codes and password notices |
 | `REPORTING_RESET_CODE_MINUTES`, `REPORTING_RESET_APPROVAL_HOURS` | 10 / 24 | How long an e-mailed forgot-password code and an approved link work (also Admin → Limits) |
@@ -699,7 +746,7 @@ network share / NFS / cloud file share when the instances run on different hosts
 | Setting | Default | What is in it | What goes wrong when each server has its own |
 |---|---|---|---|
 | `REPORTING_ANALYTICS_DIR` | `<data>/analytics` | The imported records of every Analytics dataset (Parquet) | A dataset refreshed on server A is listed everywhere (the database), but dashboards on server B say *"The data file of the dataset … is not on this server"* |
-| `REPORTING_EXPORT_DIR` | `<data>/exports` | Files of background runs (large exports, deliver later) | *Download* answers 404 when the load balancer sends it to another server than the one that made the file |
+| `REPORTING_EXPORT_DIR` | `<data>/exports` | Files of background runs (large exports, deliver later) | *Download* answers 404 when the load balancer sends it to another server than the one that made the file; Admin → Capacity shows *not shared* |
 | `REPORTING_BACKUP_DIR` | `<data>/backups` | The backup taken before each schema upgrade (`db/recovery.py`) | The backup exists only on the instance that ran the upgrade; restore it from there |
 
 The rest of `<data>` (logs, temporary files) may stay per instance. A refresh writes a new file and switches the
@@ -887,7 +934,8 @@ The service protects itself in four layers:
 | **3. Direct runs are capped** | A run in the browser or by URL reads at most `REPORT_MAX_ROWS` records and stops after `REPORT_MAX_TIME_MS` (the database cancels the query). Above the cap the answer is `413` with: *run it in the background as CSV or Excel*. PDF is always capped: a 100 000-page PDF helps nobody. Plus the per-key rate limit. | `REPORT_MAX_ROWS` (10 000), `REPORT_MAX_TIME_MS` (30 s), `REPORTING_API_RATE_PER_MINUTE` |
 | **4. Big exports stream to disk** | A **background** CSV/Excel run (Run in background, schedules, `POST /api/v1/reports/{id}/jobs`) reads the database in batches of 2 000 with a cursor (MongoDB batch cursor, PostgreSQL server-side cursor, MySQL unbuffered cursor, Oracle array fetch) and writes each batch straight into the file. Memory stays a few MB whether the result is 10 000 or 1 000 000 rows / several GB. The file is downloaded from disk (`GET /api/v1/jobs/{id}/file`), and files over 15 MB are not e-mailed (the e-mail gets the link). | `REPORT_EXPORT_MAX_ROWS` (1 000 000), `REPORT_EXPORT_MAX_TIME_MS` (10 min), `REPORTING_JOB_WORKERS` (2), `REPORTING_EXPORT_DIR` |
 
-Watch it in **Admin → Overview → Capacity**: places in use, waiting, turned away, background queue, and the limits.
+Watch it in **Admin → Overview → Capacity** (this instance: places in use, waiting, turned away, the limits) and
+**Admin → Capacity** (every instance, the shared queue, and how many instances a number of people needs).
 
 **What one instance carries (measured with `tools/sanity_test.py load`, TESTING.md → 12).** On one PC (the client,
 MongoDB and the service together), with a mix of sign-ins, Designer previews, Report Server runs (CSV, Excel, PDF,
@@ -904,12 +952,10 @@ a 9 000-row CSV), dashboards, Query and API-key calls by URL, each person clicki
 Nothing crashed and memory stayed under 600 MB, but one process does about **10 report-sized requests a second**.
 Each one costs 30–170 ms of Python work (PDF / Excel / CSV), and Python runs one thread at a time, so more threads
 do not help. Plan about **1 instance per 50–100 active people**, and add instances behind the load balancer
-(`deploy/docker-compose.yml`) rather than threads. `deploy/nginx.conf` sends each caller (API key first, else
-session cookie, else address) to the same instance, because a "deliver later" ticket lives in the instance that made
-it, and because **the requests-per-minute limit of an API key is counted inside each instance**: if the calls of one
-key were spread over 3 instances, the key could make 3 × its limit. With another load balancer (cloud, IIS ARR,
-Kubernetes), pin by the `X-API-Key` / `Authorization` header the same way, or set the limit at the gateway in front
-(per key) when the instances must share the calls of one key. A sign-in costs
+(`deploy/docker-compose.yml`, `--scale web=N`) rather than threads; Admin → Capacity makes the plan. Any instance
+answers any request: "deliver later" tickets, the background queue, sessions and the API-key rate limits
+(`REPORTING_RATE_STORE`) are shared through the system database, so another load balancer (cloud, IIS ARR,
+Kubernetes) needs no sticky sessions either. A sign-in costs
 ~0.25 s of CPU on purpose (PBKDF2, 600 000 rounds), so 1000 people signing in within one minute need a few cores.
 `REPORTING_WORKER_THREADS` (default 200) sets how many requests may wait inside the service at once.
 
@@ -918,6 +964,19 @@ columns ≈ 40 MB, a PDF a little more). With 8 places, keep ~1 GB per worker pr
 `503` often, add CPU/RAM and raise `REPORT_MAX_CONCURRENT`, or run more instances behind the load balancer (see
 "Several instances" above; then point `REPORTING_EXPORT_DIR` at a shared disk). Excel has a hard limit of 1 048 576 rows
 per sheet; ask for CSV beyond that.
+
+**Years of data.** Two settings keep a long range from turning into one huge query:
+
+* **Large exports in slices** (Report Server → a report → Overview → *Large exports*): for a report with a *from* and a
+  *to* date parameter, a background or scheduled CSV / Excel export bigger than a normal run reads its range a month
+  (or a day, week, year) at a time, one query after another, into the same file. Say whether the query uses the end
+  date with `<=` (inclusive) or `<` (exclusive), so no day is read twice or missed. Each query then needs only the index
+  on the date and little memory, however many years are asked for.
+* **Incremental dataset refresh** (Analytics → a dataset → *Years of data*): the query filters on a parameter, e.g.
+  `WHERE updated_at >= $P{since}` (MongoDB: `{ "$match": { "updatedAt": { "$gte": $P{since} } } }`). The first refresh
+  reads from the start value; each later one only from the largest value already imported. With a **key column**,
+  records read again replace the old ones (use `>=`, so nothing on the edge is lost); without it they are added.
+  *Full refresh* reads everything again.
 
 **On the database side** (this matters as much as the app): give reports **indexes** on the fields they filter by
 (dates, branch, identifier), a **read-only** user, and, for MongoDB, run reports against a **secondary** /
