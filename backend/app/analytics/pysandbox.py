@@ -18,15 +18,20 @@ Guard rails, set up before the script runs (an audit hook: Python tells it about
                  reach the hook's own settings to change them
     memory       ANALYTICS_PYTHON_MEMORY_MB (a Windows job object, or RLIMIT_AS elsewhere). When the limit cannot be
                  set the script does not run (fail-closed); 0 means no limit, chosen on purpose by an administrator
+    CPU time     ANALYTICS_PYTHON_CPU_SECONDS (the job object's process time, or RLIMIT_CPU): past it the process ends;
+                 like memory, a CPU limit that cannot be set stops the script
+    output       ANALYTICS_PYTHON_MAX_OUTPUT_MB: a larger result is refused (RLIMIT_FSIZE stops the write on Linux)
     more limits  Windows: no clipboard, desktop, global atoms or system settings (job UI limits). Linux / macOS: no core
                  files, at most 256 open files and 2 GB per written file.
 The service also starts the process with an empty environment (no secrets), in the work folder, with a time limit.
 This guards against mistakes and curious scripts. It is not a security boundary like a container: for that, set
-REPORTING_PYTHON_RUNNER=docker and every script runs in its own container (pyscript.py: no network, read-only,
+REPORTING_PYTHON_RUNNER=service (the python-runner container of Docker compose, pyrunner.py) or docker and every
+script runs in a container (pyscript.py: no network, read-only,
 memory and CPU caps, no privileges), or give the Python right only to people you trust with the data.
 """
 from __future__ import annotations
 
+import errno
 import io
 import json
 import os
@@ -42,10 +47,13 @@ OPEN_FILES = 256
 FILE_BYTES = 2 * 1024 ** 3
 
 
-def limit_memory(megabytes: int) -> str:
-    """Cap this process (memory, child processes, …). Returns "" or why the memory limit asked for could not be set.
+def limit_memory(megabytes: int, cpu_seconds: int = 0, file_bytes: int = 0) -> str:
+    """Cap this process: memory, CPU time, the size of a written file, child processes, …
+    Returns "" or why the memory or CPU limit asked for could not be set; the script then does not run (fail-closed).
     The other limits are extra: when one of them cannot be set, the script still runs (the audit hook still applies)."""
     limit = max(0, megabytes) * 1024 * 1024
+    cpu = max(0, int(cpu_seconds or 0))
+    file_cap = int(file_bytes) if file_bytes and file_bytes > 0 else FILE_BYTES
     try:
         if os.name == "nt":
             import ctypes  # noqa: PLC0415 - before the guard; the script itself may not use ctypes
@@ -72,10 +80,12 @@ def limit_memory(megabytes: int) -> str:
             job = kernel.CreateJobObjectW(None, None)
             info = ExtendedLimits()
             # kill on close, one process (no child programs), and the memory limit when one is asked for
-            info.BasicLimitInformation.LimitFlags = 0x2000 | 0x8 | (0x100 if limit else 0)
+            # and the CPU time (JOB_OBJECT_LIMIT_PROCESS_TIME, in 100 ns steps): past it Windows ends the process
+            info.BasicLimitInformation.LimitFlags = 0x2000 | 0x8 | (0x100 if limit else 0) | (0x2 if cpu else 0)
             info.BasicLimitInformation.ActiveProcessLimit = 1
+            info.BasicLimitInformation.PerProcessUserTimeLimit = cpu * 10_000_000
             info.ProcessMemoryLimit = limit
-            failed = "no memory limit (Windows error {})" if limit else ""
+            failed = "no memory or CPU limit (Windows error {})" if limit or cpu else ""
             if not job or not kernel.SetInformationJobObject(wintypes.HANDLE(job), 9, ctypes.byref(info), ctypes.sizeof(info)):
                 return failed.format(ctypes.get_last_error())
             ui = wintypes.DWORD(UI_LIMITS)                                # JobObjectBasicUIRestrictions (4)
@@ -84,7 +94,7 @@ def limit_memory(megabytes: int) -> str:
                 return failed.format(ctypes.get_last_error())
             return ""
         import resource  # noqa: PLC0415
-        for name, value in (("RLIMIT_CORE", 0), ("RLIMIT_NOFILE", OPEN_FILES), ("RLIMIT_FSIZE", FILE_BYTES)):
+        for name, value in (("RLIMIT_CORE", 0), ("RLIMIT_NOFILE", OPEN_FILES), ("RLIMIT_FSIZE", file_cap)):
             try:
                 kind = getattr(resource, name)
                 hard = resource.getrlimit(kind)[1]
@@ -94,9 +104,11 @@ def limit_memory(megabytes: int) -> str:
                 pass
         if limit:
             resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+        if cpu:                                  # soft: SIGXCPU ends the process; hard one second later: SIGKILL
+            resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu + 1))
         return ""
     except Exception as exc:  # noqa: BLE001 - the time limit still applies
-        return f"no memory limit ({type(exc).__name__})" if limit else ""
+        return f"no memory or CPU limit ({type(exc).__name__})" if limit or cpu else ""
 
 
 # ctypes only for these library files (scikit-learn sets the number of BLAS threads through threadpoolctl)
@@ -248,11 +260,13 @@ def main() -> int:
         job = json.load(handle)
     report: dict[str, object] = {"ok": False}
     notes = []
-    memory_note = limit_memory(int(job.get("memoryMb") or 0))
-    if memory_note:                                          # fail-closed: no script without the limit asked for
-        report["error"] = (f"The script did not run: its memory limit could not be set ({memory_note}). An administrator "
-                           "can run scripts in containers (REPORTING_PYTHON_RUNNER=docker), or set ANALYTICS_PYTHON_MEMORY_MB=0 "
-                           "to run them without a limit on a machine they trust.")
+    max_output = int(job.get("maxOutputBytes") or 0)
+    memory_note = limit_memory(int(job.get("memoryMb") or 0), int(job.get("cpuSeconds") or 0), max_output)
+    if memory_note:                                          # fail-closed: no script without the limits asked for
+        report["error"] = (f"The script did not run: its limits could not be set ({memory_note}). An administrator "
+                           "can run scripts in the Python runner (REPORTING_PYTHON_RUNNER=service or docker), or set "
+                           "ANALYTICS_PYTHON_MEMORY_MB=0 and ANALYTICS_PYTHON_CPU_SECONDS=0 to run them without limits on a "
+                           "machine they trust.")
         write_report(work, report, Capped(), notes)
         return 0
     import numpy as np  # noqa: PLC0415
@@ -301,8 +315,21 @@ def main() -> int:
                 n += 1
             names.append(name)
         frame.columns = names
-        frame.to_json(os.path.join(work, "out.ndjson"), orient="records", lines=True, date_format="iso", date_unit="ms",
-                      force_ascii=False, default_handler=str)
+        produced = os.path.join(work, "out.ndjson")
+        try:
+            frame.to_json(produced, orient="records", lines=True, date_format="iso", date_unit="ms",
+                          force_ascii=False, default_handler=str)
+            too_big = bool(max_output) and os.path.getsize(produced) > max_output
+        except OSError as exc:                               # RLIMIT_FSIZE: the file reached the cap while written
+            if exc.errno != errno.EFBIG:
+                raise
+            too_big = True
+        if too_big:
+            try:
+                os.remove(produced)
+            except OSError:
+                pass
+            raise ValueError(f"The result is larger than {max_output / 1024 / 1024:g} MB (ANALYTICS_PYTHON_MAX_OUTPUT_MB)")
         report.update({"ok": True, "rowCount": int(len(frame)), "columns": names,
                        "dtypes": {name: str(kind) for name, kind in zip(names, frame.dtypes)}})
     except MemoryError:

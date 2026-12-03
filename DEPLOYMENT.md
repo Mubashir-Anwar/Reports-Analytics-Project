@@ -891,10 +891,14 @@ folders (folder **Analytics** when none is set).
 | `ANALYTICS_REFRESH_WORKERS` | 1 | imports running at once in this process |
 | `ANALYTICS_PYTHON_TIMEOUT_SECONDS` / `ANALYTICS_PYTHON_MEMORY_MB` | 120 s / 2048 | time and memory of one Python script (its own process) |
 | `ANALYTICS_PYTHON_MAX_ROWS` | 1 000 000 | rows a Python script reads from one dataset and may return |
+| `ANALYTICS_PYTHON_CPU_SECONDS` | the time limit | CPU time one script may use (0 = none; the time limit still applies) |
+| `ANALYTICS_PYTHON_MAX_OUTPUT_MB` | 512 | the largest result one script may write |
+| `ANALYTICS_PYTHON_AT_ONCE` | 2 | scripts running at the same time (per instance, and per Python runner) |
+| `REPORTING_PYTHON_REQUIRE_ISOLATION` | off (on in compose) | a script runs only away from the service; otherwise it does not run |
 
 **Python scripts** (the *Python scripts* right, with Analytics): a script reads up to five datasets with pandas,
 scikit-learn and scipy and can be saved as a dataset that runs again on every refresh. Each run is a separate Python
-process with an empty environment, a temporary folder, the time and memory limits above, and guard rails (no network,
+process with an empty environment, a temporary folder, the time, CPU, memory and output limits above, and guard rails (no network,
 no files of the server, no other programs, no ctypes, no reaching the guard itself). On Windows the process is in a
 job object that allows no second process and no clipboard or desktop; on Linux it gets no core files, 256 open files
 and 2 GB per file. Those guard rails stop mistakes and curious scripts; they are not a container. For a hard boundary
@@ -903,11 +907,23 @@ choose `REPORTING_PYTHON_RUNNER`:
 | Value | Each script runs in | Needs |
 |---|---|---|
 | `process` (default) | a guarded child process (above) | nothing |
+| `service` | the **python-runner** service: its own container with no network, a read-only file system, no secrets, user nobody, no capabilities, memory/CPU/process caps; it shares only a job folder with the service (`REPORTING_PYTHON_SPOOL`). The default in Docker compose | the `python-runner` container (compose starts it) |
 | `docker` | its own container: no network, read-only, memory/CPU/process caps, no privileges, user 65534 | Docker or Podman, `REPORTING_PYTHON_IMAGE` |
 | `bwrap` | a bubblewrap sandbox (Linux): new namespaces (no network), only Python's folders and its work folder visible | `bwrap` installed |
 | `off` | nothing: Python scripts and Python pipeline steps are switched off | — |
 
-Give the right only to people you trust with the data, or use `docker` / `bwrap`.
+Give the right only to people you trust with the data, or use `service`, `docker` or `bwrap`.
+
+**Fail-closed.** With `REPORTING_PYTHON_REQUIRE_ISOLATION=true` (on in compose) a script does not run when:
+- the runner is `process`;
+- no Python runner has written its heartbeat in the job folder for 15 s (the message says so);
+- or a limit cannot be set in the script's process.
+
+Nothing falls back to running inside the web or worker instance. How the service and the runner trade jobs (only
+through files: no port is open between them) is explained at the top of `backend/app/analytics/pyrunner.py`. In
+compose, the runner gets `PYTHON_RUNNER_MEMORY` (default 4g) and `PYTHON_RUNNER_CPUS` (default 2) in total, and
+`ANALYTICS_PYTHON_AT_ONCE` scripts at the same time. More runners: `--scale python-runner=N`; a rename lets only one
+runner take each job.
 Every run is in the audit trail (`analytics.python.run`).
 
 **Pipelines (ETL / ELT)** (the *Pipelines (ETL)* right, with Analytics): steps over datasets — source, filter, choose

@@ -29,6 +29,7 @@ x-app: &app
     - analytics:/data/analytics
     - exports:/data/exports                # files of background runs and downloads: every instance gives them
     - backups:/data/backups                # the backup taken before each upgrade (db/recovery.py)
+    - pyjobs:/data/pyjobs                  # Analytics Python scripts go to the python-runner through this folder
 
 x-app-env: &app-env
   REPORTING_STORAGE: postgresql
@@ -45,6 +46,11 @@ x-app-env: &app-env
   REPORTING_TIMEZONE: ${REPORTING_TIMEZONE:-UTC}
   REPORTING_EXPORT_DIR: /data/exports
   REPORTING_JOB_WORKERS: ${REPORTING_JOB_WORKERS:-2}
+  # Analytics Python scripts never run inside web or worker: they go to the python-runner service (below), and
+  # when it is not running a script does not run at all (fail-closed)
+  REPORTING_PYTHON_RUNNER: service
+  REPORTING_PYTHON_SPOOL: /data/pyjobs
+  REPORTING_PYTHON_REQUIRE_ISOLATION: "true"
   SMTP_HOST: ${SMTP_HOST:-}
   SMTP_PORT: ${SMTP_PORT:-587}
   SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
@@ -97,6 +103,39 @@ services:
     deploy:
       replicas: ${WEB_INSTANCES:-2}
 
+  # Runs Analytics Python scripts, away from everything else:
+  # - no network at all, so no system database, no data adapter and no other host;
+  # - no secrets in its environment, and a read-only file system;
+  # - an unprivileged user (nobody), no capabilities, and caps on memory, CPU and processes;
+  # - only one volume: the job folder it shares with web and worker (backend/app/analytics/pyrunner.py).
+  python-runner:
+    image: analysis:latest
+    build: ..
+    restart: unless-stopped
+    init: true
+    command: ["python", "-m", "backend.app.analytics.pyrunner"]
+    user: "65534:65534"
+    network_mode: none
+    read_only: true
+    tmpfs: ["/tmp:rw,size=64m"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: ${PYTHON_RUNNER_MEMORY:-4g}
+    memswap_limit: ${PYTHON_RUNNER_MEMORY:-4g}
+    cpus: ${PYTHON_RUNNER_CPUS:-2}
+    pids_limit: 128
+    ulimits:
+      nofile: 256
+      core: 0
+    healthcheck:
+      disable: true                         # the image's check asks the web port; the runner has none
+    environment:
+      REPORTING_PYTHON_SPOOL: /data/pyjobs
+      ANALYTICS_PYTHON_AT_ONCE: ${ANALYTICS_PYTHON_AT_ONCE:-2}
+      OMP_NUM_THREADS: "1"
+    volumes:
+      - pyjobs:/data/pyjobs
+
   proxy:
     image: nginx:1.28-alpine
     restart: unless-stopped
@@ -113,3 +152,4 @@ volumes:
   analytics:
   exports:
   backups:
+  pyjobs:

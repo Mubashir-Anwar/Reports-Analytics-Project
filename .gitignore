@@ -39,3 +39,4 @@ perf-results/
 # Flan Scan (tools/flan_scan.py): its clone and the scan reports
 .flan/
 security-results/
+test-reports/

@@ -12,7 +12,13 @@ Python right may run scripts (routers/analytics.py), and every run is in the aud
     ANALYTICS_PYTHON_MEMORY_MB         memory one script may use (default 2048; 0 = no limit). A limit that cannot be
                                        set stops the script (fail-closed)
     ANALYTICS_PYTHON_MAX_ROWS          most rows a script reads from one dataset and returns (default 1,000,000)
+    ANALYTICS_PYTHON_CPU_SECONDS       CPU time of one script (default: the time limit; 0 = none)
+    ANALYTICS_PYTHON_MAX_OUTPUT_MB     the largest result one script may write (default 512; 0 = none)
+    ANALYTICS_PYTHON_AT_ONCE           scripts running at the same time here (default 2); more wait for a place
+    REPORTING_PYTHON_REQUIRE_ISOLATION on: never a plain child process, and no script while no runner answers
     REPORTING_PYTHON_RUNNER            process (default): a guarded child process (pysandbox.py)
+                                       service: the python-runner service (pyrunner.py; REPORTING_PYTHON_SPOOL is the
+                                                job folder both see). Docker compose uses it
                                        docker: every script in a container of its own (the strongest)
                                        bwrap: Linux, bubblewrap: no network, no other processes, only Python's own
                                               folders and the work folder visible (nothing of the service's files)
@@ -29,6 +35,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any, Callable
@@ -65,13 +72,56 @@ def max_rows() -> int:
     return settings._int("ANALYTICS_PYTHON_MAX_ROWS", 1_000_000, 10, 50_000_000)
 
 
+def cpu_seconds() -> int:
+    """CPU time one script may use (0 = no CPU limit; the time limit still applies). Default: the time limit."""
+    return settings._int("ANALYTICS_PYTHON_CPU_SECONDS", timeout_seconds(), 0, 36_000)
+
+
+def max_output_mb() -> int:
+    """The largest result one script may write (0 = no limit)."""
+    return settings._int("ANALYTICS_PYTHON_MAX_OUTPUT_MB", 512, 0, 100_000)
+
+
+def at_once() -> int:
+    """Scripts this instance runs at the same time; more wait (up to the time limit) for a place."""
+    return settings._int("ANALYTICS_PYTHON_AT_ONCE", 2, 1, 64)
+
+
+def require_isolation() -> bool:
+    """On: a script runs only away from the service (service, docker or bwrap), never as a plain child process."""
+    return os.getenv("REPORTING_PYTHON_REQUIRE_ISOLATION", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+_PLACES: threading.BoundedSemaphore | None = None
+_PLACES_SIZE = 0
+_PLACES_LOCK = threading.Lock()
+
+
+def _places() -> threading.BoundedSemaphore:
+    global _PLACES, _PLACES_SIZE
+    with _PLACES_LOCK:
+        if _PLACES is None or _PLACES_SIZE != at_once():
+            _PLACES_SIZE = at_once()
+            _PLACES = threading.BoundedSemaphore(_PLACES_SIZE)
+        return _PLACES
+
+
 def available() -> str:
     """"" when scripts can run here, else why not (switched off, a package is missing)."""
     try:
-        if runner() == "off":
+        kind = runner()
+        if kind == "off":
             return "Python scripts are switched off on this server (REPORTING_PYTHON_RUNNER=off)"
     except ValueError as exc:
         return str(exc)
+    if kind == "process" and require_isolation():
+        return ("Python scripts must run away from the service here (REPORTING_PYTHON_REQUIRE_ISOLATION), but "
+                "REPORTING_PYTHON_RUNNER is process: set it to service, docker or bwrap")
+    if kind == "service":
+        from backend.app.analytics import pyrunner  # noqa: PLC0415
+        problem = pyrunner.missing(pyrunner.spool())
+        if problem:
+            return problem
     try:
         import pandas  # noqa: F401, PLC0415
     except ImportError:
@@ -119,14 +169,15 @@ def depends_on(item: dict[str, Any], find: Callable[[str], dict[str, Any] | None
 
 def runner() -> str:
     value = os.getenv("REPORTING_PYTHON_RUNNER", "process").strip().lower() or "process"
-    if value not in ("process", "docker", "bwrap", "off"):
-        raise ValueError("REPORTING_PYTHON_RUNNER must be process, docker, bwrap or off")
+    if value not in ("process", "service", "docker", "bwrap", "off"):
+        raise ValueError("REPORTING_PYTHON_RUNNER must be process, service, docker, bwrap or off")
     return value
 
 
 def isolation() -> dict[str, str]:
     """How scripts are kept apart here, in words for Admin (and the service log)."""
     kinds = {"process": "a guarded child process (no network, no programs, only its own folder; not a container)",
+             "service": "the Python runner service (its own container: no network, read-only, no secrets, capped)",
              "docker": "a container per script (no network, read-only, memory and CPU caps, no privileges)",
              "bwrap": "a bubblewrap sandbox per script (no network, no other processes, only Python and its own folder)",
              "off": "switched off"}
@@ -211,22 +262,67 @@ def execute(script: str, frames: list[dict[str, Any]], work: Path) -> dict[str, 
     if missing:
         raise ValueError(missing)
     started = time.monotonic()
+    places = _places()
+    if not places.acquire(timeout=timeout_seconds()):
+        raise ValueError(f"{at_once()} script(s) are already running on this server (ANALYTICS_PYTHON_AT_ONCE); try again "
+                         "when one has finished")
+    try:
+        return _execute(script, frames, work, started)
+    finally:
+        places.release()
+
+
+def _execute(script: str, frames: list[dict[str, Any]], work: Path, started: float) -> dict[str, Any]:
+    kind = runner()
+    target = work
+    if kind == "service":
+        from backend.app.analytics import pyrunner  # noqa: PLC0415
+        target = pyrunner.new_job(pyrunner.spool())        # written straight into the shared job folder
+    try:
+        return _run_in(script, frames, work, target, kind, started)
+    finally:
+        if target is not work:
+            from backend.app.analytics import pyrunner  # noqa: PLC0415
+            for suffix in (".tmp", ".job", ".run"):
+                pyrunner.forget(target.with_suffix(suffix))
+
+
+def _run_in(script: str, frames: list[dict[str, Any]], work: Path, target: Path, kind: str, started: float) -> dict[str, Any]:
     limit = max_rows()
     files = []
     for index, item in enumerate(frames):
         if len(item["frame"]) > limit:
             raise ValueError(f"“{item['name']}” has more than {limit:,} rows (ANALYTICS_PYTHON_MAX_ROWS)")
         name = f"in{index}.pkl"
-        item["frame"].to_pickle(work / name)
+        item["frame"].to_pickle(target / name)
         files.append({"file": name, "name": str(item["name"]), "id": str(item["id"])})
-    (work / "script.py").write_text(script, encoding="utf-8")
-    kind = runner()
+    (target / "script.py").write_text(script, encoding="utf-8")
     in_container = kind == "docker"
-    # in a container the memory cap is the container's (--memory); the program inside does not set its own
-    (work / "job.json").write_text(json.dumps({"inputs": files, "maxRows": limit, "memoryMb": 0 if in_container else memory_mb(),
-                                               "preload": list(PRELOAD)}), encoding="utf-8")
+    # in a container per script the memory cap is the container's (--memory); the program inside does not set its own.
+    # The service runner runs several scripts in one container, so each still gets its own memory cap.
+    output_bytes = max_output_mb() * 1024 * 1024
+    (target / "job.json").write_text(json.dumps({
+        "inputs": files, "maxRows": limit, "memoryMb": 0 if kind == "docker" else memory_mb(), "preload": list(PRELOAD),
+        "cpuSeconds": cpu_seconds(), "maxOutputBytes": output_bytes, "timeoutSeconds": timeout_seconds(),
+        "threads": settings.threads()}), encoding="utf-8")
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     name = f"rs-py-{os.getpid()}-{int(time.time() * 1000)}"
+    if kind == "service":
+        from backend.app.analytics import pyrunner  # noqa: PLC0415
+        try:
+            finished, ended = pyrunner.submit_and_wait(target, timeout_seconds() + 30)
+        except TimeoutError:
+            raise ValueError(f"The script ran longer than {timeout_seconds()} s (ANALYTICS_PYTHON_TIMEOUT_SECONDS) and was "
+                             "stopped") from None
+        if ended.get("stoppedBy") == "time":
+            raise ValueError(f"The script ran longer than {timeout_seconds()} s (ANALYTICS_PYTHON_TIMEOUT_SECONDS) and was "
+                             "stopped")
+        for name in ("result.json", "out.ndjson"):          # the result comes back to the service's own folder
+            if (finished / name).exists():
+                shutil.move(str(finished / name), str(work / name))
+        process = subprocess.CompletedProcess([], ended.get("exitCode") or 0, b"",
+                                              str(ended.get("stderr") or "").encode("utf-8"))
+        return _report(work, process, started)
     if in_container:
         os.chmod(work, 0o777)                            # the container's unprivileged user writes the result here
         for item in work.iterdir():
@@ -245,11 +341,16 @@ def execute(script: str, frames: list[dict[str, Any]], work: Path) -> dict[str, 
         raise ValueError(f"The script ran longer than {timeout_seconds()} s (ANALYTICS_PYTHON_TIMEOUT_SECONDS) and was stopped") from None
     except FileNotFoundError:
         raise ValueError(f"REPORTING_PYTHON_RUNNER={kind}: the command {command[0]!r} was not found on this server") from None
+    return _report(work, process, started)
+
+
+def _report(work: Path, process: subprocess.CompletedProcess, started: float) -> dict[str, Any]:
     report_file = work / "result.json"
     if not report_file.exists() or report_file.stat().st_size > 2_000_000:
         detail = process.stderr.decode("utf-8", "replace").strip().splitlines()[-1:] if process.stderr else []
         if process.returncode and not detail:
-            detail = [f"exit code {process.returncode}; it may have used more than {memory_mb()} MB of memory"]
+            detail = [f"exit code {process.returncode}; it may have used more than {memory_mb()} MB of memory "
+                      f"or {cpu_seconds()} s of CPU time"]
         LOG.warning("Analytics script ended without a report: %s", " ".join(detail)[:300])
         return {"ok": False, "error": f"The script stopped without a result ({' '.join(detail)[:300] or 'no report'})",
                 "output": "", "notes": [], "produced": None, "dates": [], "durationMs": _ms(started)}
@@ -262,6 +363,10 @@ def execute(script: str, frames: list[dict[str, Any]], work: Path) -> dict[str, 
               "durationMs": _ms(started)}
     if result["ok"] and result["produced"] is None:
         result.update({"ok": False, "error": "The script did not leave a result"})
+    cap = max_output_mb() * 1024 * 1024
+    if result["produced"] is not None and cap and result["produced"].stat().st_size > cap:   # checked here too
+        result.update({"ok": False, "produced": None,
+                       "error": f"The result is larger than {max_output_mb()} MB (ANALYTICS_PYTHON_MAX_OUTPUT_MB)"})
     return result
 
 
