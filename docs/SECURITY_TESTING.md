@@ -90,7 +90,7 @@ or at the provider), then remove it. Copies of the repository keep the old histo
      `/\evil.example`, but browsers drop tabs and line breaks from an address. So
      `/login?next=/%09/evil.example` sent the signed-in user to another site, which could show a fake page
      asking for the password again.
-   - **Fix:** `safeNext` (`frontend/src/shared/session.js`) refuses any space, control character or backslash. It
+   - **Fix:** `safeNext` (`frontend/src/shared/safeNext.js`) refuses any space, control character or backslash. It
      then reads the value as the browser would and keeps it only if it stays on this site.
 
 ## Network scan with Flan Scan (Cloudflare's open-source scanner)

@@ -122,7 +122,7 @@ def test_safe_next_keeps_the_user_on_this_site(tmp_path):
         "const { safeNext } = await import(process.argv[2]);\n"
         "const cases = JSON.parse(process.argv[3]);\n"
         "console.log(JSON.stringify(Object.keys(cases).map((k) => safeNext(k, 'https://app.example'))));\n", encoding="utf-8")
-    module = (ROOT / "frontend" / "src" / "shared" / "session.js").as_uri()
+    module = (ROOT / "frontend" / "src" / "shared" / "safeNext.js").as_uri()   # no React import: runs without node_modules
     out = subprocess.run(["node", str(check), module, json.dumps(cases)], capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
     assert dict(zip(cases, json.loads(out.stdout))) == cases

@@ -697,7 +697,9 @@ class MongoEntities(EntityBackend):
             collection = self.db[entity.table]
             for fields in ((entity.key,) if len(entity.key) > 1 else ()) + entity.indexes:
                 collection.create_index([(name, ASCENDING) for name in fields], name=f"ix_{entity.table}_{'_'.join(fields)}"[:120])
-        self.db["rs_schema_version"].update_one({"_id": "entities"}, {"$max": {"version": 10}, "$set": {"appliedAt": model.now()}}, upsert=True)
+        from backend.app.db.sql import ENTITY_MIGRATIONS  # the same numbering as SQL: a new table is a new step
+        self.db["rs_schema_version"].update_one({"_id": "entities"}, {"$max": {"version": ENTITY_MIGRATIONS[-1][0]},
+                                                                      "$set": {"appliedAt": model.now()}}, upsert=True)
 
     @staticmethod
     def _id(key: tuple) -> str:
