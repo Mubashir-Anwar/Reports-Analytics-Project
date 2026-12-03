@@ -301,6 +301,7 @@ versions and shares them.
 | AI & MCP | `ai.py`, `backend/app/ai/` | the model for Ask AI and the outside MCP servers per right; [ASK_AI_AND_MCP.md](ASK_AI_AND_MCP.md) |
 | Data sources | `connections.py` | every area's data sources |
 | Analytics | `analytics.py` | storage and limits |
+| Deployment record | `deploy_record.py`, `routers/deploy_record.py` (`/api/admin/deploy-record`, `…/notes`, `…/download?format=md|pdf`; super admin or admin token) | built from the running service; secrets as set + PBKDF2 fingerprint; notes in `settings/deploy_notes.json`; `note_start()` in the lifespan writes `deploy_starts` (last 200) and feeds the `secret_changed` alert |
 | System database | `system.py`, `backend/app/db/` | backups and restore (`db/recovery.py`) |
 | Limits, Monitoring, Logs | `admin_tools.py`, `monitoring.py`, `server_logs.py` | |
 | Name & look | `branding.py` | product name, logo, colours |

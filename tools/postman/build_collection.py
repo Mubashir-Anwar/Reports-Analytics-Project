@@ -662,6 +662,14 @@ req("Capacity follows the new limit at once", "GET", "/api/admin/capacity",
     checks="pm.test('3 places', function () { pm.expect(pm.response.json().limits.maxConcurrent).to.eql(3); });")
 req("Limits: put the earlier value back (null = the .env value or the default)", "PUT", "/api/admin/limits",
     raw_body='{"values": {"REPORT_MAX_CONCURRENT": {{limitRestore}}}}')
+req("Deployment record (super admins / admin token): service, secrets as set + fingerprint, sources, keys, history", "GET",
+    "/api/admin/deploy-record",
+    checks="pm.test('secrets are never shown', function () { var s = pm.response.json().secrets; "
+           "pm.expect(s.map(x => x.name)).to.include('REPORTING_SESSION_SECRET'); s.forEach(function (x) { pm.expect(x).to.not.have.property('value'); }); });")
+req("Deployment record: an unknown note is refused (nothing is saved)", "PUT", "/api/admin/deploy-record/notes",
+    body={"values": {"password": "x"}}, expect=(400,))
+req("Deployment record: download as Markdown (format=pdf for a PDF)", "GET", "/api/admin/deploy-record/download?format=md",
+    checks="pm.test('markdown', function () { pm.expect(pm.response.text()).to.include('# Deployment record'); });")
 req("Capacity: report places in use, background queue, limits", "GET", "/api/admin/capacity",
     checks="pm.test('has limits', function () { pm.expect(pm.response.json().limits.maxConcurrent).to.be.above(0); });")
 req("Report Server logs: every request today (system database)", "GET", "/api/server/logs/requests?limit=50",

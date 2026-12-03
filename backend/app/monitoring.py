@@ -324,6 +324,11 @@ def evaluate(rules: Rules, metrics: Metrics, *, memory: tuple[int, int], rejecte
                                        else "; each instance counts alone meanwhile"),
                                     "detail": [shared["error"] or "no answer", "REPORTING_RATE_STORE, REPORTING_RATE_STORE_DOWN"]}
 
+    from backend.app import deploy_record  # noqa: PLC0415
+    changed = deploy_record.secret_alert()
+    if changed:
+        found["secret_changed"] = changed
+
     if rules.busy_rejections and rejected_since_last >= rules.busy_rejections:
         found["server_busy"] = {"severity": "warning", "summary": f"{rejected_since_last} requests were turned away because all "
                                 "report places were taken", "detail": ["Raise REPORT_MAX_CONCURRENT (Admin → Limits) or add an instance"]}

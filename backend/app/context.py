@@ -76,6 +76,12 @@ def create_context() -> SimpleNamespace:
         ctx.analytics_refresher.recover()  # imports cut off by a restart
         ctx.job_runner.start()  # scheduled reports and background runs (its loop also starts due dataset refreshes)
         ctx.monitor.start()     # system database check and alert rules (monitoring.py)
+        try:                    # deployment record: this start, and what changed since the last one (deploy_record.py)
+            from backend.app import deploy_record  # noqa: PLC0415
+            deploy_record.note_start(lambda action, target, details: ctx.audit_event(None, action, target, details,
+                                                                                     actor="service", actor_type="system"))
+        except Exception:  # noqa: BLE001 - the record must never stop the service from starting
+            LOG.exception("The deployment record could not note this start")
         yield
         ctx.monitor.stop()
         background.shutdown()

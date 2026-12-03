@@ -230,6 +230,7 @@ the last 15 minutes (`REPORTING_ALERT_WINDOW_MINUTES`). A number of `0` switches
 | `reports_slow` | 95% of the reports people wait for take longer than this many seconds (at least 5 runs) | `REPORTING_ALERT_REPORT_P95_SECONDS` (60), `REPORTING_ALERT_REPORT_MIN_RUNS` (5) |
 | `reports_failing` | this % of the reports people wait for failed (at least 10 runs) | `REPORTING_ALERT_ERROR_PERCENT` (25), `REPORTING_ALERT_ERROR_MIN_RUNS` (10) |
 | `server_busy` | requests turned away because all report places were taken, since the last check | `REPORTING_ALERT_BUSY_REJECTIONS` (10) |
+| `secret_changed` | a secret setting (session secret, secrets key, admin token…) differs from this server's previous start; 24 hours | — (Admin → Deployment record) |
 
 A firing alert goes to the service log, the audit trail (`alert.firing`, `alert.resolved`), the e-mail addresses in
 `REPORTING_ALERT_EMAIL` (needs `SMTP_HOST` / `SMTP_FROM`) and `REPORTING_ALERT_WEBHOOK_URL` (a POST with JSON:
@@ -967,8 +968,26 @@ super admins, both with recovery codes.
 
 ## What to keep (deployment record)
 
-Keep one document per environment (staging, production) in your password manager or a restricted wiki. **Never** in
-Git, e-mail or chat. `docs/SETTINGS.md` lists every setting.
+**Admin → Deployment record** (super admins only) makes this record for you, from the running service:
+
+- the service: version, build (git commit, or `REPORTING_BUILD_COMMIT` in an image), server, platform, system database;
+- every setting it runs with. A **secret** (token, secret, password, key, the storage URL) is never shown: only *set /
+  not set* and a 12-character **fingerprint**. Compare it with the copy in the password manager:
+  `python -m backend.app.deploy_record --fingerprint` asks for a value (not shown) and prints its fingerprint;
+- data sources (where, database, user — never passwords), API keys (name, owner, scopes, folders, addresses, dates —
+  never the key), super admins and their recovery codes left, the limits you chose, the latest backups;
+- **notes** the service cannot know (servers, TLS renewal, proxy, where the secrets and backups are kept, the last
+  restore test, people to call). Write *where* things are kept, never a password;
+- **the history of starts**: each start keeps the version, build and settings (secrets as fingerprints) and what
+  changed since that server's previous start (table `deploy_starts`, last 200 rows). A changed secret is written to the
+  audit log (`deploy.secret_changed`) and raises the Monitoring alert `secret_changed` for 24 hours;
+- **Needs attention**: a missing session secret or secrets key, fewer than two super admins, a super admin without
+  recovery codes, no backup in the last 7 days, empty notes.
+
+Download it as **Markdown** or **PDF** (`/api/admin/deploy-record/download?format=md|pdf`; viewing, notes and
+downloads are in the audit log) and keep one per environment (staging, production) in your password manager or a
+restricted wiki. **Never** in Git, e-mail or chat. `python -m backend.app.deploy_record --markdown record.md` writes it
+on the server. The table below says what each part is for:
 
 | Keep | Why | If lost |
 |---|---|---|
