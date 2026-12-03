@@ -224,4 +224,4 @@ def test_a_deleted_user_takes_codes_and_history_along(client, mail):
 
 def test_the_schema_reaches_version_13():
     from backend.app.db import sql
-    assert sql.ENTITY_MIGRATIONS[-1][0] == 13
+    assert sql.ENTITY_MIGRATIONS[12][0] == 13

@@ -388,6 +388,15 @@ PASSWORD_HISTORY = Entity("v2_password_history", {
     "replacedAt": ("time", None, True),
 }, key=("historyId",), indexes=(("userId",),), table_name="password_history")
 
+DEPLOY_STARTS = Entity("deploy_starts", {
+    # one row per service start (deploy_record.py): version, build, the settings it ran with (secrets only as
+    # set / fingerprint, never their values) and what changed since that server's previous start
+    "startId": ("str", 32, True), "orgId": ("str", 64, True), "server": ("str", 64, True), "startedAt": ("time", None, True),
+    "version": ("str", 40, False), "commit": ("str", 64, False), "platform": ("str", 160, False), "python": ("str", 40, False),
+    "storage": ("str", 160, False), "settings": ("json", None, False), "changes": ("json", None, False),
+    "secretsChanged": ("json", None, False),
+}, key=("startId",), indexes=(("server", "startedAt"),), table_name="deploy_starts")
+
 V2_STEP2 = (USERS_V2, USER_RIGHTS, USER_GROUPS, USER_GROUP_MEMBERS, FOLDER_ACCESS, PASSWORD_RESETS,
             API_KEYS_V2, API_KEY_FOLDERS, API_KEY_NETWORKS)
 
@@ -396,7 +405,7 @@ ENTITIES = (USERS, API_KEYS, FOLDER_PERMISSIONS, REPORT_VERSIONS, REPORT_HISTORY
             ANALYTICS_DATASETS, ANALYTICS_RELATIONSHIPS, ANALYTICS_DASHBOARDS, ANALYTICS_REFRESHES, ANALYTICS_QUERIES, SAVED_QUERIES, REPORT_LAYOUTS,
             *V2_STEP1, *V2_STEP2, SECRETS, SCHEDULES, SCHEDULE_TARGETS, RUN_FILES, RUN_DELIVERIES,
             AUTOMATIONS, AUTOMATION_DELIVERIES, FLOWS, FLOW_RUNS, RATE_HITS, API_KEY_SCOPES, RATE_DAYS,
-            RECOVERY_CODES, PASSWORD_HISTORY)
+            RECOVERY_CODES, PASSWORD_HISTORY, DEPLOY_STARTS)
 
 
 # ------------------------------------------------------------------ record <-> stored values

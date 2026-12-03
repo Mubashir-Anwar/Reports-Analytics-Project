@@ -105,6 +105,10 @@ REPORTING_WORKER_THREADS=200
 #   python tools/harden_env.py [--https] [--test-mailbox]
 
 # ------------------------------------------------------------------ secrets to keep (DEPLOYMENT.md → "What to keep")
+# Admin → Deployment record lists them as set / fingerprint (never the value); check a copy with
+#   python -m backend.app.deploy_record --fingerprint
+# The git commit an image was built from, shown in the deployment record (a checkout finds it in .git itself).
+REPORTING_BUILD_COMMIT=
 # Signs sign-in sessions and API-key links. Unset = derived from REPORTING_ADMIN_TOKEN (changing that token then signs everybody out).
 REPORTING_SESSION_SECRET=
 # Encrypts data-source passwords at rest (Fernet key or a passphrase of 32+ characters). Losing it = re-enter adapter passwords.
