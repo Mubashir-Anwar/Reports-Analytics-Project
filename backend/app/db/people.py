@@ -135,13 +135,15 @@ def find_user(username: str) -> dict[str, Any] | None:
 
 
 def _forget_user(user_id: str) -> None:
-    """A deleted user takes their rights, team places, folder rules and reset requests along."""
+    """A deleted user takes their rights, team places, folder rules, reset requests, recovery codes and old password hashes along."""
     db = _db()
     db.delete(ent.USERS_V2, user_id)
     db.delete_where(ent.USER_RIGHTS, {"userId": user_id})
     db.delete_where(ent.USER_GROUP_MEMBERS, {"userId": user_id})
     db.delete_where(ent.FOLDER_ACCESS, {"principalType": "user", "principalId": user_id})
     db.delete_where(ent.PASSWORD_RESETS, {"userId": user_id})
+    db.delete_where(ent.RECOVERY_CODES, {"userId": user_id})
+    db.delete_where(ent.PASSWORD_HISTORY, {"userId": user_id})
 
 
 def put_user(record: dict[str, Any]) -> None:

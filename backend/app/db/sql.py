@@ -204,6 +204,7 @@ ENTITY_MIGRATIONS: list[tuple[int, str, Any]] = [
     (10, "schema v2: run_files, run_deliveries", _create_entities),
     (11, "automations, flows and API rate-limit hits (shared by every instance)", _create_entities),
     (12, "API keys: scopes and calls per day (daily quota)", _create_entities),
+    (13, "password recovery: super admin recovery codes and password history", _create_entities),
 ]
 
 _ENGINES: dict[str, sa.Engine] = {}

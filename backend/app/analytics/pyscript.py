@@ -12,7 +12,11 @@ Python right may run scripts (routers/analytics.py), and every run is in the aud
     ANALYTICS_PYTHON_MEMORY_MB         memory one script may use (default 2048; 0 = no limit). A limit that cannot be
                                        set stops the script (fail-closed)
     ANALYTICS_PYTHON_MAX_ROWS          most rows a script reads from one dataset and returns (default 1,000,000)
-    REPORTING_PYTHON_RUNNER            process (default) | docker: every script in a container of its own
+    REPORTING_PYTHON_RUNNER            process (default): a guarded child process (pysandbox.py)
+                                       docker: every script in a container of its own (the strongest)
+                                       bwrap: Linux, bubblewrap: no network, no other processes, only Python's own
+                                              folders and the work folder visible (nothing of the service's files)
+                                       off: Python scripts are switched off on this server
     REPORTING_PYTHON_IMAGE             the image for docker (Python with pandas, numpy, scikit-learn, scipy; the
                                        service's own image works). The work folder is mounted; nothing else is
     REPORTING_PYTHON_DOCKER            the docker command (default "docker"; e.g. podman)
@@ -62,7 +66,12 @@ def max_rows() -> int:
 
 
 def available() -> str:
-    """"" when scripts can run here, else why not (a package is missing)."""
+    """"" when scripts can run here, else why not (switched off, a package is missing)."""
+    try:
+        if runner() == "off":
+            return "Python scripts are switched off on this server (REPORTING_PYTHON_RUNNER=off)"
+    except ValueError as exc:
+        return str(exc)
     try:
         import pandas  # noqa: F401, PLC0415
     except ImportError:
@@ -110,9 +119,41 @@ def depends_on(item: dict[str, Any], find: Callable[[str], dict[str, Any] | None
 
 def runner() -> str:
     value = os.getenv("REPORTING_PYTHON_RUNNER", "process").strip().lower() or "process"
-    if value not in ("process", "docker"):
-        raise ValueError("REPORTING_PYTHON_RUNNER must be process or docker")
+    if value not in ("process", "docker", "bwrap", "off"):
+        raise ValueError("REPORTING_PYTHON_RUNNER must be process, docker, bwrap or off")
     return value
+
+
+def isolation() -> dict[str, str]:
+    """How scripts are kept apart here, in words for Admin (and the service log)."""
+    kinds = {"process": "a guarded child process (no network, no programs, only its own folder; not a container)",
+             "docker": "a container per script (no network, read-only, memory and CPU caps, no privileges)",
+             "bwrap": "a bubblewrap sandbox per script (no network, no other processes, only Python and its own folder)",
+             "off": "switched off"}
+    try:
+        kind = runner()
+    except ValueError as exc:
+        return {"runner": "invalid", "text": str(exc)}
+    return {"runner": kind, "text": kinds[kind]}
+
+
+def bwrap_command(work: Path) -> list[str]:
+    """One script in a bubblewrap sandbox (Linux): new namespaces for everything (no network), a new session, ends with
+    the service; read-only system and Python folders, the work folder writable, nothing else of the server visible
+    (not the service's folder, its .env or data)."""
+    command = [os.getenv("REPORTING_PYTHON_BWRAP", "bwrap").strip() or "bwrap", "--unshare-all", "--die-with-parent",
+               "--new-session", "--clearenv", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]
+    for folder in ("/usr", "/lib", "/lib64", "/bin", "/etc/ld.so.cache", "/etc/localtime"):
+        command += ["--ro-bind-try", folder, folder]
+    python_folders = {sys.prefix, sys.base_prefix, sys.exec_prefix, str(Path(sys.executable).resolve().parent.parent)}
+    python_folders |= {item for item in sys.path if item and ("site-packages" in item or "dist-packages" in item)}
+    for folder in sorted(python_folders):
+        if folder and Path(folder).is_dir() and not str(folder).startswith(("/usr/", "/lib")):
+            command += ["--ro-bind", folder, folder]
+    command += ["--ro-bind", str(SANDBOX), "/sandbox/pysandbox.py", "--bind", str(work), str(work), "--chdir", str(work)]
+    for key, value in _environment().items():
+        command += ["--setenv", key, value]
+    return [*command, sys.executable, "-I", "-X", "utf8", "/sandbox/pysandbox.py", str(work)]
 
 
 def docker_command(work: Path, name: str) -> list[str]:
@@ -126,6 +167,7 @@ def docker_command(work: Path, name: str) -> list[str]:
     command = [os.getenv("REPORTING_PYTHON_DOCKER", "docker").strip() or "docker", "run", "--rm", "--name", name,
                "--network", "none", "--read-only", "--tmpfs", "/tmp:rw,size=64m", "--pids-limit", "64",
                "--cpus", threads, "--security-opt", "no-new-privileges", "--cap-drop", "ALL", "--user", "65534:65534",
+               "--ulimit", "nofile=256:256", "--ulimit", "core=0:0",
                "-v", f"{work}:/work:rw", "-v", f"{SANDBOX}:/sandbox/pysandbox.py:ro", "-w", "/work"]
     if megabytes:
         command += ["--memory", f"{megabytes}m", "--memory-swap", f"{megabytes}m"]
@@ -178,7 +220,8 @@ def execute(script: str, frames: list[dict[str, Any]], work: Path) -> dict[str, 
         item["frame"].to_pickle(work / name)
         files.append({"file": name, "name": str(item["name"]), "id": str(item["id"])})
     (work / "script.py").write_text(script, encoding="utf-8")
-    in_container = runner() == "docker"
+    kind = runner()
+    in_container = kind == "docker"
     # in a container the memory cap is the container's (--memory); the program inside does not set its own
     (work / "job.json").write_text(json.dumps({"inputs": files, "maxRows": limit, "memoryMb": 0 if in_container else memory_mb(),
                                                "preload": list(PRELOAD)}), encoding="utf-8")
@@ -189,6 +232,8 @@ def execute(script: str, frames: list[dict[str, Any]], work: Path) -> dict[str, 
         for item in work.iterdir():
             os.chmod(item, 0o644)
         command, environment = docker_command(work, name), {**os.environ}
+    elif kind == "bwrap":
+        command, environment = bwrap_command(work), _environment()
     else:
         command, environment = [sys.executable, "-I", "-X", "utf8", str(SANDBOX), str(work)], _environment()
     try:
@@ -199,7 +244,7 @@ def execute(script: str, frames: list[dict[str, Any]], work: Path) -> dict[str, 
             subprocess.run([command[0], "kill", name], capture_output=True, timeout=30, creationflags=flags, check=False)
         raise ValueError(f"The script ran longer than {timeout_seconds()} s (ANALYTICS_PYTHON_TIMEOUT_SECONDS) and was stopped") from None
     except FileNotFoundError:
-        raise ValueError(f"REPORTING_PYTHON_RUNNER=docker: the command {command[0]!r} was not found on this server") from None
+        raise ValueError(f"REPORTING_PYTHON_RUNNER={kind}: the command {command[0]!r} was not found on this server") from None
     report_file = work / "result.json"
     if not report_file.exists() or report_file.stat().st_size > 2_000_000:
         detail = process.stderr.decode("utf-8", "replace").strip().splitlines()[-1:] if process.stderr else []

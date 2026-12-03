@@ -2,12 +2,14 @@
 passwords and My account.
 
 Forgot password has two ways, both rows in password_resets:
-  * email_link      a link that works once for 30 minutes, e-mailed to the account's address. Needs SMTP_* and
-                    REPORTING_PUBLIC_URL (the link is never built from the request's Host header, which a caller
-                    could fake to have the link point at their own site).
+  * email_code      a 6-digit code e-mailed to the account's address, typed on the sign-in page with the new password.
+                    It works once, for REPORTING_RESET_CODE_MINUTES (10), and 5 wrong codes end it. Needs SMTP_*.
   * admin_approval  the request waits in Admin → Users; an administrator approves it and gets a one-time link
-                    (24 hours) to pass on, or rejects it.
-The answer to "forgot password" is always the same, so nobody can find out which accounts exist.
+                    (REPORTING_RESET_APPROVAL_HOURS, 24) to pass on, or rejects it.
+  (email_link, the e-mailed link of earlier versions, is no longer sent; links already sent work until they expire.)
+A super admin uses neither: a recovery code (security/recovery.py) or the server command. Every request is e-mailed to
+the administrators, and every new password to its owner. The answer to "forgot password" is always the same, so nobody
+can find out which accounts exist.
 """
 from __future__ import annotations
 
@@ -26,14 +28,13 @@ from backend.app.db import entities as ent, model, people
 from backend.app.logs import LOG
 from backend.app.security import permissions
 from backend.app.security.access import client_address
-from backend.app.security.users import check_user_password, derived_role, is_super_admin, load_users, set_user_password, user_rights
+from backend.app.security.users import check_user_password, derived_role, is_super_admin, load_users, user_rights
 
 EMAIL_PATTERN = re.compile(r"^[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}$")
 PHONE_PATTERN = re.compile(r"^\+?[0-9][0-9 ()-]{5,30}$")
-LINK_MINUTES = 30
-APPROVED_LINK_HOURS = 24
-GENERIC_ANSWER = ("If the account exists, the request was sent. With an e-mailed link, check your mail (it works once, "
-                  "for 30 minutes); otherwise an administrator will contact you.")
+CODE_TRIES = 5
+GENERIC_ANSWER = ("If the account exists, the request was sent. With an e-mailed code, check your mail and type the code "
+                  "here; otherwise an administrator will contact you.")
 
 
 def check_contact(payload: dict[str, Any], *, required_email: bool, username: str = "") -> dict[str, str | None]:
@@ -68,9 +69,23 @@ def _public_url() -> str:
     return os.getenv("REPORTING_PUBLIC_URL", "").strip().rstrip("/")
 
 
-def email_links_possible() -> bool:
+def _code_digest(reset_id: str, code: str) -> str:
+    return _digest(f"{reset_id}:{code}")
+
+
+def email_codes_possible() -> bool:
     from backend.app.jobs import mailer  # noqa: PLC0415
-    return bool(_public_url()) and mailer.configured()
+    return mailer.configured()
+
+
+def code_minutes() -> int:
+    from backend.app import limits  # noqa: PLC0415
+    return int(limits.value("REPORTING_RESET_CODE_MINUTES"))
+
+
+def approval_hours() -> int:
+    from backend.app import limits  # noqa: PLC0415
+    return int(limits.value("REPORTING_RESET_APPROVAL_HOURS"))
 
 
 def register(app: FastAPI, ctx: SimpleNamespace) -> None:
@@ -169,48 +184,79 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         return {"rows": rows, "folders": folders}
 
     # ---------------------------------------------------------------- forgot password
-    @app.get("/api/server/password-help")
-    def password_help() -> dict[str, Any]:
-        """Which ways the sign-in page may offer."""
-        return {"emailLink": email_links_possible(), "adminApproval": True}
+    from backend.app.security import recovery, shared_state  # noqa: PLC0415
 
-    @app.post("/api/server/forgot-password")
-    async def forgot_password(request: Request) -> dict[str, Any]:
-        require_json_request(request)
-        body = await json_body(request)
-        who = str(body.get("username") or "").strip()[:254]
-        method = "email_link" if body.get("method") == "email_link" else "admin_approval"
-        client = client_address(request)
-        from backend.app.security import shared_state  # noqa: PLC0415
-        if shared_state.recent_failures(f"reset:{client}") >= 5:
-            raise HTTPException(status_code=429, detail="Too many requests; wait a few minutes and try again")
-        shared_state.record_failure(f"reset:{client}")         # every request counts, found or not
+    def find_account(who: str) -> dict[str, Any] | None:
+        """The users row for a username or an e-mail address."""
+        who = who.strip()[:254]
         row = people.find_user_row(who) if who else None
         if row is None and who and "@" in who:
             row = next((item for item in ent.get_entities().find(ent.USERS_V2) if str(item.get("email") or "").casefold() == who.casefold()), None)
+        return row
+
+    def too_many(key: str, limit: int, window: float) -> None:
+        if shared_state.recent_failures(key, window) >= limit:
+            raise HTTPException(status_code=429, detail="Too many tries; wait a few minutes and try again")
+
+    def new_password_for(user: dict[str, Any], password: str, how: str, extra: str = "") -> None:
+        """Set a forgotten password: every old session is signed out."""
+        try:
+            recovery.change_password(user, ctx.valid_password(password), how=how, extra=extra)
+        except recovery.PasswordRefused as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        user.update({"mustChangePassword": False, "sessionVersion": int(user.get("sessionVersion", 0)) + 1})
+        people.put_user(user)
+
+    def user_record(user_id: str) -> dict[str, Any] | None:
+        return next((item for item in load_users() if item.get("userId") == user_id), None)
+
+    @app.get("/api/server/password-help")
+    def password_help() -> dict[str, Any]:
+        """Which ways the sign-in page may offer."""
+        return {"emailCode": email_codes_possible(), "adminApproval": True, "recoveryCode": True,
+                "codeMinutes": code_minutes()}
+
+    @app.post("/api/server/forgot-password")
+    async def forgot_password(request: Request) -> dict[str, Any]:
+        """Ask for a new password. The answer is the same whether the account exists or not."""
+        require_json_request(request)
+        body = await json_body(request)
+        who = str(body.get("username") or "").strip()[:254]
+        wants_code = body.get("method") in ("email_code", "email_link") and email_codes_possible()
+        answer = {"message": GENERIC_ANSWER, "codeStep": wants_code, "minutes": code_minutes()}
+        client = client_address(request)
+        too_many(f"reset:{client}", 5, 600)
+        shared_state.record_failure(f"reset:{client}")         # every request counts, found or not
+        row = find_account(who)
         if row is None or row.get("isDisabled"):
             LOG.info("Password reset asked for an unknown or disabled account from %s", client)
-            return {"message": GENERIC_ANSWER}
+            return answer
         db = ent.get_entities()
+        if row.get("isSuperAdmin"):
+            # a super admin uses a recovery code or the server command: no e-mail, no approval by someone else
+            ctx.audit_event(request, "auth.password_reset_refused", row["username"], {"reason": "super admin"},
+                            actor=row["username"], actor_type="anonymous")
+            recovery.notify_admins(row["username"], "refused: a super admin uses a recovery code", client)
+            return answer
         for waiting in db.find(ent.PASSWORD_RESETS, {"userId": row["userId"], "status": "waiting"}):
             db.put(ent.PASSWORD_RESETS, {**waiting, "status": "expired"})     # only the newest request counts
         reset = {"resetId": model.new_id(), "userId": row["userId"], "requestedAt": model.now(), "clientIp": client[:64]}
-        if method == "email_link" and email_links_possible() and row.get("email"):
-            token = secrets.token_urlsafe(32)
-            db.put(ent.PASSWORD_RESETS, {**reset, "method": "email_link", "status": "waiting", "tokenHash": _digest(token),
-                                         "expiresAt": model.now() + timedelta(minutes=LINK_MINUTES)})
-            from backend.app.jobs import mailer  # noqa: PLC0415
-            try:
-                mailer.send([row["email"]], "Reset your password",
-                            f"Someone (hopefully you) asked to reset the password of {row['username']}.\n\n"
-                            f"Open this link within {LINK_MINUTES} minutes to choose a new one (it works once):\n"
-                            f"{_public_url()}/login?reset={token}\n\nIf it was not you, ignore this message.")
-            except Exception as exc:  # noqa: BLE001 - the mail server's own errors
-                LOG.error("The password reset e-mail for %s could not be sent: %s", row["username"], exc)
+        method = "admin_approval"
+        if wants_code and row.get("email"):
+            method = "email_code"
+            code = f"{secrets.randbelow(10 ** 6):06d}"
+            minutes = code_minutes()
+            db.put(ent.PASSWORD_RESETS, {**reset, "method": method, "status": "waiting", "tokenHash": _code_digest(reset["resetId"], code),
+                                         "expiresAt": model.now() + timedelta(minutes=minutes)})
+            recovery._send([row["email"]], f"Your password code: {code}",       # noqa: SLF001 - same background sending
+                           f"Someone (hopefully you) asked to reset the password of {row['username']}.\n\n"
+                           f"Type this code on the sign-in page within {minutes} minutes:\n\n    {code}\n\n"
+                           "It works once. If it was not you, ignore this message: your password stays as it is.")
         else:
-            db.put(ent.PASSWORD_RESETS, {**reset, "method": "admin_approval", "status": "waiting"})
+            db.put(ent.PASSWORD_RESETS, {**reset, "method": method, "status": "waiting"})
         ctx.audit_event(request, "auth.password_reset_requested", row["username"], {"method": method}, actor=row["username"], actor_type="anonymous")
-        return {"message": GENERIC_ANSWER}
+        recovery.notify_admins(row["username"], "a code by e-mail" if method == "email_code" else "waiting for an approval", client)
+        return answer
 
     @app.get("/api/admin/password-resets")
     def resets_list(request: Request) -> dict[str, Any]:
@@ -228,7 +274,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
 
     @app.post("/api/admin/password-resets/{reset_id}/{decision}")
     def resets_decide(reset_id: str, decision: str, request: Request) -> dict[str, Any]:
-        """approve: answers a one-time link (24 hours) to pass on to the user; reject: the request is closed."""
+        """approve: answers a one-time link (Admin → Limits, 24 hours at first) to pass on to the user; reject: the request is closed."""
         require_admin(request)
         if decision not in ("approve", "reject"):
             raise HTTPException(status_code=404, detail="Use approve or reject")
@@ -239,44 +285,99 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         user = db.get(ent.USERS_V2, row["userId"])
         if user is None:
             raise HTTPException(status_code=404, detail="The account is gone")
-        if is_super_admin({"superAdmin": user.get("isSuperAdmin")}) and not (getattr(request.state, "session", None) or {"superAdmin": True}).get("superAdmin", True):
-            raise HTTPException(status_code=403, detail="Only a super admin may approve this for a super admin")
         done = {**row, "decidedBy": actor(request), "decidedAt": model.now()}
         if decision == "reject":
             db.put(ent.PASSWORD_RESETS, {**done, "status": "rejected"})
             ctx.audit_event(request, "auth.password_reset_rejected", user["username"])
             return {"status": "rejected"}
+        if user.get("isSuperAdmin"):
+            raise HTTPException(status_code=409, detail="A super admin sets a new password with a recovery code or the server command")
+        hours = approval_hours()
         token = secrets.token_urlsafe(32)
         db.put(ent.PASSWORD_RESETS, {**done, "status": "approved", "tokenHash": _digest(token),
-                                     "expiresAt": model.now() + timedelta(hours=APPROVED_LINK_HOURS)})
+                                     "expiresAt": model.now() + timedelta(hours=hours)})
         ctx.audit_event(request, "auth.password_reset_approved", user["username"])
         base = _public_url() or str(request.base_url).rstrip("/")   # shown to the admin only, never e-mailed
-        return {"status": "approved", "link": f"{base}/login?reset={token}", "hours": APPROVED_LINK_HOURS, "username": user["username"]}
+        return {"status": "approved", "link": f"{base}/login?reset={token}", "hours": hours, "username": user["username"]}
+
+    def by_code(who: str, code: str, client: str) -> tuple[dict[str, Any], dict[str, Any]]:
+        """The waiting e-mailed-code request of this account that the code fits; wrong tries are counted."""
+        refused = HTTPException(status_code=400, detail="The code is not right or does not work any more. Ask for a new one if needed")
+        too_many(f"code-ip:{client}", 20, 600)
+        row = find_account(who)
+        db = ent.get_entities()
+        waiting = sorted(db.find(ent.PASSWORD_RESETS, {"userId": row["userId"], "status": "waiting"}) if row else [],
+                         key=lambda item: str(item.get("requestedAt") or ""), reverse=True)
+        reset = next((item for item in waiting if item.get("method") == "email_code"), None)
+        if reset is None or not reset.get("expiresAt") or model.parse_time(reset["expiresAt"]) <= model.now() or row.get("isSuperAdmin"):
+            shared_state.record_failure(f"code-ip:{client}")
+            raise refused
+        key = f"code:{reset['resetId']}"
+        window = code_minutes() * 60
+        clean = "".join(ch for ch in code if ch.isdigit())[:6]
+        if shared_state.recent_failures(key, window) >= CODE_TRIES or \
+                not secrets.compare_digest(str(reset.get("tokenHash") or ""), _code_digest(reset["resetId"], clean)):
+            shared_state.record_failure(key, window)
+            shared_state.record_failure(f"code-ip:{client}")
+            if shared_state.recent_failures(key, window) >= CODE_TRIES:
+                db.put(ent.PASSWORD_RESETS, {**reset, "status": "expired"})     # 5 wrong codes: ask again
+            raise refused
+        return row, reset
 
     @app.post("/api/server/reset-password")
     async def reset_password(request: Request) -> dict[str, Any]:
-        """Set a new password with the token of an e-mailed or approved link (works once)."""
+        """Set a new password with {username, code} from the e-mail, or the token of an approved link (works once)."""
         require_json_request(request)
         body = await json_body(request)
-        token, password = str(body.get("token") or ""), str(body.get("password") or "")
+        password = str(body.get("password") or "")
         db = ent.get_entities()
-        wanted = _digest(token) if token else ""
-        row = next((item for item in db.find(ent.PASSWORD_RESETS) if wanted and secrets.compare_digest(str(item.get("tokenHash") or ""), wanted)), None)
-        usable = row is not None and row["status"] in ("waiting", "approved") and row.get("expiresAt") and \
-            model.parse_time(row["expiresAt"]) > model.now()
-        if not usable:
-            raise HTTPException(status_code=400, detail="This link does not work any more. Ask for a new one")
-        user = next((item for item in load_users() if item.get("userId") == row["userId"]), None)
-        if user is None or user.get("disabled"):
-            raise HTTPException(status_code=400, detail="This link does not work any more. Ask for a new one")
-        set_user_password(user, ctx.valid_password(password))
-        user.update({"passwordChangedAt": model.now(), "mustChangePassword": False,
-                     "sessionVersion": int(user.get("sessionVersion", 0)) + 1})          # signs every old session out
-        people.put_user(user)
-        db.put(ent.PASSWORD_RESETS, {**row, "status": "used", "usedAt": model.now()})
-        ctx.audit_event(request, "auth.password_reset_used", user["username"], {"method": row["method"]},
+        if body.get("code") is not None:
+            _, reset = by_code(str(body.get("username") or ""), str(body.get("code") or ""), client_address(request))
+        else:
+            token = str(body.get("token") or "")
+            wanted = _digest(token) if token else ""
+            reset = next((item for item in db.find(ent.PASSWORD_RESETS) if wanted and secrets.compare_digest(str(item.get("tokenHash") or ""), wanted)), None)
+            usable = reset is not None and reset["method"] in ("admin_approval", "email_link") and reset["status"] in ("waiting", "approved") \
+                and reset.get("expiresAt") and model.parse_time(reset["expiresAt"]) > model.now()
+            if not usable:
+                raise HTTPException(status_code=400, detail="This link does not work any more. Ask for a new one")
+        user = user_record(reset["userId"])
+        if user is None or user.get("disabled") or is_super_admin(user):
+            raise HTTPException(status_code=400, detail="This does not work any more. Ask for a new one")
+        how = "with a code e-mailed to you" if reset["method"] == "email_code" else "with a link an administrator approved"
+        new_password_for(user, password, how)
+        db.put(ent.PASSWORD_RESETS, {**reset, "status": "used", "usedAt": model.now()})
+        shared_state.clear_failures(f"code:{reset['resetId']}")
+        ctx.audit_event(request, "auth.password_reset_used", user["username"], {"method": reset["method"]},
                         actor=user["username"], actor_type="user")
         return {"status": "changed", "username": user["username"]}
+
+    @app.post("/api/server/recover")
+    async def recover(request: Request) -> dict[str, Any]:
+        """A super admin: username + one recovery code sets a new password (every code works once)."""
+        require_json_request(request)
+        body = await json_body(request)
+        who, code = str(body.get("username") or "").strip()[:254], str(body.get("code") or "")
+        client = client_address(request)
+        account = f"recover-user:{who.casefold()}"
+        too_many(f"recover:{client}", 5, 600)
+        too_many(account, 5, 3600)
+        row = find_account(who)
+        user = user_record(row["userId"]) if row else None
+        found = recovery.find_code(row["userId"], code) if user and is_super_admin(user) and not user.get("disabled") else None
+        if user is None or found is None:
+            shared_state.record_failure(f"recover:{client}")
+            shared_state.record_failure(account, 3600)
+            LOG.warning("A wrong recovery code for %r from %s", who[:64], client)
+            raise HTTPException(status_code=400, detail="The username or the recovery code is not right")
+        left = recovery.codes_state(user["userId"])["left"] - 1
+        new_password_for(user, str(body.get("password") or ""), "with a recovery code",
+                         f"Recovery codes left: {left}. Make new ones in My account → Recovery codes when few are left.")
+        recovery.spend_code(found)
+        shared_state.clear_failures(account)
+        ctx.audit_event(request, "auth.recovery_code_used", user["username"], {"codesLeft": left},
+                        actor=user["username"], actor_type="user")
+        return {"status": "changed", "username": user["username"], "codesLeft": left}
 
     # ---------------------------------------------------------------- My account
     def me(request: Request) -> dict[str, Any]:
@@ -323,8 +424,38 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         new = ctx.valid_password(body.get("newPassword"))
         if check_user_password(user, new):
             raise HTTPException(status_code=422, detail="Choose a password different from the current one")
-        set_user_password(user, new)
-        user.update({"passwordChangedAt": model.now(), "mustChangePassword": False})
+        try:
+            recovery.change_password(user, new, how="in My account")
+        except recovery.PasswordRefused as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        user["mustChangePassword"] = False
         people.put_user(user)                                  # this session stays signed in (same session version)
         ctx.audit_event(request, "user.password_changed", user["username"], actor=user["username"], actor_type="user")
         return {"status": "changed"}
+
+    # ---------------------------------------------------------------- recovery codes (super admins)
+    @app.get("/api/server/account/recovery-codes")
+    def codes_get(request: Request) -> dict[str, Any]:
+        user = me(request)
+        if not is_super_admin(user):
+            return {"superAdmin": False, "left": 0, "total": 0, "madeAt": ""}
+        return {"superAdmin": True, **recovery.codes_state(user["userId"])}
+
+    @app.post("/api/server/account/recovery-codes")
+    async def codes_make(request: Request) -> dict[str, Any]:
+        """10 new recovery codes, shown this once (the old ones stop working). The current password first."""
+        require_json_request(request)
+        user = me(request)
+        body = await json_body(request)
+        if not is_super_admin(user):
+            raise HTTPException(status_code=403, detail="Recovery codes are for super admins; others use Forgot password")
+        if not check_user_password(user, str(body.get("currentPassword") or "")):
+            raise HTTPException(status_code=403, detail="The current password is not right")
+        codes = recovery.make_codes(user)
+        ctx.audit_event(request, "user.recovery_codes_made", user["username"], {"count": len(codes)},
+                        actor=user["username"], actor_type="user")
+        if user.get("email"):
+            recovery._send([user["email"]], "New recovery codes were made",       # noqa: SLF001
+                           f"{len(codes)} new recovery codes were made for {user['username']}; the earlier ones no longer work.\n\n"
+                           "If this was not you, sign in and make new ones at once, and look at Admin → Audit.")
+        return {"codes": codes, "superAdmin": True, **recovery.codes_state(user["userId"])}

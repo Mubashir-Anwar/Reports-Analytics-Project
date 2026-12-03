@@ -196,6 +196,10 @@ code, pre, .mono { font-family: var(--mono); }
 .acct > .acct-note { margin: 16px 22px 0; }
 .acct-note.error { background: #fdeaea; color: #8f1d1d; }
 .acct-note.warn { background: #fff4d6; color: #6b4700; }
+.acct-codes { display: grid; gap: 10px; padding: 12px; border: 1px dashed var(--ac-line); border-radius: 10px; background: var(--ac-field); }
+.acct-codes ol { margin: 0; padding-left: 26px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 18px; }
+.acct-codes code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 15px; letter-spacing: .06em; color: var(--ac-text); }
+.acct-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .acct-done { position: fixed; left: 50%; top: 76px; transform: translateX(-50%); z-index: 1300; display: flex; align-items: center; gap: 10px; padding: 12px 18px; border-radius: 12px;
   background: #14532d; color: #fff; font-weight: 600; box-shadow: 0 12px 36px rgb(0 0 0 / .3); }
 @media (max-width: 520px) { .acct-btn { width: 100%; } }

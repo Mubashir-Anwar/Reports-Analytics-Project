@@ -66,7 +66,7 @@ class FakeRedis:
                 self.counts[keys[0]] = used
                 return used
             return day
-        assert "ZREMRANGEBYSCORE" in text and "PEXPIRE" in text
+        assert "ZREMRANGEBYSCORE" in text and "PEXPIRE" in text and "redis.call('TIME')" in text   # the server's clock
 
         def script(keys, args):
             now, window, limit, member = int(args[0]), int(args[1]), int(args[2]), args[3]
@@ -169,7 +169,7 @@ def test_scripts_in_a_container(tmp_path, monkeypatch):
         assert part in command, part
     assert "REPORTING_" not in command and "SECRET" not in command                # no setting of the service goes in
     monkeypatch.setenv("REPORTING_PYTHON_RUNNER", "elsewhere")
-    with pytest.raises(ValueError, match="process or docker"):
+    with pytest.raises(ValueError, match="process, docker, bwrap or off"):
         pyscript.execute("result = df", frames, work)
 
 

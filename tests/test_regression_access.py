@@ -26,6 +26,7 @@ PUBLIC = {
     ("POST", "/api/server/logout"),                                  # signing out needs no sign-in
     ("GET", "/api/server/password-help"), ("POST", "/api/server/forgot-password"),
     ("POST", "/api/server/reset-password"),                          # needs the e-mailed code (400 without it)
+    ("POST", "/api/server/recover"),                                 # a super admin's recovery code (400 without it)
 }
 # downloads are looked up by the caller's own sign-in or API key: without one nothing is found (404, nothing leaks)
 NOT_FOUND_FOR_STRANGERS = {"/api/deliveries/{delivery_id}", "/api/deliveries/{delivery_id}/file",

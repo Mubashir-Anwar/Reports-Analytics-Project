@@ -3,18 +3,13 @@
 // Text uses the theme's text colours, never a series colour; one value axis only; a legend from 2 series on.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { columnIndex, linkHref } from './links.js';
-import * as echarts from 'echarts/core';
-import { BarChart, EffectScatterChart, HeatmapChart, LineChart, MapChart, PieChart, ScatterChart } from 'echarts/charts';
-import { GeoComponent, GridComponent, LegendComponent, TooltipComponent, VisualMapComponent } from 'echarts/components';
-import { CanvasRenderer } from 'echarts/renderers';
-import { LegacyGridContainLabel, UniversalTransition } from 'echarts/features';   // echarts 6: grid.containLabel; morphing between results
+import { loadEcharts, needsMaps } from './echartsLoader.js';
 import { useLook } from '../shared/ThemeMenu.jsx';
 import { formatNumber } from './api.js';
 import MlResult, { mlOption } from './MlResult.jsx';
 import { countryOf, loadWorld, placeOf } from './worldMap.js';
 
 const NONE = Symbol('none');
-echarts.use([BarChart, EffectScatterChart, HeatmapChart, LineChart, MapChart, PieChart, ScatterChart, GeoComponent, GridComponent, LegendComponent, TooltipComponent, VisualMapComponent, CanvasRenderer, LegacyGridContainLabel, UniversalTransition]);
 
 const SERIES = {
   light: ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#6250d6', '#e34948'],
@@ -214,19 +209,35 @@ function Chart({ tile, result, selected, onPick, onHover }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- look: the theme's CSS colours changed
   const option = useMemo(() => animated(chartOption(tile, result, themeColors(dark), dark), tile.type), [tile, result, dark, look]);
 
+  const [ready, setReady] = useState(false);     // the chart library arrives on the first chart (echartsLoader.js)
+  const withMaps = useRef(needsMaps(option));
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
-    chart.current = echarts.init(box.current, null, { renderer: 'canvas' });
-    const observer = new ResizeObserver(() => chart.current?.resize());
-    observer.observe(box.current);
-    return () => { observer.disconnect(); chart.current?.dispose(); chart.current = null; };
+    let gone = false;
+    let observer = null;
+    loadEcharts({ withMaps: withMaps.current }).then((echarts) => {
+      if (gone || !box.current) return;
+      chart.current = echarts.init(box.current, null, { renderer: 'canvas' });
+      observer = new ResizeObserver(() => chart.current?.resize());
+      observer.observe(box.current);
+      setReady(true);
+    }).catch(() => { if (!gone) setFailed(true); });
+    return () => { gone = true; observer?.disconnect(); chart.current?.dispose(); chart.current = null; };
   }, []);
   // the first time a full draw (with the grow-in); after that the old chart morphs into the new one
   const drawn = useRef(false);
   useEffect(() => {
-    if (!chart.current) return;
-    chart.current.setOption(option, { notMerge: !drawn.current || tile.type === 'map', lazyUpdate: false });
-    drawn.current = true;
-  }, [option]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!chart.current) return undefined;
+    let gone = false;
+    const draw = () => {
+      if (gone || !chart.current) return;
+      chart.current.setOption(option, { notMerge: !drawn.current || tile.type === 'map', lazyUpdate: false });
+      drawn.current = true;
+    };
+    if (needsMaps(option)) loadEcharts({ withMaps: true }).then(draw).catch(() => setFailed(true));   // e.g. changed into a heatmap
+    else draw();
+    return () => { gone = true; };
+  }, [option, ready]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const instance = chart.current;
     if (!instance) return undefined;
@@ -247,7 +258,7 @@ function Chart({ tile, result, selected, onPick, onHover }) {
     instance.on('mouseout', out);
     instance.on('globalout', out);
     return () => { instance.off('click', click); instance.off('mouseover', over); instance.off('mouseout', out); instance.off('globalout', out); };
-  }, [onPick, onHover, result, tile.type]);
+  }, [onPick, onHover, result, tile.type, ready]);
   // the picked category stays strong, the others fade (cross-filter highlight)
   useEffect(() => {
     const instance = chart.current;
@@ -260,8 +271,9 @@ function Chart({ tile, result, selected, onPick, onHover }) {
         : raw.findIndex((value) => value === selected);
       if (index >= 0) instance.dispatchAction({ type: 'highlight', dataIndex: index });
     }
-  }, [selected, result, option, tile.type]);
-  return <div ref={box} className="viz-chart" role="img" aria-label={tile.title || 'Chart'} />;
+  }, [selected, result, option, tile.type, ready]);
+  if (failed) return <div className="viz-empty">The charts could not be loaded. Reload the page.</div>;
+  return <div ref={box} className="viz-chart" role="img" aria-label={tile.title || 'Chart'} aria-busy={!ready} />;
 }
 
 function MapVisual(props) {

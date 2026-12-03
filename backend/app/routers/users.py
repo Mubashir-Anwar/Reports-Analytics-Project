@@ -249,7 +249,8 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         if "disabled" in payload:
             user["disabled"] = bool(payload["disabled"])
         if payload.get("password"):
-            set_user_password(user, valid_password(payload["password"]))
+            from backend.app.security import recovery  # noqa: PLC0415
+            recovery.change_password(user, valid_password(payload["password"]), how="by an administrator", check_reuse=False)
             user["mustChangePassword"] = True                          # set by an admin: the user picks their own next
         guard_administrators(request, before, user)
         if super_admins_before and not super_admins_left(users):

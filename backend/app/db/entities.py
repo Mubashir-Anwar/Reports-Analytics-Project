@@ -375,6 +375,19 @@ RATE_DAYS = Entity("rate_days", {
     "instance": ("str", 16, True), "calls": ("int", None, True),
 }, key=("id",), indexes=(("keyId",),), table_name="rate_days")
 
+RECOVERY_CODES = Entity("v2_recovery_codes", {
+    # a super admin's one-time recovery codes (security/recovery.py): only a hash of each code is kept
+    "codeId": ("str", 32, True), "orgId": ("str", 64, True), "userId": ("str", 32, True),
+    "codeHash": ("str", 64, True), "createdAt": ("time", None, True), "usedAt": ("time", None, False),
+}, key=("codeId",), indexes=(("userId",),), table_name="recovery_codes")
+
+PASSWORD_HISTORY = Entity("v2_password_history", {
+    # the hashes of a user's earlier passwords, so none of the last few can be chosen again (security/recovery.py)
+    "historyId": ("str", 32, True), "orgId": ("str", 64, True), "userId": ("str", 32, True),
+    "passwordHash": ("str", 128, True), "passwordSalt": ("str", 64, True), "passwordIterations": ("int", None, True),
+    "replacedAt": ("time", None, True),
+}, key=("historyId",), indexes=(("userId",),), table_name="password_history")
+
 V2_STEP2 = (USERS_V2, USER_RIGHTS, USER_GROUPS, USER_GROUP_MEMBERS, FOLDER_ACCESS, PASSWORD_RESETS,
             API_KEYS_V2, API_KEY_FOLDERS, API_KEY_NETWORKS)
 
@@ -382,7 +395,8 @@ ENTITIES = (USERS, API_KEYS, FOLDER_PERMISSIONS, REPORT_VERSIONS, REPORT_HISTORY
             REPORTS, DRAFTS, FOLDERS, DATA_SOURCES,
             ANALYTICS_DATASETS, ANALYTICS_RELATIONSHIPS, ANALYTICS_DASHBOARDS, ANALYTICS_REFRESHES, ANALYTICS_QUERIES, SAVED_QUERIES, REPORT_LAYOUTS,
             *V2_STEP1, *V2_STEP2, SECRETS, SCHEDULES, SCHEDULE_TARGETS, RUN_FILES, RUN_DELIVERIES,
-            AUTOMATIONS, AUTOMATION_DELIVERIES, FLOWS, FLOW_RUNS, RATE_HITS, API_KEY_SCOPES, RATE_DAYS)
+            AUTOMATIONS, AUTOMATION_DELIVERIES, FLOWS, FLOW_RUNS, RATE_HITS, API_KEY_SCOPES, RATE_DAYS,
+            RECOVERY_CODES, PASSWORD_HISTORY)
 
 
 # ------------------------------------------------------------------ record <-> stored values

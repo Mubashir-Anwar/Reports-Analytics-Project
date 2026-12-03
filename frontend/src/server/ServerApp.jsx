@@ -30,30 +30,109 @@ async function plainCall(path, body) {
   return data;
 }
 
-/** "Forgot your password?": an e-mailed link (when the server can send mail) or a request an administrator approves. */
-function ForgotPassword({ onBack }) {
+/** The new password, twice. */
+function NewPasswordFields({ pw, setPw, autoFocus = false }) {
+  return (
+    <>
+      <label className="field"><span>New password</span><PasswordInput name="new-password" value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} autoComplete="new-password" minLength={8} required autoFocus={autoFocus} /></label>
+      <label className="field"><span>New password again</span><PasswordInput name="new-password-again" value={pw.again} onChange={(e) => setPw({ ...pw, again: e.target.value })} autoComplete="new-password" minLength={8} required /></label>
+    </>
+  );
+}
+
+const SAME_TWICE = { kind: 'error', text: 'The two passwords are not the same.' };
+
+/** "Forgot your password?": a 6-digit code by e-mail (when the server can send mail) or a request an administrator
+    approves. A super admin uses one of their recovery codes instead. */
+function ForgotPassword({ onBack, onDone }) {
+  const [step, setStep] = useState('ask');               // ask | code | recover
   const [who, setWho] = useState('');
-  const [help, setHelp] = useState({ emailLink: false, adminApproval: true });
+  const [help, setHelp] = useState({ emailCode: false, adminApproval: true, recoveryCode: true, codeMinutes: 10 });
   const [method, setMethod] = useState('admin_approval');
+  const [code, setCode] = useState('');
+  const [pw, setPw] = useState({ next: '', again: '' });
   const [answer, setAnswer] = useState(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    plainCall('/api/server/password-help').then((data) => { setHelp(data); if (data.emailLink) setMethod('email_link'); }).catch(() => {});
+    plainCall('/api/server/password-help').then((data) => { setHelp(data); if (data.emailCode) setMethod('email_code'); }).catch(() => {});
   }, []);
-  const send = async (event) => {
-    event.preventDefault();
+  const go = (next) => { setStep(next); setAnswer(null); setCode(''); setPw({ next: '', again: '' }); };
+  const run = async (work) => {
     setBusy(true);
-    try { setAnswer({ kind: 'ok', text: (await plainCall('/api/server/forgot-password', { username: who.trim(), method })).message }); }
-    catch (failure) { setAnswer({ kind: 'error', text: failure.message }); }
-    finally { setBusy(false); }
+    try { await work(); } catch (failure) { setAnswer({ kind: 'error', text: failure.message }); } finally { setBusy(false); }
   };
+  const ask = (event) => {
+    event.preventDefault();
+    run(async () => {
+      const sent = await plainCall('/api/server/forgot-password', { username: who.trim(), method });
+      if (sent.codeStep) {
+        go('code');
+        setAnswer({ kind: 'ok', text: `If the account exists, a 6-digit code is on its way to its e-mail address. Type it below within ${sent.minutes} minutes.` });
+      } else setAnswer({ kind: 'ok', text: sent.message });
+    });
+  };
+  const submitCode = (event) => {
+    event.preventDefault();
+    if (pw.next !== pw.again) { setAnswer(SAME_TWICE); return; }
+    run(async () => {
+      const done = await plainCall('/api/server/reset-password', { username: who.trim(), code: code.trim(), password: pw.next });
+      onDone(`Password of ${done.username} changed. Sign in with the new one.`);
+    });
+  };
+  const recover = (event) => {
+    event.preventDefault();
+    if (pw.next !== pw.again) { setAnswer(SAME_TWICE); return; }
+    run(async () => {
+      const done = await plainCall('/api/server/recover', { username: who.trim(), code: code.trim(), password: pw.next });
+      onDone(`Password of ${done.username} changed. ${done.codesLeft} recovery code${done.codesLeft === 1 ? '' : 's'} left${done.codesLeft <= 3 ? ': make new ones in My account' : ''}.`);
+    });
+  };
+
+  if (step === 'code') {
+    return (
+      <form className="stack" onSubmit={submitCode}>
+        <div><h2>Type the code</h2><p className="muted">From the e-mail. It works once; 5 wrong codes end it. Every place you are signed in is signed out.</p></div>
+        <Notice message={answer} />
+        <label className="field"><span>6-digit code</span>
+          <input className="code-input" name="email-code" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric"
+            autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required autoFocus aria-describedby="code-help" /></label>
+        <NewPasswordFields pw={pw} setPw={setPw} />
+        <div className="row">
+          <button className="btn primary" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save the new password'}</button>
+          <button className="btn quiet" type="button" onClick={() => go('ask')}>Send a new code</button>
+        </div>
+        <small id="code-help" className="muted">No mail? Look in the spam folder, or ask an administrator.</small>
+      </form>
+    );
+  }
+  if (step === 'recover') {
+    return (
+      <form className="stack" onSubmit={recover}>
+        <div><h2>Super admin: use a recovery code</h2><p className="muted">One of the 10 codes you saved when you made them (My account → Recovery codes). Each works once.</p></div>
+        <label className="field"><span>Username</span><input name="username" value={who} onChange={(e) => setWho(e.target.value)} autoComplete="username" required autoFocus /></label>
+        <label className="field"><span>Recovery code</span><input className="code-input" name="recovery-code" value={code} onChange={(e) => setCode(e.target.value.toUpperCase().slice(0, 16))}
+          placeholder="XXXXX-XXXXX" autoComplete="off" spellCheck={false} required /></label>
+        <NewPasswordFields pw={pw} setPw={setPw} />
+        <Notice message={answer} />
+        <div className="row">
+          <button className="btn primary" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save the new password'}</button>
+          <button className="btn quiet" type="button" onClick={() => go('ask')}>Back</button>
+        </div>
+        <details className="forgot">
+          <summary>No codes left?</summary>
+          <p>On the server, in the service folder, run <code className="block">python -m backend.app.reset_password &lt;username&gt;</code>
+            Docker: <code>docker compose exec reporting python -m backend.app.reset_password &lt;username&gt;</code>.</p>
+        </details>
+      </form>
+    );
+  }
   return (
-    <form className="stack" onSubmit={send}>
+    <form className="stack" onSubmit={ask}>
       <div><h2>Forgot your password?</h2><p className="muted">Give your username or e-mail address.</p></div>
-      <label className="field"><span>Username or e-mail</span><input value={who} onChange={(e) => setWho(e.target.value)} autoComplete="username" required autoFocus /></label>
+      <label className="field"><span>Username or e-mail</span><input name="username" value={who} onChange={(e) => setWho(e.target.value)} autoComplete="username" required autoFocus /></label>
       <div className="field"><span>How</span>
-        <label className="radio-line"><input type="radio" name="reset-how" checked={method === 'email_link'} disabled={!help.emailLink} onChange={() => setMethod('email_link')} />
-          E-mail me a link (works once, for 30 minutes){!help.emailLink && <small className="muted"> — e-mail is not set up on this server</small>}</label>
+        <label className="radio-line"><input type="radio" name="reset-how" checked={method === 'email_code'} disabled={!help.emailCode} onChange={() => setMethod('email_code')} />
+          E-mail me a 6-digit code (works for {help.codeMinutes} minutes){!help.emailCode && <small className="muted"> — e-mail is not set up on this server</small>}</label>
         <label className="radio-line"><input type="radio" name="reset-how" checked={method === 'admin_approval'} onChange={() => setMethod('admin_approval')} />
           Ask an administrator (they approve it in Admin → Users and give you a link)</label>
       </div>
@@ -62,23 +141,19 @@ function ForgotPassword({ onBack }) {
         <button className="btn primary" type="submit" disabled={busy || answer?.kind === 'ok'}>{busy ? 'Sending…' : 'Send'}</button>
         <button className="btn quiet" type="button" onClick={onBack}>Back to sign in</button>
       </div>
-      <details className="forgot">
-        <summary>Super admin, and nobody can sign in?</summary>
-        <p>On the server, in the service folder, run <code className="block">python -m backend.app.reset_password &lt;username&gt;</code>
-          Docker: <code>docker compose exec reporting python -m backend.app.reset_password &lt;username&gt;</code>.</p>
-      </details>
+      {help.recoveryCode && <button className="text-link" type="button" onClick={() => go('recover')}>I am a super admin: use a recovery code</button>}
     </form>
   );
 }
 
-/** /login?reset=<token>: choose a new password with an e-mailed or approved link. */
+/** /login?reset=<token>: choose a new password with a link an administrator approved. */
 function ResetPassword({ token, onDone }) {
   const [pw, setPw] = useState({ next: '', again: '' });
   const [answer, setAnswer] = useState(null);
   const [busy, setBusy] = useState(false);
   const send = async (event) => {
     event.preventDefault();
-    if (pw.next !== pw.again) { setAnswer({ kind: 'error', text: 'The two passwords are not the same.' }); return; }
+    if (pw.next !== pw.again) { setAnswer(SAME_TWICE); return; }
     setBusy(true);
     try {
       const done = await plainCall('/api/server/reset-password', { token, password: pw.next });
@@ -88,9 +163,8 @@ function ResetPassword({ token, onDone }) {
   };
   return (
     <form className="stack" onSubmit={send}>
-      <div><h2>Choose a new password</h2><p className="muted">At least 8 characters. Every place you are signed in is signed out.</p></div>
-      <label className="field"><span>New password</span><PasswordInput value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} autoComplete="new-password" minLength={8} required autoFocus /></label>
-      <label className="field"><span>New password again</span><PasswordInput value={pw.again} onChange={(e) => setPw({ ...pw, again: e.target.value })} autoComplete="new-password" minLength={8} required /></label>
+      <div><h2>Choose a new password</h2><p className="muted">At least 8 characters, none of your last 5. Every place you are signed in is signed out.</p></div>
+      <NewPasswordFields pw={pw} setPw={setPw} autoFocus />
       <Notice message={answer} />
       <button className="btn primary" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save the new password'}</button>
     </form>
@@ -195,7 +269,7 @@ function LoginForm({ onSignedIn, message }) {
     return (
       <LoginShell>
         <div className="login pxl-inner">
-          {mode === 'forgot' ? <ForgotPassword onBack={() => backToSignIn('')} /> : <ResetPassword token={resetToken} onDone={backToSignIn} />}
+          {mode === 'forgot' ? <ForgotPassword onBack={() => backToSignIn('')} onDone={backToSignIn} /> : <ResetPassword token={resetToken} onDone={backToSignIn} />}
         </div>
       </LoginShell>
     );

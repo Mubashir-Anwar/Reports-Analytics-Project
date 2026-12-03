@@ -250,7 +250,8 @@ API:
 
 - **Maps.**
 - **ML lab** (`analytics/ml.py`).
-- **Python scripts** (`pyscript.py`, sandboxed in `pysandbox.py`; right `python`).
+- **Python scripts** (`pyscript.py`, sandboxed in `pysandbox.py`; right `python`). `REPORTING_PYTHON_RUNNER` = `process` (default: own process, audit hooks, Windows job object of one process / Linux rlimits), `docker`, `bwrap` (namespaces, only the work folder writable, empty environment) or `off`; `pyscript.isolation()` is shown in `/api/analytics/info`.
+- **Charts** load lazily: `analytics/echartsLoader.js` imports `echartsSetup.js` on the first chart and `echartsMaps.js` only when `needsMaps(option)`.
 - **Pipelines** (`pipeline.py`; right `pipelines`).
 - **Embedding** (`routers/embed.py`, `ui/embed/`).
 - **Demo data** (`samples.py`): four sample dashboards and six datasets with synthetic rows, flagged `sample`.
@@ -291,6 +292,8 @@ versions and shares them.
 |---|---|---|
 | Overview | `monitoring.py` | health and counts |
 | Users & rights | `users.py`, `accounts.py` | bulk add from pasted cells; passwords PBKDF2-SHA256 (600 000 iterations); a lock after failed sign-ins |
+| Forgotten passwords | `accounts.py`, `security/recovery.py` | 6-digit e-mailed code (`REPORTING_RESET_CODE_MINUTES`, 5 wrong tries) or an approved link; super admins: 10 one-time recovery codes (hashes in `recovery_codes`) or `reset_password`; every new password goes through `recovery.change_password` (none of the last 5, `password_history`, an e-mail to the owner); every request is e-mailed to the administrators |
+| Rate limits | `security/rate_store.py` | memory or Redis (`REPORTING_RATE_STORE`; time from `redis.call('TIME')`); store down: `REPORTING_RATE_STORE_DOWN=local` (each instance takes `ceil(limit / REPORTING_INSTANCES)`) or `closed` (429, retry after 30 s); `status()` feeds the `rate_store_down` alert |
 | API keys | `api_keys.py` (`/api/admin/api-keys`; own keys at `/api/account/api-keys`) | owner, scopes, folders, addresses, expiry e-mail, rate limit, daily quota (`rate_store.day_hit`), rotation with grace, usage |
 | Automations | `automations.py` (route + `backend/app/automations.py`) | signed webhooks per event; [AUTOMATIONS.md](AUTOMATIONS.md) |
 | Flows | `flows.py` | trigger + up to 20 steps; [FLOWS.md](FLOWS.md) |
@@ -308,7 +311,7 @@ Security of the whole: [SECURITY_TESTING.md](SECURITY_TESTING.md) and ARCHITECTU
 
 | What | Where | Run |
 |---|---|---|
-| Backend | `tests/` | `python -m pytest -q` (with `REPORTING_SKIP_ENV_FILE=1`, `REPORTING_STORAGE=files`; `MONGO_TEST_URL` adds the MongoDB tests) |
+| Backend | `tests/` | `python -m pytest -q` (with `REPORTING_SKIP_ENV_FILE=1`, `REPORTING_STORAGE=files`; `MONGO_TEST_URL`, `MSSQL_TEST_URL`, `MYSQL_TEST_URL`, `PG_TEST_URL` and `ORACLE_TEST_URL` add the tests of each system database) |
 | Lint | | `ruff check .` |
 | Browser | `frontend/tests/browser/*.test.mjs` | `npm run test:browser` (starts its own service on a scratch data folder) |
 

@@ -122,7 +122,8 @@ req("Designer page sends a signed-out user to sign-in", "GET", "/designer", auth
     checks="pm.test('redirects to /login', function () { pm.expect(pm.response.headers.get('Location')).to.include('/login'); });")
 req("Admin API refuses without sign-in", "GET", "/api/admin/users", auth="none", expect=(401,))
 req("Forgot password: which ways the sign-in page offers", "GET", "/api/server/password-help", auth="none",
-    checks="pm.test('admin approval is offered', function () { pm.expect(pm.response.json().adminApproval).to.eql(true); });")
+    checks="pm.test('admin approval and recovery codes are offered', function () { const ways = pm.response.json(); "
+           "pm.expect(ways.adminApproval).to.eql(true); pm.expect(ways.recoveryCode).to.eql(true); });")
 req("Public API refuses without a key", "GET", "/api/v1/reports", auth="none", expect=(401,))
 
 folder("02 Sign in", "Signs in with {{username}} / {{password}}; Postman keeps the session cookie for the next requests.")
@@ -297,6 +298,12 @@ req("The link sets a new password", "POST", "/api/server/reset-password", auth="
 req("The link works once", "POST", "/api/server/reset-password", auth="none",
     raw_body='{"token": "{{resetToken}}", "password": "' + RUNNER_NEW_PASSWORD + '-2"}', expect=(400,))
 req("A decided request cannot be decided again", "POST", "/api/admin/password-resets/{{resetId}}/reject", body={}, expect=(409,))
+req("A wrong e-mailed code is refused", "POST", "/api/server/reset-password", auth="none",
+    body={"username": "pm_runner", "code": "000000", "password": RUNNER_NEW_PASSWORD + "-3"}, expect=(400,))
+req("My recovery codes (super admins; others see superAdmin false)", "GET", "/api/server/account/recovery-codes",
+    checks="pm.test('says how many are left', function () { pm.expect(pm.response.json()).to.have.property('left'); });")
+req("A wrong recovery code is refused", "POST", "/api/server/recover", auth="none",
+    body={"username": "pm_runner", "code": "AAAAA-AAAAA", "password": RUNNER_NEW_PASSWORD + "-3"}, expect=(400,))
 
 folder("08 Report Server")
 req("Repository", "GET", "/api/server/repository")

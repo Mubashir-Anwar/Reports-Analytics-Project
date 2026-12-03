@@ -320,6 +320,9 @@ table.data tr.failed td { color: var(--danger); }
 .login .forgot ol { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 6px; line-height: 1.5; }
 .login .forgot code { font-size: 11.5px; background: var(--soft); border: 1px solid var(--line); border-radius: 5px; padding: 0 4px; color: var(--text); word-break: break-all; }
 .login .forgot code.block { display: block; margin: 4px 0; padding: 6px 8px; }
+.login .code-input { font-family: var(--mono, ui-monospace, monospace); font-size: 18px; letter-spacing: .25em; text-transform: uppercase; }
+.login .text-link { background: none; border: 0; padding: 0; color: var(--accent); font-weight: 600; font-size: 12.5px; cursor: pointer; width: max-content; text-align: left; }
+.login .text-link:hover, .login .text-link:focus-visible { text-decoration: underline; }
 
 /* Admin → Overview: capacity */
 .capacity { margin-bottom: 16px; }

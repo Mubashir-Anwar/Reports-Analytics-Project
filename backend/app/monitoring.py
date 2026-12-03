@@ -315,6 +315,15 @@ def evaluate(rules: Rules, metrics: Metrics, *, memory: tuple[int, int], rejecte
         found["reports_failing"] = {"severity": "warning", "summary": f"{len(failures)} of {len(waited)} reports failed {span}",
                                     "detail": [f"{e.report}: {e.error or 'failed'}" for e in failures[-5:]]}
 
+    from backend.app.security import rate_store  # noqa: PLC0415
+    shared = rate_store.status()
+    if shared["down"]:
+        found["rate_store_down"] = {"severity": "critical" if shared["whenDown"] == "closed" else "warning",
+                                    "summary": f"The API rate-limit store ({shared['store']}) does not answer"
+                                    + ("; API-key calls are refused" if shared["whenDown"] == "closed"
+                                       else "; each instance counts alone meanwhile"),
+                                    "detail": [shared["error"] or "no answer", "REPORTING_RATE_STORE, REPORTING_RATE_STORE_DOWN"]}
+
     if rules.busy_rejections and rejected_since_last >= rules.busy_rejections:
         found["server_busy"] = {"severity": "warning", "summary": f"{rejected_since_last} requests were turned away because all "
                                 "report places were taken", "detail": ["Raise REPORT_MAX_CONCURRENT (Admin → Limits) or add an instance"]}

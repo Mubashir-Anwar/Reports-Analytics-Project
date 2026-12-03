@@ -56,7 +56,8 @@ def test_teams_get_folder_permissions_and_the_access_report_explains(client):
 def test_forgot_password_with_admin_approval(client):
     make_user(client, "boss", ["admin"], super_admin=True)
     make_user(client, "ali", ["runner"])
-    assert client.get("/api/server/password-help").json() == {"emailLink": False, "adminApproval": True}
+    assert client.get("/api/server/password-help").json() == {"emailCode": False, "adminApproval": True, "recoveryCode": True,
+                                                              "codeMinutes": 10}
     unknown = client.post("/api/server/forgot-password", json={"username": "nobody", "method": "admin_approval"}).json()
     known = client.post("/api/server/forgot-password", json={"username": "ali@example.com", "method": "email_link"}).json()
     assert unknown == known                                     # nobody learns which accounts exist
@@ -73,18 +74,22 @@ def test_forgot_password_with_admin_approval(client):
     assert client.post("/api/server/reset-password", json={"token": "made-up", "password": "A-new-passw0rd"}).status_code == 400
 
 
-def test_forgot_password_by_emailed_link(client, monkeypatch):
+def test_forgot_password_by_emailed_code(client, monkeypatch):
     make_user(client, "ali", ["runner"])
     sent = []
     from backend.app.jobs import mailer
-    monkeypatch.setenv("REPORTING_PUBLIC_URL", "https://reports.example.com/")
+    from backend.app.security import recovery
+    monkeypatch.setattr(recovery, "MAIL_IN_BACKGROUND", False)
     monkeypatch.setattr(mailer, "configured", lambda: True)
-    monkeypatch.setattr(mailer, "send", lambda to, subject, text, attachment=None: sent.append((to, text)))
-    assert client.get("/api/server/password-help").json()["emailLink"] is True
-    client.post("/api/server/forgot-password", json={"username": "ALI", "method": "email_link"}, headers={"Host": "evil.example"})
-    assert sent[0][0] == ["ali@example.com"] and "https://reports.example.com/login?reset=" in sent[0][1] and "evil" not in sent[0][1]
-    token = sent[0][1].split("reset=")[1].split()[0]
-    assert client.post("/api/server/reset-password", json={"token": token, "password": "Mailed-passw0rd"}).status_code == 200
+    monkeypatch.setattr(mailer, "send", lambda to, subject, text, attachment=None: sent.append((to, subject, text)))
+    assert client.get("/api/server/password-help").json()["emailCode"] is True
+    answer = client.post("/api/server/forgot-password", json={"username": "ALI", "method": "email_code"}).json()
+    assert answer["codeStep"] is True
+    mail = next(item for item in sent if item[0] == ["ali@example.com"])
+    code = mail[1].rsplit(" ", 1)[1]
+    assert len(code) == 6 and code.isdigit() and "login?reset=" not in mail[2]
+    assert client.post("/api/server/reset-password", json={"username": "ali", "code": code, "password": "Mailed-passw0rd"}).status_code == 200
+
 
 
 def test_my_account(client):

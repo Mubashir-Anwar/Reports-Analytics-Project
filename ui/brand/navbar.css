@@ -70,6 +70,10 @@
 .fx-menu .fx-sep { height: 1px; background: var(--fx-menu-line); margin: 4px 0; }
 .fx-menu .fx-danger { color: #dc2626; }
 .fx-menu .fx-danger svg { color: #dc2626; }
+.fx-menu .fx-warn { color: #b45309; font-weight: 600; }
+.fx-menu .fx-warn svg { color: #b45309; }
+.fx-user-btn { position: relative; }
+.fx-dot { position: absolute; top: 3px; left: 25px; width: 9px; height: 9px; border-radius: 50%; background: #f59e0b; box-shadow: 0 0 0 2px var(--fx-bg, #0e1422); }
 
 .fx-burger { display: none; }
 

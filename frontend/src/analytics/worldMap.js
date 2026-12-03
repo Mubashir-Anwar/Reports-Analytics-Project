@@ -1,6 +1,6 @@
 // The map of the "Map" visual: country borders (world-atlas, Natural Earth, public domain) and where well-known places are.
 // world-atlas is TopoJSON: shared border lines ("arcs", delta-encoded) that are put together into polygons here.
-import * as echarts from 'echarts/core';
+import { loadEcharts } from './echartsLoader.js';
 
 export const normal = (text) => String(text ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
@@ -60,7 +60,7 @@ function decode(topology) {
 /** Load and register the map once ('world'); resolves when a chart may use it. */
 export function loadWorld() {
   if (!loading) {
-    loading = import('world-atlas/countries-110m.json').then((module) => {
+    loading = Promise.all([import('world-atlas/countries-110m.json'), loadEcharts({ withMaps: true })]).then(([module, echarts]) => {
       const features = decode(module.default || module);
       echarts.registerMap('world', { type: 'FeatureCollection', features });
       names = new Map(features.map((f) => [normal(f.properties.name), f.properties.name]));

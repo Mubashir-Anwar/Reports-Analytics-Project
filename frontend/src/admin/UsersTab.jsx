@@ -181,7 +181,7 @@ function ResetRequestsCard({ notify }) {
         {recent.map((item) => (
           <div key={item.resetId} className="item">
             <div><strong>{item.fullName || item.username}</strong>
-              <small>{item.method === 'email_link' ? 'e-mailed link' : 'asks an administrator'} · {formatWhen(item.requestedAt)} · {item.status}{item.decidedBy ? ` by ${item.decidedBy}` : ''}{item.clientIp ? ` · from ${item.clientIp}` : ''}</small></div>
+              <small>{{ email_code: 'e-mailed code', email_link: 'e-mailed link' }[item.method] || 'asks an administrator'} · {formatWhen(item.requestedAt)} · {item.status}{item.decidedBy ? ` by ${item.decidedBy}` : ''}{item.clientIp ? ` · from ${item.clientIp}` : ''}</small></div>
             {item.status === 'waiting' && item.method === 'admin_approval' && (
               <div className="row"><button className="btn sm primary" onClick={() => decide(item, 'approve')}>Approve</button>
                 <button className="btn sm danger" onClick={() => decide(item, 'reject')}>Reject</button></div>
