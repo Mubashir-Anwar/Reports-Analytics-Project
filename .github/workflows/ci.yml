@@ -78,7 +78,7 @@ jobs:
         run: python tools/ci_pytest.py integration -m integration
       - name: Test reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: backend-test-reports
           path: test-reports/
@@ -131,7 +131,7 @@ jobs:
           tests/test_regression_upgrade.py -k "sqlserver or oracle"
       - name: Test reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: system-db-test-reports
           path: test-reports/

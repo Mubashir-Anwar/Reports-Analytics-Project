@@ -32,6 +32,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -344,7 +345,20 @@ def _run_in(script: str, frames: list[dict[str, Any]], work: Path, target: Path,
     return _report(work, process, started)
 
 
+def _out_of_cpu_time(process: subprocess.CompletedProcess, started: float) -> bool:
+    """Linux ended the script at its CPU limit (RLIMIT_CPU: SIGXCPU, then SIGKILL one second later). A busy script reaches
+    that limit (by default the time limit) about when the clock does, so it is the same stop as the time limit."""
+    if os.name == "nt" or not cpu_seconds():
+        return False
+    code = process.returncode
+    return code == -getattr(signal, "SIGXCPU", 24) or (code == -signal.SIGKILL and time.monotonic() - started >= cpu_seconds())
+
+
 def _report(work: Path, process: subprocess.CompletedProcess, started: float) -> dict[str, Any]:
+    if _out_of_cpu_time(process, started):
+        if cpu_seconds() >= timeout_seconds():
+            raise ValueError(f"The script ran longer than {timeout_seconds()} s (ANALYTICS_PYTHON_TIMEOUT_SECONDS) and was stopped")
+        raise ValueError(f"The script used more than {cpu_seconds()} s of CPU time (ANALYTICS_PYTHON_CPU_SECONDS) and was stopped")
     report_file = work / "result.json"
     if not report_file.exists() or report_file.stat().st_size > 2_000_000:
         detail = process.stderr.decode("utf-8", "replace").strip().splitlines()[-1:] if process.stderr else []
