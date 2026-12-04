@@ -1,0 +1,28 @@
+name: Test report
+description: The result of testing the product with TESTING.md
+title: "[Test] "
+labels: ["testing"]
+body:
+  - type: markdown
+    attributes:
+      value: Test on your own installation with made-up data. Never paste passwords, keys or real data.
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit tested
+    validations:
+      required: true
+  - type: textarea
+    id: passed
+    attributes:
+      label: Sections that passed
+      placeholder: "0. Start, 1. Sign-in and rights, ..."
+  - type: textarea
+    id: failed
+    attributes:
+      label: Steps that did not pass
+      description: The step number, what you expected and what you saw. One bug report per real problem is even better.
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else (confusing screens, slow pages, ideas)

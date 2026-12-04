@@ -1,0 +1,46 @@
+name: Bug report
+description: Something does not work as it should
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Never paste passwords, API keys, tokens, `.env` contents or real customer data. Security problems go through SECURITY.md.
+  - type: dropdown
+    id: part
+    attributes:
+      label: Part of the product
+      options: [Home, Query, Designer, Analytics, Server, Admin, Ask AI / MCP, API, Install / Docker, Other]
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What did you do?
+      description: The steps, one per line, so someone else can repeat them.
+      placeholder: "1. Open Analytics\n2. ..."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead?
+      description: The message on the screen, and a screenshot if you can.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Admin → Overview shows it (for example 0.3.0), or the commit.
+  - type: input
+    id: setup
+    attributes:
+      label: Where it runs
+      placeholder: "Docker compose / development, Windows / Linux, browser"

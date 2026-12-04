@@ -1,0 +1,28 @@
+name: Feature request
+description: Something new, or a better way to do something
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: part
+    attributes:
+      label: Part of the product
+      options: [Home, Query, Designer, Analytics, Server, Admin, Ask AI / MCP, API, Install / Docker, Docs, Other]
+    validations:
+      required: true
+  - type: textarea
+    id: want
+    attributes:
+      label: What do you want to do?
+      description: Say it as a task: "As a report designer I want to … so that …".
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you do it today?
+  - type: textarea
+    id: done
+    attributes:
+      label: When is it done?
+      description: What someone should be able to see or do when this is finished.
