@@ -766,6 +766,13 @@ images; blob frames for the PDF preview), `X-Frame-Options: SAMEORIGIN`, `X-Cont
 Oracle queries run in a read-only transaction; SQL Server has no such mode, so every query is rolled back after it
 is read — a SELECT-only login is the real protection there.
 
+### On Kubernetes (`deploy/kubernetes/`)
+
+The same stack as manifests: PostgreSQL, a worker, web pods with an autoscaler, the cut-off python-runner (a
+network policy with no way in or out), an Ingress for HTTPS and ReadWriteMany claims for the shared folders. Every
+pod runs under Pod Security *restricted*. `kubectl apply -k deploy/kubernetes`; the whole guide (image, storage,
+secrets, scaling, upgrades, a managed database) is [docs/KUBERNETES.md](docs/KUBERNETES.md).
+
 ### Behind Cloudflare (`deploy/docker-compose.cloudflare.yml`)
 
 A Cloudflare Tunnel (`cloudflared`, Cloudflare's open-source connector) carries visitors from Cloudflare to nginx.

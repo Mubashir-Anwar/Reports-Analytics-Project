@@ -1,0 +1,36 @@
+# Analysis on Kubernetes: the same stack as deploy/docker-compose.yml, one file per part.
+#
+#   python deploy/make_env.py --file deploy/kubernetes/secrets.env                    # once: random secrets (never commit)
+#   kubectl apply -f deploy/kubernetes/namespace.yaml                                  # the namespace first (with Pod Security "restricted")
+#   kubectl -n analysis create secret generic analysis-secrets --from-env-file=deploy/kubernetes/secrets.env
+#   kubectl apply -k deploy/kubernetes
+#   kubectl -n analysis exec deploy/analysis-worker -- python -m backend.app.setup      # the first sign-in (24 hours)
+#
+# The whole guide (image, storage, HTTPS, scaling, upgrades): docs/KUBERNETES.md
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: analysis
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: analysis
+    includeSelectors: false
+
+resources:
+  - namespace.yaml
+  - config.yaml
+  - storage.yaml
+  - postgres.yaml
+  - worker.yaml
+  - web.yaml
+  - python-runner.yaml
+  - network-policies.yaml
+  - ingress.yaml
+
+# The image built from the Dockerfile and pushed to your registry. Change it here or with
+#   cd deploy/kubernetes && kustomize edit set image analysis=registry.example.com/analysis:0.3.0
+images:
+  - name: analysis
+    newName: analysis
+    newTag: latest

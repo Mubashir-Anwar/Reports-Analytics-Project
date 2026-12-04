@@ -54,6 +54,7 @@ DOCS = [
     ("README_roman_urdu.md", "Overview (Roman Urdu)", "The same overview in Roman Urdu"),
     ("ARCHITECTURE.md", "Architecture", "The layers, the rules for new code and the details of each area"),
     ("DEPLOYMENT.md", "Deployment", "Settings, security, storage, several instances, API keys, embedding"),
+    ("docs/KUBERNETES.md", "Kubernetes", "Running Analysis on Kubernetes: image, storage, secrets, scaling, upgrades"),
     ("docs/SETTINGS.md", "Settings", "Every setting and its default"),
     ("TESTING.md", "Testing by hand", "Testing the product step by step"),
     ("docs/TESTING.md", "Running the tests", "The automated tests: unit, database, browser, and how to run them"),

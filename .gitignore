@@ -28,6 +28,7 @@ data/*
 
 # deployment secrets and certificates
 deploy/.env
+deploy/kubernetes/secrets.env
 deploy/certs/
 .env.before-storage-*
 

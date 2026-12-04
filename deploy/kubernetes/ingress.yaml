@@ -1,0 +1,32 @@
+# HTTPS in front of the web pods (what nginx does in docker compose). Written for the ingress-nginx controller;
+# change ingressClassName and the annotations for another one.
+#
+# Set your address in both places below. The certificate goes in the "analysis-tls" Secret:
+#   kubectl -n analysis create secret tls analysis-tls --cert=fullchain.pem --key=privkey.pem
+# or let cert-manager make it (add the annotation cert-manager.io/cluster-issuer: <your issuer>).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: analysis
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: 25m          # = REPORTING_MAX_BODY_MB
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "300"     # big reports; use "Run in background" for longer ones
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "300"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/load-balance: ewma           # the least busy pod gets the next request
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [reports.example.com]
+      secretName: analysis-tls
+  rules:
+    - host: reports.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: analysis-web
+                port:
+                  name: http
