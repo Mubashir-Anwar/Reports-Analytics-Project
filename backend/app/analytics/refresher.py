@@ -32,6 +32,48 @@ def next_refresh(dataset: dict[str, Any], after: datetime | None = None) -> str:
     return _iso((after or _now()) + timedelta(minutes=every)) if every else ""
 
 
+def _parse(value: Any) -> datetime | None:
+    try:
+        moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+
+
+def _span(minutes: float) -> str:
+    if minutes < 90:
+        return f"{int(minutes)} min"
+    if minutes < 48 * 60:
+        return f"{minutes / 60:.0f} hours"
+    return f"{minutes / 1440:.0f} days"
+
+
+def freshness(dataset: dict[str, Any], now: datetime | None = None) -> dict[str, Any]:
+    """Is the data a dashboard shows from this dataset out of date? {"stale": bool, "staleReason": "…"}
+
+    The data is out of date when:
+    - the last refresh failed, so the data shown is older than it should be;
+    - the dataset refreshes on a schedule and its last good refresh is older than two of its intervals (plus 10 min);
+    - it has no schedule and is older than ANALYTICS_STALE_HOURS (0, the default = never: data imported once is
+      not called old)."""
+    now = now or _now()
+    if dataset.get("sample"):
+        return {"stale": False, "staleReason": ""}
+    if dataset.get("lastError"):
+        return {"stale": True, "staleReason": f"the last refresh failed: {str(dataset['lastError'])[:160]}"}
+    refreshed = _parse(dataset.get("refreshedAt"))
+    if refreshed is None:
+        return {"stale": False, "staleReason": ""}
+    age = (now - refreshed).total_seconds() / 60
+    every = int(dataset.get("refreshEveryMinutes") or 0)
+    if every and age > 2 * every + 10:
+        return {"stale": True, "staleReason": f"not refreshed for {_span(age)}; it should refresh every {_span(every)}"}
+    limit_hours = settings._int("ANALYTICS_STALE_HOURS", 0, 0, 24 * 365)
+    if not every and limit_hours and age > limit_hours * 60:
+        return {"stale": True, "staleReason": f"not refreshed for {_span(age)} (ANALYTICS_STALE_HOURS is {limit_hours})"}
+    return {"stale": False, "staleReason": ""}
+
+
 def friendly_error(exc: BaseException) -> str:
     if isinstance(exc, HTTPException):
         return str(exc.detail)[:500]

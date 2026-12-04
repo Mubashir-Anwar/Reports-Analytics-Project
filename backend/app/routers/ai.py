@@ -2,6 +2,8 @@
 
     GET    /api/ai/status                         signed in: is Ask AI on, may I use it, which tools I have
     POST   /api/ai/chat                           {"messages": [{role, content}]} -> {"reply", "steps", "notes"}; Ask AI right
+    POST   /api/ai/decision                       {"proposal", "answer": yes|no, "outcome": done|failed|declined}: the
+                                                  person's answer to a proposed change, for the audit trail
     GET    /api/admin/ai                          Admin → AI: model server, model, MCP servers (no keys or tokens)
     PUT    /api/admin/ai                          change them ({"apiKey": ""} removes the key)
     POST   /api/admin/ai/test                     a one-line question to the model server
@@ -74,6 +76,31 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
             raise bad(exc) from None
         except assistant.AssistantError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from None
+
+    @app.post("/api/ai/decision")
+    async def ai_decision(request: Request) -> dict[str, Any]:
+        """The person's Yes or No on a proposal card. The change itself (after Yes) is audited by its own endpoint with
+        "aiProposal" in its details; this event ties the two together, and records a No as well."""
+        caller = caller_of(request)
+        payload = await json_body(request)
+        proposal_id = str(payload.get("proposal") or "")
+        answer = str(payload.get("answer") or "")
+        outcome = str(payload.get("outcome") or ("declined" if answer == "no" else ""))
+        if not (len(proposal_id) == 12 and all(c in "0123456789abcdef" for c in proposal_id)):
+            raise HTTPException(status_code=422, detail="proposal: the 12-character id of a proposal")
+        if answer not in ("yes", "no") or outcome not in ("done", "failed", "declined"):
+            raise HTTPException(status_code=422, detail="answer: yes or no; outcome: done, failed or declined")
+        known = assistant.proposal(proposal_id)
+        if known is not None and known["person"] != caller.name:
+            raise HTTPException(status_code=403, detail="This proposal was made to someone else")
+        details: dict[str, Any] = {"outcome": outcome, "known": known is not None}
+        if known is not None:
+            details.update({"title": known["title"], "request": f"{known['method']} {known['path']}"})
+        message = str(payload.get("message") or "")[:300]
+        if message:
+            details["message"] = message
+        ctx.audit_event(request, f"ai.proposal.{answer}", proposal_id, details)
+        return {"ok": True}
 
     # ------------------------------------------------------------------ Admin → AI
     @app.get("/api/admin/ai")

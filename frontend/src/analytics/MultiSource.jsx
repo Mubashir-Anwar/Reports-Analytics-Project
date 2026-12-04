@@ -19,6 +19,41 @@ function when(iso) {
   return Number.isNaN(date.getTime()) ? iso : date.toLocaleString();
 }
 
+/** How long ago, in words: "just now", "5 min ago", "3 hours ago", "2 days ago". */
+export function ago(iso, now = Date.now()) {
+  const date = new Date(iso || '');
+  if (!iso || Number.isNaN(date.getTime())) return 'never';
+  const minutes = Math.max(0, (now - date.getTime()) / 60000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 90) return `${Math.round(minutes)} min ago`;
+  if (minutes < 48 * 60) return `${Math.round(minutes / 60)} hours ago`;
+  return `${Math.round(minutes / 1440)} days ago`;
+}
+
+/** Every dataset the dashboard's visuals read, once each (from their answers). */
+export function dashboardSources(results) {
+  const seen = new Map();
+  Object.values(results || {}).forEach((result) => (result?.sources || []).forEach((s) => { if (!seen.has(s.dataset)) seen.set(s.dataset, s); }));
+  return [...seen.values()];
+}
+
+/** Under the dashboard's name: how old its data is (the oldest refresh of the datasets it reads), and a clear
+ * warning when a dataset's data is out of date (its refresh failed, or it missed its schedule). */
+export function DataAge({ results }) {
+  const sources = dashboardSources(results).filter((s) => s.refreshedAt || s.stale);
+  if (!sources.length) return null;
+  const stale = sources.filter((s) => s.stale);
+  const oldest = sources.filter((s) => s.refreshedAt).sort((a, b) => new Date(a.refreshedAt) - new Date(b.refreshedAt))[0];
+  const list = sources.map((s) => `${s.name}: ${s.refreshedAt ? `refreshed ${when(s.refreshedAt)}` : 'never refreshed'}${s.stale ? ` (out of date: ${s.staleReason})` : ''}`).join('\n');
+  return (
+    <p className={`dash-age ${stale.length ? 'stale' : ''}`} role={stale.length ? 'status' : undefined} title={list}>
+      {stale.length > 0
+        ? <><b>⚠ Out-of-date data:</b> {stale.map((s) => `${s.name} (${s.staleReason})`).join('; ')}</>
+        : <>Data as of {ago(oldest?.refreshedAt)}{sources.length > 1 ? ` · ${sources.length} datasets` : ''}</>}
+    </p>
+  );
+}
+
 /** The datasets a visual joins, as text: a chain "Orders → Customers → Regions", or each join
  * "Orders → Customers, Orders → Products" when the joins branch from one dataset. */
 export function pathText(path) {
@@ -36,12 +71,14 @@ export function TileInfo({ result }) {
   const warnings = result.warnings || [];
   if (!sources.length && !ignored.length && !warnings.length) return null;
   const adapters = [...new Set(sources.map((s) => s.adapter))];
-  const flag = ignored.length ? 'skips' : warnings.length ? 'warn' : '';
+  const stale = sources.filter((s) => s.stale);
+  const flag = stale.length ? 'stale' : ignored.length ? 'skips' : warnings.length ? 'warn' : '';
   return (
     <details className={`tile-info ${flag}`}>
       <summary title="Data source, relationships and filters of this visual">
         <span className="tile-info-src">{adapters.length > 1 ? `${adapters.length} data sources` : adapters[0] || 'Data'}</span>
         {result.path?.length > 0 && <span className="tile-info-chip" aria-label="joined">⇄ {result.path.length}</span>}
+        {stale.length > 0 && <span className="tile-info-chip stale" title={stale.map((s) => `${s.name}: ${s.staleReason}`).join('\n')}>⚠ out of date</span>}
         {ignored.length > 0 && <span className="tile-info-chip skips">{ignored.length} filter{ignored.length > 1 ? 's' : ''} not applied</span>}
         {warnings.length > 0 && <span className="tile-info-chip warn">⚠</span>}
       </summary>
@@ -49,7 +86,8 @@ export function TileInfo({ result }) {
         <ul className="tile-info-list">
           {sources.map((s) => (
             <li key={s.dataset}><b>{s.name}</b> <span className="muted">· {s.adapter}{s.type ? ` (${typeLabel(s.type)})` : ''}</span>
-              <br /><small className="muted">Last refresh: {when(s.refreshedAt)}{s.status !== 'ready' ? ` · ${s.status}` : ''}</small>
+              <br /><small className="muted">Last refresh: {when(s.refreshedAt)} ({ago(s.refreshedAt)}){s.status !== 'ready' ? ` · ${s.status}` : ''}</small>
+              {s.stale && <><br /><small className="tile-info-err">Out of date: {s.staleReason}</small></>}
               {s.lastError && <><br /><small className="tile-info-err">{s.lastError}</small></>}
             </li>
           ))}

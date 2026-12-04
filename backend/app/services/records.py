@@ -4,6 +4,7 @@ Every function takes the service context `ctx` first; create_context() binds the
 from __future__ import annotations
 
 import hashlib
+import re
 from datetime import date, datetime, timezone
 from types import SimpleNamespace
 from typing import Any
@@ -138,12 +139,33 @@ def caller_identity(ctx: SimpleNamespace, request: Request | None) -> tuple[str,
     return (session["username"], "user") if session else ("anonymous", "anonymous")
 
 
+AI_PROPOSAL_HEADER = "x-ai-proposal"
+_PROPOSAL_ID = re.compile(r"[0-9a-f]{12}")
+
+
+def with_ai_proposal(request: Request | None, details: Any) -> Any:
+    """A change sent by Ask AI's Yes carries the proposal's id (header X-AI-Proposal): the audit event of the change
+    names it, so "ai.ask" (proposed) → "ai.proposal.yes" (the person's answer) → the change itself can be followed."""
+    try:
+        proposal = (request.headers.get(AI_PROPOSAL_HEADER) or "").strip() if request is not None else ""
+    except Exception:  # noqa: BLE001 - not an HTTP request
+        return details
+    if not _PROPOSAL_ID.fullmatch(proposal):
+        return details
+    if details is None:
+        return {"aiProposal": proposal}
+    if isinstance(details, dict):
+        return {**details, "aiProposal": proposal}
+    return {"value": details, "aiProposal": proposal}
+
+
 def audit_event(ctx: SimpleNamespace, request: Request | None, action: str, target: str = "", details: Any = None, *,
                 actor: str = "", actor_type: str = "") -> None:
     """Append one audit event. Never blocks the action itself; a failure is written to the service log as an error."""
     if not actor:
         actor, guessed_type = ctx.caller_identity(request)
         actor_type = actor_type or guessed_type
+    details = with_ai_proposal(request, details)
     try:
         get_records().audit(action, actor=actor, actor_type=actor_type or "user", target=target, details=details,
                             client_ip=client_address(request) if request is not None else "")

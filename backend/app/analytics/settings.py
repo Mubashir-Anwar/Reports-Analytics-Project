@@ -71,6 +71,11 @@ def threads() -> int:
     return _int("ANALYTICS_THREADS", 2, 1, 64)
 
 
+def queries_at_once() -> int:
+    """Dashboard queries running at the same time in one instance (default: the CPUs / ANALYTICS_THREADS, at least 2)."""
+    return _int("ANALYTICS_QUERIES_AT_ONCE", max(2, (os.cpu_count() or 2) // threads()), 1, 256)
+
+
 def refresh_workers() -> int:
     return _int("ANALYTICS_REFRESH_WORKERS", 1, 1, 8)
 

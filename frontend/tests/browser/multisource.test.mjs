@@ -24,6 +24,9 @@ describe('sample dashboards and data sources', () => {
     await page.eval(`location.hash = [...document.querySelectorAll('.bi-sample')].find((s) => s.innerText.includes('Customers across')).querySelector('a').getAttribute('href')`);
     await page.waitFor(`document.querySelectorAll('.tile .tile-info').length >= 4`, { what: 'the tiles to answer', timeout: 30000 });
     assert.doesNotMatch(await page.text(), /could not run|Something went wrong/);
+    // under the name: how old the data is (the samples were just made, nothing is out of date)
+    await page.waitFor(`/Data as of (just now|\\d+ min ago)/.test(document.querySelector('.dash-age')?.innerText || '')`, { what: 'the age of the data' });
+    assert.equal(await page.eval(`document.querySelector('.dash-age.stale')`), null);
     // keyboard: focus the first tile's ⓘ and open it with Enter
     await page.eval(`document.querySelector('.tile .tile-info > summary').focus()`);
     await page.press('Enter');

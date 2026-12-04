@@ -1211,6 +1211,8 @@ kbd { font: 11.5px ui-monospace, monospace; background: var(--bg); border: 1px s
 .panel-rail button.on { background: var(--tint-b); color: var(--tint-b-tx); }
 .design-pane { position: relative; }
 .canvas-scroll { background-color: var(--desk); background-image: radial-gradient(var(--desk-dot) 1px, transparent 1px); background-size: 22px 22px; padding-bottom: 80px; }
+/* room under the page for the zoom bar, with the rulers on too: the last line scrolls above it */
+.design-pane .canvas-scroll.with-rulers { padding-bottom: 80px; }
 .canvas-scroll .page, .canvas-scroll .sheet { animation: nl-rise .5s var(--ease) both; }
 /* Zoom pill (CanvasChrome.jsx ZoomPill): bottom-right, away from the page; faint and small while idle; pin / drag */
 .zoom-pill { position: absolute; right: 18px; bottom: 16px; z-index: 20; display: flex; align-items: center; gap: 2px; padding: 4px;
