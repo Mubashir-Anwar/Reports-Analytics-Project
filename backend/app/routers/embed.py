@@ -26,6 +26,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 from pymongo.errors import PyMongoError
 
+from backend.app import ui_style
 from backend.app.analytics import bundle, store as analytics_store
 from backend.app.connectors.errors import ConnectorQueryError, MongoReadAccessError
 from backend.app.connectors.mongo_fallback import _row_value
@@ -33,7 +34,6 @@ from backend.app.constants import OUTPUT_FORMATS
 from backend.app.definitions import _safe_value, clean_folder, resolve_default, run_form_rules, validate_parameters
 from backend.app.security import api_keys, embed_tokens
 from backend.app.security.access import enabled_areas
-from backend.app import ui_style
 from backend.app.security.headers import CSP
 
 PREVIEW_ROWS = 200
