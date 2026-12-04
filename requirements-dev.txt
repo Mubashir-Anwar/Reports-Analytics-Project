@@ -1,6 +1,6 @@
 -r requirements.txt
 pytest>=8.0
-httpx>=0.27
+httpx>=0.29.0
 # the test client of FastAPI / Starlette (plain httpx there is deprecated); httpx stays for tests and tools that import it
 httpx2==2.16.2
 ruff==0.17.6
