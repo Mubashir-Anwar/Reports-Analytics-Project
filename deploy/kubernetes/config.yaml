@@ -1,0 +1,19 @@
+# Settings that are not secret, the same for web and worker. Secrets (passwords, keys, SMTP) come from the
+# "analysis-secrets" Secret made from secrets.env (see kustomization.yaml). Every setting: docs/SETTINGS.md
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: analysis-config
+data:
+  REPORTING_STORAGE: postgresql
+  REPORTING_TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16   # the ingress controller's pod addresses
+  REPORTING_SECURE_COOKIES: "true"
+  REPORTING_HSTS: "true"
+  REPORTING_TIMEZONE: UTC
+  REPORTING_EXPORT_DIR: /data/exports
+  REPORTING_JOB_WORKERS: "2"
+  # Analytics Python scripts never run in web or worker: they go to the python-runner through the shared job
+  # folder, and when no runner is alive a script does not run at all (fail-closed)
+  REPORTING_PYTHON_RUNNER: service
+  REPORTING_PYTHON_SPOOL: /data/pyjobs
+  REPORTING_PYTHON_REQUIRE_ISOLATION: "true"

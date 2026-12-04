@@ -213,3 +213,8 @@ jobs:
           docker exec svc sh -c 'touch /data/analytics/x /data/exports/x && rm /data/analytics/x /data/exports/x'
       - name: Compose file
         run: python3 deploy/make_env.py && docker compose -f deploy/docker-compose.yml --env-file deploy/.env config --quiet
+      - name: Kubernetes manifests render (kubectl kustomize; tests/test_kubernetes_manifests.py checks the rules)
+        run: |
+          kubectl kustomize deploy/kubernetes > /tmp/analysis-k8s.yaml
+          grep -c "^kind:" /tmp/analysis-k8s.yaml
+          ! grep -n "namespace: default" /tmp/analysis-k8s.yaml

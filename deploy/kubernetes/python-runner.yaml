@@ -1,0 +1,67 @@
+# Runs Analytics Python scripts, away from everything else (backend/app/analytics/pyrunner.py):
+# - no network at all: network-policies.yaml lets nothing in or out (no database, no data source, no other host);
+# - no secrets and no service-account token, and a read-only file system;
+# - an unprivileged user (nobody), no capabilities, and caps on memory and CPU;
+# - only one shared folder: the job folder it trades scripts and results through with web and worker.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: analysis-python-runner
+  labels:
+    app.kubernetes.io/name: analysis-python-runner
+    app.kubernetes.io/component: python-runner
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: analysis-python-runner
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: analysis-python-runner
+        app.kubernetes.io/component: python-runner
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534                   # nobody
+        runAsGroup: 65534
+        fsGroup: 10001                     # may write in the job folder the service shares
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: python-runner
+          image: analysis
+          command: ["python", "-m", "backend.app.analytics.pyrunner"]
+          env:
+            - name: REPORTING_PYTHON_SPOOL
+              value: /data/pyjobs
+            - name: ANALYTICS_PYTHON_AT_ONCE
+              value: "2"
+            - name: OMP_NUM_THREADS
+              value: "1"
+          # no probes: it has no port. The service sees it through its heartbeat in the job folder, and refuses to
+          # run a script when no runner is alive.
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              cpu: "2"
+              memory: 4Gi
+              ephemeral-storage: 1Gi
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - { name: pyjobs, mountPath: /data/pyjobs }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: pyjobs
+          persistentVolumeClaim: { claimName: analysis-pyjobs }
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi

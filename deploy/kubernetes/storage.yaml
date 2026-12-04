@@ -1,0 +1,42 @@
+# The folders every web and worker pod shares (and pyjobs, shared with the python-runner). Pods on different nodes
+# mount them at the same time, so they need a storage class that offers ReadWriteMany: NFS, Azure Files, Amazon EFS,
+# Google Filestore, CephFS, Longhorn RWX... Set storageClassName to it (docs/KUBERNETES.md, "Storage").
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: analysis-analytics          # Analytics datasets (Parquet / DuckDB)
+spec:
+  accessModes: [ReadWriteMany]
+  resources:
+    requests:
+      storage: 50Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: analysis-exports            # files of background runs and downloads
+spec:
+  accessModes: [ReadWriteMany]
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: analysis-backups            # the backup taken before each upgrade
+spec:
+  accessModes: [ReadWriteMany]
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: analysis-pyjobs             # Python scripts and their results, between the service and the python-runner
+spec:
+  accessModes: [ReadWriteMany]
+  resources:
+    requests:
+      storage: 5Gi

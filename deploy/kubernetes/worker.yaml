@@ -1,0 +1,106 @@
+# Background and scheduled reports (the shared queue) and the scheduler (one instance at a time holds it).
+# Not reachable from outside. It makes or updates the tables, so web pods wait for it (see web.yaml).
+apiVersion: v1
+kind: Service
+metadata:
+  name: analysis-worker          # only for the web pods' start check; the ingress never sends traffic here
+  labels:
+    app.kubernetes.io/name: analysis-worker
+spec:
+  selector:
+    app.kubernetes.io/name: analysis-worker
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: analysis-worker
+  labels:
+    app.kubernetes.io/name: analysis-worker
+    app.kubernetes.io/component: worker
+spec:
+  replicas: 1                    # more for many scheduled or background reports (Admin → Capacity)
+  strategy:
+    type: Recreate               # on an upgrade the old worker stops before the new one updates the tables
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: analysis-worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: analysis-worker
+        app.kubernetes.io/component: worker
+        analysis/uses-db: "true"
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 60      # a running report gets time to finish
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001                     # the image's "reporting" user
+        runAsGroup: 10001
+        fsGroup: 10001                       # the shared folders belong to this group
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: analysis
+          envFrom:
+            - configMapRef:
+                name: analysis-config
+            - secretRef:
+                name: analysis-secrets
+          env:
+            - name: REPORTING_ROLE
+              value: worker
+            - name: REPORTING_SCHEDULER
+              value: "on"
+            - name: REPORTING_STORAGE_URL
+              value: postgresql://reporting:$(STORAGE_DB_PASSWORD)@analysis-db:5432/reporting
+          ports:
+            - name: http
+              containerPort: 8000
+          startupProbe:                      # the first start makes the tables: give it up to 5 minutes
+            httpGet:
+              path: /ready
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+            periodSeconds: 10
+          livenessProbe:                     # the process answers at all (a database problem is not a reason to restart)
+            exec:
+              command: ["python", "-m", "backend.app.healthcheck"]
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 4
+          resources:
+            requests:
+              cpu: "1"
+              memory: 2Gi
+            limits:
+              memory: 8Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - { name: analytics, mountPath: /data/analytics }
+            - { name: exports, mountPath: /data/exports }
+            - { name: backups, mountPath: /data/backups }
+            - { name: pyjobs, mountPath: /data/pyjobs }
+      volumes:
+        - name: analytics
+          persistentVolumeClaim: { claimName: analysis-analytics }
+        - name: exports
+          persistentVolumeClaim: { claimName: analysis-exports }
+        - name: backups
+          persistentVolumeClaim: { claimName: analysis-backups }
+        - name: pyjobs
+          persistentVolumeClaim: { claimName: analysis-pyjobs }
