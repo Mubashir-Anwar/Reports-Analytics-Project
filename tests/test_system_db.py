@@ -29,7 +29,8 @@ from test_workspace_and_server import ADMIN, PUBLISHED, FakeMongoClient, login, 
 MONGO_URL = os.getenv("MONGO_TEST_URL", "")
 PG_URL = os.getenv("PG_TEST_URL", "")
 MYSQL_URL = os.getenv("MYSQL_TEST_URL", "")
-SHARED_SQL = {"mysql": MYSQL_URL, "sqlserver": os.getenv("MSSQL_TEST_URL", ""), "oracle": os.getenv("ORACLE_TEST_URL", "")}
+SHARED_SQL_ENV = {"mysql": "MYSQL_TEST_URL", "sqlserver": "MSSQL_TEST_URL", "oracle": "ORACLE_TEST_URL"}
+SHARED_SQL = {kind: os.getenv(env, "") for kind, env in SHARED_SQL_ENV.items()}
 
 
 def _forget():
@@ -81,7 +82,7 @@ def backend(request, tmp_path, monkeypatch):
     else:
         url = SHARED_SQL[kind]
         if not url:
-            pytest.skip(f"set the {kind} test URL to test it")
+            pytest.skip(f"set {SHARED_SQL_ENV[kind]} to test {kind}")
         monkeypatch.setenv("REPORTING_STORAGE", "sql")
         monkeypatch.setenv("REPORTING_STORAGE_URL", url)
 

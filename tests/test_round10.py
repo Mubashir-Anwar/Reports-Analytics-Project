@@ -134,11 +134,11 @@ from backend.app.analytics import pyscript, pysandbox  # noqa: E402
 def test_no_memory_limit_means_no_script(tmp_path, monkeypatch):
     (tmp_path / "job.json").write_text(json.dumps({"inputs": [], "maxRows": 10, "memoryMb": 512}), encoding="utf-8")
     (tmp_path / "script.py").write_text("result = [{'a': 1}]", encoding="utf-8")
-    monkeypatch.setattr(pysandbox, "limit_memory", lambda mb: "no memory limit (test)")
+    monkeypatch.setattr(pysandbox, "limit_memory", lambda *limits: "no memory limit (test)")
     monkeypatch.setattr(sys, "argv", ["pysandbox.py", str(tmp_path)])
     assert pysandbox.main() == 0
     report = json.loads((tmp_path / "result.json").read_text(encoding="utf-8"))
-    assert report["ok"] is False and "did not run" in report["error"] and "REPORTING_PYTHON_RUNNER=docker" in report["error"]
+    assert report["ok"] is False and "did not run" in report["error"] and "REPORTING_PYTHON_RUNNER=service" in report["error"]
     assert not (tmp_path / "out.ndjson").exists()
 
 
@@ -169,7 +169,7 @@ def test_scripts_in_a_container(tmp_path, monkeypatch):
         assert part in command, part
     assert "REPORTING_" not in command and "SECRET" not in command                # no setting of the service goes in
     monkeypatch.setenv("REPORTING_PYTHON_RUNNER", "elsewhere")
-    with pytest.raises(ValueError, match="process, docker, bwrap or off"):
+    with pytest.raises(ValueError, match="process, service, docker, bwrap or off"):
         pyscript.execute("result = df", frames, work)
 
 

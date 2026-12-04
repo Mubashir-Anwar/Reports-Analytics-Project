@@ -59,15 +59,30 @@ jobs:
       - run: pip install -r requirements-dev.txt -c constraints.txt
       - name: Lint (undefined/unused names, imports)
         run: ruff check .
-      - name: Tests
+      # docs/TESTING.md: the unit group needs no service; the integration group needs the databases above and fails
+      # (instead of skipping) when one is missing. A test that hangs longer than REPORTING_TEST_TIMEOUT prints every
+      # thread's stack and stops the run; each step records its slowest tests and a JUnit report.
+      - name: Unit tests (no database server)
+        timeout-minutes: 25
         shell: bash
-        run: |
-          set +e
-          pytest -q -rfE 2>&1 | tee pytest.log
-          status=${PIPESTATUS[0]}
-          # failures as annotations: visible on the run page and through the public API, without the log
-          grep -E "^(FAILED|ERROR) " pytest.log | head -30 | sed 's/^/::error title=pytest::/'
-          exit $status
+        env:
+          REPORTING_TEST_TIMEOUT: "300"
+        run: python tools/ci_pytest.py unit -m "not integration"
+      - name: Integration tests (PostgreSQL, MySQL, MongoDB)
+        if: success() || failure()
+        timeout-minutes: 20
+        shell: bash
+        env:
+          REPORTING_TEST_TIMEOUT: "300"
+          REPORTING_REQUIRE_TEST_DBS: PG,MYSQL,MONGO
+        run: python tools/ci_pytest.py integration -m integration
+      - name: Test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-reports
+          path: test-reports/
+          if-no-files-found: ignore
 
   system-db:
     name: System database on SQL Server and Oracle
@@ -106,13 +121,21 @@ jobs:
       # the exact versions the Docker image ships (constraints.txt): an update pull request is tested with its new versions
       - run: pip install -r requirements-dev.txt -c constraints.txt
       - name: Run the system database tests and upgrade rehearsals on SQL Server and Oracle
+        timeout-minutes: 20
         shell: bash
-        run: |
-          set +e
-          pytest -q -rfE tests/test_system_db.py tests/test_migration_recovery.py tests/test_regression_upgrade.py -k "sqlserver or oracle" 2>&1 | tee pytest.log
-          status=${PIPESTATUS[0]}
-          grep -E "^(FAILED|ERROR) " pytest.log | head -30 | sed 's/^/::error title=pytest::/'
-          exit $status
+        env:
+          REPORTING_TEST_TIMEOUT: "300"
+          REPORTING_REQUIRE_TEST_DBS: MSSQL,ORACLE
+        run: >-
+          python tools/ci_pytest.py system-db tests/test_system_db.py tests/test_migration_recovery.py
+          tests/test_regression_upgrade.py -k "sqlserver or oracle"
+      - name: Test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: system-db-test-reports
+          path: test-reports/
+          if-no-files-found: ignore
 
   frontend:
     name: Frontend build
