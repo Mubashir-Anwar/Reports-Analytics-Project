@@ -95,7 +95,7 @@ own admin exists). Every setting: [docs/SETTINGS.md](docs/SETTINGS.md).
 `--reload-dir backend` restarts the service only when its own code changes; without it, `--reload` also watches other
 copies of the project (git worktrees) and a restart cuts off a Preview or Run in progress.
 
-Frontend (React 19 + Vite; the build goes to `ui/app/`, which the service serves):
+Frontend (React 19 + Vite 8, see `frontend/package.json`; the build goes to `ui/app/`, which the service serves):
 
 ```bash
 cd frontend
