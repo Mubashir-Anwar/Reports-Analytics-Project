@@ -66,15 +66,19 @@ function AskAiPanel({ onClose }) {
       }));
       return note ? [...copy, { role: 'assistant', content: note, outcome: true }] : copy;
     });
-    if (!yes) { mark({ state: 'declined' }, `Not done (you said No): ${action.title}.`); return; }
+    // the answer goes in the audit trail too ("ai.proposal.yes" / "ai.proposal.no"), next to the change it caused
+    const record = (answer, outcome, message = '') => request('/api/ai/decision', { method: 'POST', body: { proposal: action.id, answer, outcome, message } }).catch(() => {});
+    if (!yes) { mark({ state: 'declined' }, `Not done (you said No): ${action.title}.`); record('no', 'declined'); return; }
     if (!/^\/api\//.test(action.path) || !['POST', 'PUT'].includes(action.method)) { mark({ state: 'failed', message: 'Not a change Ask AI may make' }); return; }
     mark({ state: 'sending' });
     try {
-      const result = await request(action.path, { method: action.method, body: action.body });
+      const result = await request(action.path, { method: action.method, body: action.body, headers: { 'X-AI-Proposal': action.id } });
       mark({ state: 'done', link: linkFor(action, result) }, `Done: ${action.title}.`);
+      record('yes', 'done');
       window.dispatchEvent(new CustomEvent('ask-ai-changed', { detail: { area: action.area } }));   // the page reloads its lists
     } catch (failure) {
       mark({ state: 'failed', message: failure.message }, `Failed: ${action.title}: ${failure.message}`);
+      record('yes', 'failed', failure.message);
     }
   };
 

@@ -157,6 +157,13 @@ REPORTING_PYTHON_DOCKER=docker
 # never answered from the cache (the key names the dataset's file). Measure with: python tools/analytics_benchmark.py
 ANALYTICS_QUERY_CACHE_SECONDS=300
 ANALYTICS_QUERY_CACHE_ENTRIES=200
+# Queries that run together in one instance; the rest wait their turn (up to ANALYTICS_QUERY_TIMEOUT_SECONDS, then
+# "the server is busy"). Also how many finished connections are kept for reuse. Empty = CPUs ÷ ANALYTICS_THREADS, at
+# least 2. See docs/ANALYTICS_BENCHMARK.md.
+ANALYTICS_QUERIES_AT_ONCE=
+# A dataset without a refresh schedule is shown as out of date after this many hours (0 = never). A scheduled dataset
+# is out of date when its last refresh failed or it missed two of its intervals plus 10 minutes.
+ANALYTICS_STALE_HOURS=0
 # Pipelines (the "Pipelines (ETL)" right): longest time one pipeline run may take.
 ANALYTICS_PIPELINE_TIMEOUT_SECONDS=900
 

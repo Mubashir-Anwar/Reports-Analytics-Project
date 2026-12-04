@@ -98,9 +98,16 @@ def list_datasets(ctx: Any, caller: Caller, args: dict[str, Any]) -> Any:
     search = str(args.get("search") or "").strip().lower()
     items = [{"datasetId": d["id"], "name": d.get("name"), "folder": d.get("folder") or "Analytics",
               "kind": d.get("sourceKind") or "query", "status": d.get("status") or "new", "rows": d.get("rowCount") or 0,
-              "refreshedAt": d.get("refreshedAt"), "columns": _columns(d), **({"sample": True} if d.get("sample") else {})}
+              "refreshedAt": d.get("refreshedAt"), "columns": _columns(d), **_freshness(d), **({"sample": True} if d.get("sample") else {})}
              for d in _datasets(caller) if not search or search in f"{d.get('name')} {d.get('folder')}".lower()]
     return {"datasets": items[:80], "total": len(items)}
+
+
+def _freshness(item: dict[str, Any]) -> dict[str, Any]:
+    """Out-of-date data is said, so the answer can warn: the same rule as the dashboard's "Data as of" line."""
+    from backend.app.analytics.refresher import freshness  # noqa: PLC0415
+    found = freshness(item)
+    return {"stale": True, "staleReason": found["staleReason"]} if found.get("stale") else {"stale": False}
 
 
 def dataset_rows(ctx: Any, caller: Caller, args: dict[str, Any]) -> Any:
@@ -108,7 +115,7 @@ def dataset_rows(ctx: Any, caller: Caller, args: dict[str, Any]) -> Any:
     item = _dataset(caller, args.get("datasetId"))
     with ctx.run_gate.slot(f"ai:{caller.name}"):
         found = engine.sample(item, _int(args.get("limit"), 20, 1, MAX_ROWS))
-    return {"datasetId": item["id"], "name": item.get("name"), **found}
+    return {"datasetId": item["id"], "name": item.get("name"), "refreshedAt": item.get("refreshedAt"), **_freshness(item), **found}
 
 
 def _by_id(caller: Caller, visual: dict[str, Any]) -> None:

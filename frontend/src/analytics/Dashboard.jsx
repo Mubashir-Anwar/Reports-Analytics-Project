@@ -7,7 +7,7 @@ import { drillFromHash } from './links.js';
 import { bi, newTileId, tileQuery, tileReady } from './api.js';
 import FilterPane, { keepPane, paneFilters, readPane } from './FilterPane.jsx';
 import Visual from './Visual.jsx';
-import { PathChooser, TileInfo } from './MultiSource.jsx';
+import { DataAge, PathChooser, TileInfo } from './MultiSource.jsx';
 import VisualEditor, { TypeIcon, VISUAL_TYPES } from './VisualEditor.jsx';
 import { useShortcuts } from '../shared/shortcuts.jsx';
 
@@ -310,6 +310,7 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
             <input className="dash-name" value={draft.name} maxLength={120} aria-label="Dashboard name" onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
           ) : <h1>{saved.name}</h1>}
           {!editing && saved.description && <p className="muted">{saved.description}</p>}
+          {!editing && <DataAge results={results} />}
           {editing && <input className="dash-desc" value={draft.description || ''} maxLength={500} placeholder="Description (optional)" aria-label="Description" onChange={(e) => setDraft({ ...draft, description: e.target.value })} />}
         </div>
         <div className="row">

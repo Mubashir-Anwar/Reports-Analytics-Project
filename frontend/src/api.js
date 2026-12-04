@@ -3,8 +3,8 @@
 import { goSignIn, reach } from './shared/session.js';
 import { downloadLater, trackDownload } from './shared/downloads.js';
 
-export async function request(path, { method = 'GET', body, raw = false } = {}) {
-  const headers = {};
+export async function request(path, { method = 'GET', body, raw = false, headers: extraHeaders = {} } = {}) {
+  const headers = { ...extraHeaders };
   // Signed-in writes must be JSON (a cross-site form cannot send that), so DELETE/POST without a body send {}.
   const send = body === undefined && method !== 'GET' ? {} : body;
   if (send !== undefined) headers['Content-Type'] = 'application/json';

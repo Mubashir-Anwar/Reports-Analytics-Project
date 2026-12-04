@@ -81,7 +81,7 @@ from backend.app.analytics import (
     settings,
     store,
 )
-from backend.app.analytics.refresher import next_refresh
+from backend.app.analytics.refresher import freshness, next_refresh
 from backend.app.connectors.errors import ConnectorQueryError, MongoReadAccessError
 from backend.app.connectors.profiles import profiles_in
 from backend.app.importers import supported
@@ -162,7 +162,8 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
     def audit(request: Request, session: dict[str, Any], action: str, target: str, details: Any = None) -> None:
         try:
             from backend.app.db import get_records  # noqa: PLC0415
-            get_records().audit(action, actor=session["username"], actor_type="user", target=target, details=details,
+            from backend.app.services.records import with_ai_proposal  # noqa: PLC0415
+            get_records().audit(action, actor=session["username"], actor_type="user", target=target, details=with_ai_proposal(request, details),
                                 client_ip=client_address(request))
         except Exception:  # noqa: BLE001 - the change is made; the audit trail reports its own problems
             LOG.exception("Audit event %s could not be written", action)
@@ -294,7 +295,8 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         else:
             label, db_type = "Data in the file (no data adapter here)" if item.get("file") else "No data adapter", ""
         return {"dataset": item["id"], "name": item.get("name"), "adapter": label, "type": db_type, "status": item.get("status") or "new",
-                "refreshedAt": item.get("refreshedAt"), "lastError": (item.get("lastError") or "")[:300]}
+                "refreshedAt": item.get("refreshedAt"), "lastError": (item.get("lastError") or "")[:300],
+                "refreshEveryMinutes": int(item.get("refreshEveryMinutes") or 0), **freshness(item)}
 
     def with_sources(result: dict[str, Any], visual: dict[str, Any], adapters: dict[str, Any] | None = None) -> dict[str, Any]:
         adapters = adapters if adapters is not None else {item["id"]: item for item in profiles_in("analytics")}

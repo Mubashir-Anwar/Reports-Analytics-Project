@@ -52,7 +52,8 @@ def test_single_dataset_unchanged_and_cross_adapter_join(model):
     assert [s["toDataset"] for s in joined["path"]] == [ids["mongo_customers"]] and joined["path"][0]["cardinality"] == "many-to-one"
     assert [s["dataset"] for s in joined["sources"]] == [ids["sql_orders"], ids["mongo_customers"]]
     for source in joined["sources"]:              # name and type only: never an address or a password
-        assert set(source) == {"dataset", "name", "adapter", "type", "status", "refreshedAt", "lastError"}
+        assert set(source) == {"dataset", "name", "adapter", "type", "status", "refreshedAt", "lastError", "refreshEveryMinutes",
+                               "stale", "staleReason"}
 
 
 # 2: relationships are created, edited, deactivated, deleted and persisted

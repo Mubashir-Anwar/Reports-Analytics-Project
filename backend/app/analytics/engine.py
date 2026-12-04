@@ -406,7 +406,28 @@ def compile_query(visual: dict[str, Any], extra_filters: list[dict[str, Any]] | 
     return sql, params, out_columns, ignored
 
 
+_GATE: threading.BoundedSemaphore | None = None
+_GATE_SIZE = 0
+_GATE_LOCK = threading.Lock()
+
+
+def _gate() -> threading.BoundedSemaphore:
+    """At most ANALYTICS_QUERIES_AT_ONCE queries run at the same time in this process; the others wait their turn.
+    Without it, 50 people opening dashboards start 50 queries of ANALYTICS_THREADS threads each on a few CPUs: every
+    one gets slower and the server does less in total (measured: tools/analytics_benchmark.py, docs/ANALYTICS_BENCHMARK.md)."""
+    global _GATE, _GATE_SIZE
+    size = settings.queries_at_once()
+    with _GATE_LOCK:
+        if _GATE is None or _GATE_SIZE != size:
+            _GATE, _GATE_SIZE = threading.BoundedSemaphore(size), size
+        return _GATE
+
+
 def _execute(con: Any, sql: str, params: list[Any]) -> list[tuple]:
+    gate = _gate()
+    if not gate.acquire(timeout=settings.query_timeout_seconds()):
+        raise QueryTimeout(f"The server is busy: {settings.queries_at_once()} queries are running and this one waited "
+                           f"{settings.query_timeout_seconds()} s for its turn (ANALYTICS_QUERIES_AT_ONCE); try again")
     timer = threading.Timer(settings.query_timeout_seconds(), con.interrupt)
     timer.start()
     try:
@@ -417,6 +438,7 @@ def _execute(con: Any, sql: str, params: list[Any]) -> list[tuple]:
         raise
     finally:
         timer.cancel()
+        gate.release()
 
 
 CACHE_MAX_ROWS = 20_000
@@ -541,15 +563,56 @@ def preview(visual: dict[str, Any], sample_rows: int = 5, limit: int = 50) -> di
     }
 
 
+_POOL: list[tuple[tuple[str, int], Any]] = []
+_POOL_LOCK = threading.Lock()
+
+
+def _borrow() -> Any:
+    """A DuckDB connection: a kept one when there is one (opening one costs tens of ms), else a new one."""
+    key = (settings.memory_limit(), settings.threads())
+    stale = []
+    found = None
+    with _POOL_LOCK:
+        while _POOL and found is None:
+            kept_key, connection = _POOL.pop()
+            if kept_key == key:
+                found = connection
+            else:
+                stale.append(connection)             # the memory or thread setting changed
+    for connection in stale:
+        connection.close()
+    return found if found is not None else importer.connect()
+
+
+def _give_back(connection: Any, healthy: bool) -> None:
+    """Keep a connection for the next request (up to ANALYTICS_QUERIES_AT_ONCE idle ones), or close it. A connection
+    whose query was stopped or failed in an unexpected way is closed, never handed to another request."""
+    if healthy:
+        with _POOL_LOCK:
+            if len(_POOL) < settings.queries_at_once():
+                _POOL.append(((settings.memory_limit(), settings.threads()), connection))
+                return
+    connection.close()
+
+
+def close_pool() -> None:
+    with _POOL_LOCK:
+        kept = [connection for _, connection in _POOL]
+        _POOL.clear()
+    for connection in kept:
+        connection.close()
+
+
 def run(visuals: list[dict[str, Any]], dashboard_filters: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     """Answer several visuals with one DuckDB connection (a dashboard asks for all its visuals at once).
     A visual that fails gets {"error": "…"}; the others still get their rows."""
     results = []
     opened: list[Any] = []
+    healthy = [True]
 
-    def con() -> Any:               # opened at the first visual the cache cannot answer
+    def con() -> Any:               # taken at the first visual the cache cannot answer
         if not opened:
-            opened.append(importer.connect())
+            opened.append(_borrow())
         return opened[0]
     try:
         for visual in visuals:
@@ -562,10 +625,15 @@ def run(visuals: list[dict[str, Any]], dashboard_filters: list[dict[str, Any]] |
             except AmbiguousPath as exc:
                 results.append({"error": str(exc), "ambiguous": {"dataset": exc.dataset, "options": exc.options}})
                 continue
-            except (QueryError, QueryTimeout) as exc:
+            except QueryError as exc:
+                results.append({"error": str(exc)})
+                continue
+            except QueryTimeout as exc:
+                healthy[0] = False                   # interrupted: not handed to another request
                 results.append({"error": str(exc)})
                 continue
             except Exception as exc:  # noqa: BLE001
+                healthy[0] = False
                 message = str(exc).split("\n")[0][:300]
                 results.append({"error": f"The query could not run: {message}"})
                 continue
@@ -580,7 +648,7 @@ def run(visuals: list[dict[str, Any]], dashboard_filters: list[dict[str, Any]] |
                             **({"cached": True} if cached else {}), **joined})
     finally:
         for connection in opened:
-            connection.close()
+            _give_back(connection, healthy[0])
     return results
 
 

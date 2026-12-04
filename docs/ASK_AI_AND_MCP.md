@@ -51,6 +51,11 @@ so the next question knows what was done.
 | propose_background_run | Report Server | Makes a report's file in the background (under Server → Runs) |
 | propose_schedule_on_off, propose_run_schedule | Report Server (designer or administrator account) | Pauses / turns on a schedule, or runs it now |
 
+The audit trail ties the three steps together with the proposal's id: `ai.ask` lists the proposals made,
+`ai.proposal.yes` / `ai.proposal.no` records the person's answer, and the change's own event carries `aiProposal`.
+Who sees which data, what is sent to the model server, and how to follow a change are explained for administrators
+in [AI_AND_DATA_ACCESS.md](AI_AND_DATA_ACCESS.md).
+
 At most 5 changes are proposed per question. Proposals are never offered to API keys or the MCP server below:
 there is nobody there to press Yes.
 
