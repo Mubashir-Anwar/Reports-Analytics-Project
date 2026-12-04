@@ -1,4 +1,4 @@
-// A dashboard inside another website (/embed/view?token=…#refresh=60&theme=dark), framed by <mrs-dashboard>
+// A dashboard inside another website (/embed/view?token=…#refresh=60&theme=dark&style=studio), framed by <mrs-dashboard>
 // (ui/embed/sdk.js) or an iframe. Talks to this server with the embed token only; no cookies.
 import { StrictMode, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -15,6 +15,14 @@ const refreshSeconds = seconds > 0 ? Math.max(10, Math.min(86_400, seconds)) : 0
 const theme = options.get('theme') || 'light';
 const dark = theme === 'dark' || (theme === 'auto' && window.matchMedia?.('(prefers-color-scheme: dark)').matches);
 document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+// the page style: #style=studio|bold|pixelfx from the website, else the admin's default for everyone (not the visitor's own)
+const STYLE_IDS = ['pixelfx', 'studio', 'bold'];
+const askedStyle = options.get('style');
+if (STYLE_IDS.includes(askedStyle)) document.documentElement.dataset.style = askedStyle;
+else {
+  fetch('/api/branding', { credentials: 'omit' }).then((r) => (r.ok ? r.json() : null))
+    .then((brand) => { if (STYLE_IDS.includes(brand?.style)) document.documentElement.dataset.style = brand.style; }).catch(() => {});
+}
 
 let hostOrigin = '*';
 try { if (document.referrer) hostOrigin = new URL(document.referrer).origin; } catch { hostOrigin = '*'; }

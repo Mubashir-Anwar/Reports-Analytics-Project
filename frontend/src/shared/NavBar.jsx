@@ -7,6 +7,7 @@ import { signOut, useMe } from './session.js';
 import AccountDialog from './AccountDialog.jsx';
 import MyApiKeysDialog from './MyApiKeysDialog.jsx';
 import ThemeMenu, { useLook } from './ThemeMenu.jsx';
+import StyleMenu from './StyleMenu.jsx';
 import TeamBar from './TeamBar.jsx';
 import AskAi from './AskAi.jsx';
 import { SetupAdminChip } from './SetupAdmin.jsx';
@@ -153,7 +154,7 @@ export default function NavBar({ current, context, children }) {
   const later = (value, wait) => { window.clearTimeout(timer.current); timer.current = window.setTimeout(() => setWide(value), wait); };
   useEffect(() => () => window.clearTimeout(timer.current), []);
   const bar = useRef(null);
-  // A menu of the bar (account, theme) keeps it open; so does the keyboard focus anywhere in it.
+  // A menu of the bar (account, style, theme) keeps it open; so does the keyboard focus anywhere in it.
   const stayOpen = () => Boolean(bar.current?.querySelector('[aria-expanded="true"]')) || bar.current?.contains(document.activeElement);
   const me = useMe();
   const brand = useBrand();
@@ -184,6 +185,7 @@ export default function NavBar({ current, context, children }) {
         {me?.temporary && <SetupAdminChip me={me} />}
         {me && <TeamBar app={here?.icon || 'server'} />}
         <AskAi me={me} />{/* after Team chat: that one grows when the bar opens, and nothing may move under the mouse */}
+        <StyleMenu />
         <DayNight />
         <ThemeMenu />
         <UserMenu me={me} />

@@ -225,7 +225,7 @@ Python `eval`, and unknown methods are errors.
 One Vite build (`cd frontend && npm run build` → `ui/app/`) with several pages. They share:
 - `portal/Shell.jsx`: the page frame, notices and dates;
 - `shared/`: the NavBar with day/night, themes, folders, data-source forms, the team bar, shortcuts and the
-  PixelFX look;
+  page styles: PixelFX, Studio and Bold (`ui-styles.css`, `StyleMenu.jsx`; `html[data-style]` from `ui/brand/theme.js`);
 - `api.js`: the fetch helper (sign-in cookie).
 
 | Page | Folder | Main files |

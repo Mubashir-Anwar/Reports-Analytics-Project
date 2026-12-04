@@ -1,7 +1,10 @@
 /* The look of every page: mode (system / light / dark), accent colour, top bar (dark or in the accent colour),
    high contrast and density, plus named presets. Kept per browser (localStorage "reporting-look").
    A plain script on purpose: the Run reports page loads it in <head> (no flash of the wrong theme) and the React
-   pages import it. It sets attributes on <html>; the colours are in theme.css (React). */
+   pages import it. It sets attributes on <html>; the colours are in theme.css (React).
+   The page style (PixelFX, Studio, Bold: html[data-style]) is a separate choice that follows the user: their own
+   choice is kept on the server (/api/server/me/style) and here ("reporting-style"); without one, the admin's default
+   (/api/branding → "style", kept here as "reporting-style-default") applies. Day / night works with every style. */
 (function () {
   var KEY = 'reporting-look';
   var OLD_KEY = 'reporting-theme';
@@ -26,6 +29,13 @@
     { id: 'contrast', label: 'High contrast', text: 'Dark, strongest lines and text', look: { mode: 'dark', accent: 'indigo', bar: 'dark', contrast: 'high' } },
     { id: 'system', label: 'Follow my computer', text: 'Light or dark like Windows / macOS', look: { mode: 'system', accent: 'indigo', bar: 'dark', contrast: 'normal' } },
   ];
+  var STYLES = [
+    { id: 'pixelfx', label: 'PixelFX', text: 'Crisp pixels, hard shadows, mono labels' },
+    { id: 'studio', label: 'Studio', text: 'Clean, light and calm with one strong accent' },
+    { id: 'bold', label: 'Bold', text: 'Heavy type, big round cards, bright flat colours' },
+  ];
+  var STYLE_KEY = 'reporting-style';
+  var STYLE_DEFAULT_KEY = 'reporting-style-default';
   var DEFAULT = { mode: 'light', accent: 'bright', bar: 'dark', contrast: 'normal', density: 'comfortable' };
   var MODES = ['system', 'light', 'dark'];
 
@@ -61,6 +71,33 @@
     return look;
   }
 
+  function knownStyle(id) { return STYLES.some(function (s) { return s.id === id; }) ? id : ''; }
+  function get(key) { try { return localStorage.getItem(key) || ''; } catch (e) { return ''; } }
+  function put(key, value) { try { if (value) localStorage.setItem(key, value); else localStorage.removeItem(key); } catch (e) { /* ignore */ } }
+
+  /** { style: what the page shows, own: the user's choice ('' = the default), fallback: the admin's default } */
+  function readStyle() {
+    var own = knownStyle(get(STYLE_KEY));
+    var fallback = knownStyle(get(STYLE_DEFAULT_KEY)) || 'pixelfx';
+    return { style: own || fallback, own: own, fallback: fallback };
+  }
+  function applyStyle() {
+    var now = readStyle();
+    document.documentElement.setAttribute('data-style', now.style);
+    return now;
+  }
+  var styleListeners = [];
+  function styleChanged() { var now = applyStyle(); styleListeners.forEach(function (l) { l(now); }); return now; }
+  /** The user picked a style ('' = back to the admin's default). Only this browser; the page also tells the server. */
+  function saveStyle(id) { put(STYLE_KEY, knownStyle(id)); return styleChanged(); }
+  /** What the server says: the admin's default (/api/branding) and, once signed in, the user's own (/api/server/me). */
+  function syncStyle(info) {
+    info = info || {};
+    if ('defaultStyle' in info && knownStyle(info.defaultStyle)) put(STYLE_DEFAULT_KEY, info.defaultStyle);
+    if ('own' in info) put(STYLE_KEY, knownStyle(info.own));
+    return styleChanged();
+  }
+
   var listeners = [];
   function save(change) {
     var look = clean(Object.assign({}, read(), change || {}));
@@ -84,11 +121,17 @@
     return mode === 'dark' || (mode === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
   }
 
-  window.addEventListener('storage', function (event) { if (event.key === KEY) { var look = apply(); listeners.forEach(function (l) { l(look); }); } });
+  window.addEventListener('storage', function (event) {
+    if (event.key === KEY) { var look = apply(); listeners.forEach(function (l) { l(look); }); }
+    if (event.key === STYLE_KEY || event.key === STYLE_DEFAULT_KEY) styleChanged();
+  });
 
   window.ReportingLook = {
     ACCENTS: ACCENTS, PRESETS: PRESETS, MODES: MODES, read: read, apply: apply, save: save, presetOf: presetOf, isDark: isDark,
     subscribe: function (listener) { listeners.push(listener); return function () { listeners = listeners.filter(function (l) { return l !== listener; }); }; },
+    STYLES: STYLES, readStyle: readStyle, saveStyle: saveStyle, syncStyle: syncStyle,
+    subscribeStyle: function (listener) { styleListeners.push(listener); return function () { styleListeners = styleListeners.filter(function (l) { return l !== listener; }); }; },
   };
   apply();
+  applyStyle();
 }());

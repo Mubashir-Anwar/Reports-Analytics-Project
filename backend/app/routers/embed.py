@@ -26,6 +26,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 from pymongo.errors import PyMongoError
 
+from backend.app import ui_style
 from backend.app.analytics import bundle, store as analytics_store
 from backend.app.connectors.errors import ConnectorQueryError, MongoReadAccessError
 from backend.app.connectors.mongo_fallback import _row_value
@@ -45,8 +46,9 @@ def _frame_policy(origins: list[str]) -> str:
 
 
 def _page(title: str, body: str, origins: list[str], status: int = 200) -> HTMLResponse:
+    style = ui_style.default_style()             # the admin's default page style (viewer.css has Studio and Bold too)
     return HTMLResponse(
-        "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+        f"<!doctype html><html lang='en' data-style='{style}'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         f"<title>{html.escape(title)}</title><link rel='stylesheet' href='/assets/embed/viewer.css'></head>"
         f"<body>{body}<script src='/assets/embed/viewer.js' defer></script></body></html>",
         status_code=status, headers={"Content-Security-Policy": _frame_policy(origins), "Cache-Control": "no-store",
