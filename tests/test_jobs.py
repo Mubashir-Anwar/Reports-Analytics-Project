@@ -135,7 +135,7 @@ def test_background_runs_and_who_sees_what(client, monkeypatch):
     assert client.get(f"/api/server/runs/{run_id}/file").content.startswith(b"%PDF")
     assert client.post("/api/server/reports/NOPE/background", json={}).status_code == 404
     # cookie writes must be JSON (no cross-site form posts)
-    assert client.post("/api/server/reports/R1/background", data="format=pdf", headers={"Content-Type": "application/x-www-form-urlencoded"}).status_code == 415
+    assert client.post("/api/server/reports/R1/background", content="format=pdf", headers={"Content-Type": "application/x-www-form-urlencoded"}).status_code == 415
 
     client.post("/api/server/logout", json={})
     assert login(client, "viewer2", "Passw0rd-long-enough").status_code == 200
