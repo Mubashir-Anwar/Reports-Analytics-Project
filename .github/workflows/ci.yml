@@ -43,10 +43,10 @@ jobs:
       MYSQL_TEST_URL: mysql://reporting_test:reporting_test@127.0.0.1:3306/reporting_test
       MONGO_TEST_URL: mongodb://127.0.0.1:27017
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0  # the whole history, for the key scan below
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip
@@ -95,8 +95,8 @@ jobs:
       MSSQL_TEST_URL: sqlserver://sa:Reporting_Test_123@127.0.0.1:1433/master
       ORACLE_TEST_URL: oracle://reporting_test:reporting_test@127.0.0.1:1521/?service_name=FREEPDB1
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip
@@ -121,8 +121,8 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: "22"
           cache: npm
@@ -134,8 +134,8 @@ jobs:
     name: Frontend behaviour (browser tests)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip
@@ -143,7 +143,7 @@ jobs:
             requirements.txt
             constraints.txt
       - run: pip install -r requirements.txt -c constraints.txt
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: "22"
           cache: npm
@@ -159,7 +159,7 @@ jobs:
           npm run test:browser
       - name: Screenshots of failed browser tests
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: browser-test-screenshots
           path: frontend/tests/browser/output/
@@ -170,7 +170,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [backend, frontend, system-db, browser]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Build the image (not pushed)
         run: docker build -t mongo-reporting:ci .
       - name: Start it and wait for an HTTP answer
