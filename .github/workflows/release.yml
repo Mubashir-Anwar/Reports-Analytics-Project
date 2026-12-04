@@ -37,7 +37,7 @@ jobs:
       MONGO_TEST_URL: mongodb://127.0.0.1:27017
       PG_TEST_URL: postgresql://reporting_test:reporting_test@127.0.0.1:5432/reporting_test
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
@@ -59,7 +59,7 @@ jobs:
     name: Performance baselines (big exports, runs at once)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
