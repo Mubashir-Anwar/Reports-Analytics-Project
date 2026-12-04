@@ -145,7 +145,7 @@ jobs:
         working-directory: frontend
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v6
         with:
           node-version: "22"
           cache: npm
@@ -166,7 +166,7 @@ jobs:
             requirements.txt
             constraints.txt
       - run: pip install -r requirements.txt -c constraints.txt
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v6
         with:
           node-version: "22"
           cache: npm
