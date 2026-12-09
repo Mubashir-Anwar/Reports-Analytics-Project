@@ -12,7 +12,7 @@ import SetupForm from './SetupForm.jsx';
 import DatasetQueryDialog from './DatasetQueryDialog.jsx';
 import SourceView from './SourceView.jsx';
 import ErrorDialog from './ErrorDialog.jsx';
-import { checkSetup, explainWarning } from './errorHelp.js';
+import { PLACES, checkSetup, explainWarning } from './errorHelp.js';
 import { knownFields } from './fieldCheck.js';
 import { setTeamPlace } from './shared/TeamBar.jsx';
 import TableEditor from './TableEditor.jsx';
@@ -617,7 +617,7 @@ export default function App() {
         dispatch({ type: 'REPORT', patch: { parameters: [...parameters, { name, type: 'string', label: name, required: false }] } });
       }
       setQueryTab(null); setTab('setup');
-      notify(`Parameter ${name} added (text, not required) — set its type in Setup → 5 Parameters if it is a date or number, then Run again.`, 'ok');
+      notify(`Parameter ${name} added (text, not required) — set its type in ${PLACES.parameters} if it is a date or number, then Run again.`, 'ok');
     } else if (id.startsWith('make-optional:')) {
       const names = id.slice('make-optional:'.length).split(',').map((n) => n.trim());
       const { parameters } = stateRef.current.report;
@@ -874,7 +874,7 @@ function ImportDialog({ info, onGo, onClose }) {
         <h3>JRXML imported</h3>
         <p><b>{info.name}</b> — {info.parameters} parameters, {info.columns} fields.</p>
         <ol className="import-next">
-          <li>Choose the data adapter{info.hints?.dataAdapter ? <> (in the file it was <code>{info.hints.dataAdapter}</code>)</> : null}: <button type="button" className="linkish" onClick={() => onGo({ target: 'adapter', note: 'Choose the data adapter this report reads from.' })}>Setup → Data adapter</button></li>
+          <li>Choose the data adapter{info.hints?.dataAdapter ? <> (in the file it was <code>{info.hints.dataAdapter}</code>)</> : null}: <button type="button" className="linkish" onClick={() => onGo({ target: 'adapter', note: 'Choose the data adapter this report reads from.' })}>{PLACES.adapter}</button></li>
           {items.length > 0 && <li>{todo ? `Fix the ${todo} thing${todo > 1 ? 's' : ''} marked “To do” below` : 'Look at the items below'} (each has a Go there button).</li>}
           <li>Preview it, then Save.</li>
         </ol>

@@ -1,7 +1,7 @@
 // A popup for errors: what went wrong, WHERE to fix it (tab → section → field / line), the steps, a "Go there" button
 // that opens the place and highlights it, and every other problem the designer can see in the report.
 import { useEffect, useRef } from 'react';
-import { explainError } from './errorHelp.js';
+import { PLACES, explainError } from './errorHelp.js';
 
 export default function ErrorDialog({ message, problems = [], onAction, onGo, onClose }) {
   const info = explainError(message);
@@ -53,7 +53,7 @@ export default function ErrorDialog({ message, problems = [], onAction, onGo, on
         )}
         {nothingKnown && !others.length && (
           <div className="error-hint"><b>How to fix it</b><p>{info.hint}</p>
-            <ol className="error-steps"><li>Check Setup → 2: the data adapter, the query (press Read fields) and the Fields.</li><li>Check Setup → 3: every $P&#123;…&#125; of the query is a parameter.</li><li>Then check the Design tab: every $F&#123;…&#125; is one of the Fields.</li></ol>
+            <ol className="error-steps"><li>Check {PLACES.data}: the data adapter and the query, then {PLACES.fields} (press Read fields).</li><li>Check {PLACES.parameters}: every $P&#123;…&#125; of the query is a parameter.</li><li>Then check the Design tab: every $F&#123;…&#125; is one of the Fields.</li></ol>
           </div>
         )}
 

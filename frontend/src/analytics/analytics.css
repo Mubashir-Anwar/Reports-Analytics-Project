@@ -783,7 +783,7 @@ html:has(.dash.dash-full.in-window) { overflow: hidden; }
 .bi-side-toggle { position: absolute; top: 12px; z-index: 21; width: 18px; height: 40px; margin-left: -1px; padding: 0; border: 1px solid var(--line); border-left: 0;
   border-radius: 0 8px 8px 0; background: var(--panel); color: var(--muted); font: 700 14px/1 inherit; cursor: pointer; box-shadow: var(--shadow); }
 .bi-side-toggle:hover, .bi-side-toggle:focus-visible { color: var(--accent); border-color: var(--accent); }
-.bi.side-hidden { grid-template-columns: 0 minmax(0, 1fr); }
+.bi.side-hidden { grid-template-columns: minmax(0, 1fr); }   /* the hidden list leaves the grid: the work takes the one column */
 .bi.side-hidden > .bi-side { display: none; }
 
 /* ---------------------------------------------------------------- edit pane tabs: Build / Format / Theme */

@@ -127,7 +127,7 @@ export default function DataStart({ report, dispatch, notify, onNext, onClose })
           <button type="button" className="ds-x" onClick={onClose} title="Close (Esc): choose the adapter later in Setup" aria-label="Close">✕</button>
           <p className="ds-kicker">Step 1 of 5 · Data adapter</p>
           <h2>Where does the data live?</h2>
-          <p className="muted">Use a data adapter of the Designer, or connect a new database. You can change it later in Setup → Data adapter.</p>
+          <p className="muted">Use a data adapter of the Designer, or connect a new database. You can change it later in Setup → Data &amp; query.</p>
         </header>
 
         <div className="ds-split">
@@ -237,7 +237,7 @@ export default function DataStart({ report, dispatch, notify, onNext, onClose })
         {more && <AdapterWizard area="designer" folders={folders} existingIds={(adapters || []).map((a) => a.id)} notify={notify}
           onClose={() => setMore(false)} onSaved={(saved) => { setMore(false); load(); use({ id: saved.id, name: saved.name, type: saved.type }); }} />}
         <footer className="ds-foot">
-          <button type="button" className="btn" onClick={onNext} disabled={Boolean(busy)} title="Go on without an adapter: choose it later in Setup → Data adapter">Skip for now</button>
+          <button type="button" className="btn" onClick={onNext} disabled={Boolean(busy)} title="Go on without an adapter: choose it later in Setup → Data & query">Skip for now</button>
           {pickedAdapter && <button type="button" className="btn" disabled={Boolean(busy) || pickedAdapter.configured === false} onClick={() => use(pickedAdapter)}>Use “{pickedAdapter.name}” →</button>}
           <button type="button" className="ds-go" disabled={!canSave} onClick={save} title={canSave ? 'Save the new adapter, use it for this report, then choose the layout' : 'Fill in the name and the connection first'}>
             {busy === 'save' ? 'Saving…' : 'Save, then fields and layout →'}

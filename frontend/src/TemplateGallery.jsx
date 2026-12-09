@@ -450,7 +450,7 @@ export default function TemplateGallery({ report, design, onApply, onClose, onIm
             <b>Have your own design?</b> Import a PDF, Word, Illustrator file or a scan and it is rebuilt here, ready for fields →
           </button>
         )}
-        {missingFields && <p className="err">The table layout needs the fields: Setup → Read fields first.</p>}
+        {missingFields && <p className="err">The table layout needs the fields: press Read fields in Setup → 4 Fields first.</p>}
         {problem && <p className="err" role="alert">{problem}</p>}
         <div className="row lg-foot">
           <small className="muted lg-keys"><kbd>←</kbd><kbd>→</kbd> choose · <kbd>Enter</kbd> use · <kbd>/</kbd> search · <kbd>Esc</kbd> close</small>
