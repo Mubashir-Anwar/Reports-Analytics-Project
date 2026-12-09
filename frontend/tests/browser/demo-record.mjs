@@ -33,6 +33,8 @@ const CURSOR = `(() => {
   const quiet = document.createElement('style');
   quiet.textContent = '.tm-toast.info { display: none !important; }';
   document.head.appendChild(quiet);
+  // headless Chrome resizes its window for the browser's own full screen; the app's full screen (bar hidden) is what is shown
+  document.documentElement.requestFullscreen = () => Promise.reject(new Error('not in the recording'));
   return true;
 })()`;
 
@@ -110,19 +112,24 @@ const browser = await launch();
 const { boss, dina, sam } = service.accounts;
 try {
   await scene(browser, service, '01-home', 'Home and the look', boss, '/home', async (page, say) => {
-    await say('Home: quick actions to every part of the product, for the rights this account has.', 3000);
+    await say('Home: your parts, what changed lately and quick actions, on one screen with no scrolling.', 3200);
+    await pointAt(page, '.hm-part');
+    await say('Each part shows its own numbers and its data sources, with a link straight in.', 2800);
+    await pointAt(page, '.hm-side');
+    await say('On the right: your report runs this week and your latest activity.', 2600);
     await pointAt(page, '.fx-nav');
     await say('The navigation bar opens on hover: Designer, Server, Query, Analytics and Admin.');
     await openStyles(page);
-    await say('Style: every person picks their own look. PixelFX, Studio or Bold.', 2400);
+    await say('Look: one menu for the style and the theme. Unikrew is the default style.', 2800);
     await tap(page, '.st-panel [data-style-id="studio"]');
-    await say('Studio: calm and professional. The choice is saved for this account.', 2600);
+    await say('Studio: calm and professional. The choice is saved for this account.', 2400);
     await openStyles(page);
     await tap(page, '.st-panel [data-style-id="bold"]');
-    await say('Bold: high contrast and loud. It applies on every page.', 2600);
+    await say('Bold: high contrast and loud. PixelFX is there too.', 2400);
     await openStyles(page);
-    await tap(page, '.st-panel [data-style-id="pixelfx"]');
-    await say('Back to PixelFX, the default look.', 1800);
+    await tap(page, '.st-panel [data-style-id="unikrew"]');
+    await pointAt(page, '.lk-panel');
+    await say('Under the styles: theme, light or dark, accent colour and spacing. They work with every style.', 3000);
     await page.press('Escape').catch(() => {});
   });
 
@@ -133,6 +140,7 @@ try {
     await tap(page, '[role=menuitem]', 'Layouts');
     await page.waitFor(`document.querySelectorAll('.lg-card').length >= 15`, { what: 'the layouts' });
     await say('Layouts: ready-made pages, each drawn as a small preview.', 2600);
+    await say('Keys work as soon as the gallery opens: arrows move, / searches, Enter opens, Esc closes.', 3000);
     await tap(page, '.lg-tabs button', 'Letters');
     await tap(page, '.lg-card', 'Offer letter');
     await say('Pick one, for example an offer letter.', 1600);
@@ -150,6 +158,21 @@ try {
     await tap(page, '.zoom-pill .zp-pct');
     await page.eval(`document.querySelector('.canvas-scroll').scrollTo({ top: 99999, behavior: 'smooth' })`);
     await say('Scrolled to the end, the last line of the page stays above the bar.', 2600);
+    await pointAt(page, '.side-resizer');
+    await say('The side panels have a grip: drag it, or focus it and use the arrow keys.', 2800);
+    await tap(page, '[role=tab]', 'Setup');
+    await sleep(900);
+    await say('Setup in order: report details, parameters, the data adapter and query, fields, then the layout.', 3200);
+    await tap(page, 'button', '2. Parameters').catch(() => {});
+    await sleep(700);
+    await pointAt(page, '[data-guide="parameters"]');
+    await say('Dates: the start is 00:00, the end takes the whole day (or until now, for today), and the end is never before the start.', 3600);
+    await pointAt(page, '.fx-full-btn');   // fixed in the corner: no offsetParent, so click it from the page
+    await page.eval(`document.querySelector('.fx-full-btn').click()`);
+    await sleep(500);
+    await say('Full screen hides the navigation bar. Press Esc to come back.', 2600);
+    await page.press('Escape').catch(() => {});
+    await sleep(600);
   });
 
   await scene(browser, service, '03-server', 'Report Server: run a report', sam, '/server', async (page, say) => {
@@ -178,6 +201,8 @@ try {
     await page.press('Escape').catch(() => {});
     await sleep(600);
     await say('Query is read-only: it never changes the data. SQL runs in tabs; Ctrl+Enter runs the query.', 3000);
+    await pointAt(page, '.side-resizer, .rz-handle, [role=separator]');
+    await say('The side panel can be made wider or narrower; full screen works here too.', 2600);
   });
 
   await scene(browser, service, '05-analytics', 'Analytics: dashboards from many sources', boss, '/analytics', async (page, say) => {
@@ -206,6 +231,24 @@ try {
     await sleep(600);
     await tap(page, '.tile.slicer label, .tile.slicer button', 'Accessories');
     await say('A click filters the other visuals; a visual the filter cannot reach says why.', 3000);
+    await tap(page, '.bi-side-toggle');
+    await say('The list on the left can hide, for more room. The same button brings it back.', 2600);
+    await tap(page, '.bi-side-toggle');
+    if (await page.eval(`!![...document.querySelectorAll('button')].find((b) => b.innerText.trim() === 'Edit')`)) {
+      await tap(page, 'button', 'Edit');
+      await sleep(900);
+      await tap(page, '.tile button', 'Fields');
+      await sleep(700);
+      await pointAt(page, '.viz-tabs');
+      await say('Editing a visual: Build (what it shows), Format (how it looks) and Theme (the whole dashboard).', 3200);
+      await tap(page, '.viz-tabs [role=tab], .viz-tabs button', 'Format');
+      await say("Format: numbers, order, labels, and each visual's own shadow, corners and background.", 3000);
+      await tap(page, '.viz-tabs [role=tab], .viz-tabs button', 'Theme');
+      await say('Theme sets the data colours, text, visuals, page and filters for every visual at once.', 3000);
+      await page.eval(`[...document.querySelectorAll('button')].find((b) => /^(Cancel|Discard|Done)$/.test(b.innerText.trim()))?.click()`).catch(() => {});
+      await sleep(700);
+      await page.eval(`[...document.querySelectorAll('[role=dialog] button')].find((b) => /Discard|Leave|Yes/.test(b.innerText))?.click()`).catch(() => {});
+    }
     await page.eval(`location.hash = '#model'`);
     await page.waitFor(`document.querySelector('table.rel-table, .model-canvas, svg') !== null`, { what: 'the model', timeout: 20000 });
     await sleep(900);
@@ -217,6 +260,8 @@ try {
     await say('Admin → Users & rights: each account gets only the parts it needs.', 2800);
     await tap(page, '.ut-tabs button', 'Add many');
     await say('Add many: paste rows from a spreadsheet; each person gets their own rights.', 2800);
+    await tap(page, '.ut-tabs button', 'Requests');
+    await say('Requests: people who asked for an account from the sign-in page. An admin picks the rights and approves.', 3200);
     for (const [hash, text, hold] of [
       ['keys', 'API keys: folders, scopes, a rate limit and a daily quota per key; one count for every instance.', 3000],
       ['ai', 'AI & MCP: the model server stays inside your network; changes need the person\'s Yes.', 3000],
