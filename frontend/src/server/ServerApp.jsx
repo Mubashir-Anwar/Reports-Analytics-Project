@@ -53,9 +53,12 @@ function ForgotPassword({ onBack, onDone }) {
   const [pw, setPw] = useState({ next: '', again: '' });
   const [answer, setAnswer] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [website, setWebsite] = useState('');              // the hidden field: only a bot fills it
   useEffect(() => {
     plainCall('/api/server/password-help').then((data) => { setHelp(data); if (data.emailCode) setMethod('email_code'); }).catch(() => {});
   }, []);
+  // each send uses up the form token, so the next one ("Send a new code", a retry) needs a fresh one
+  const freshForm = () => plainCall('/api/server/password-help').then((data) => setHelp((old) => ({ ...old, form: data.form }))).catch(() => {});
   const go = (next) => { setStep(next); setAnswer(null); setCode(''); setPw({ next: '', again: '' }); };
   const run = async (work) => {
     setBusy(true);
@@ -64,7 +67,9 @@ function ForgotPassword({ onBack, onDone }) {
   const ask = (event) => {
     event.preventDefault();
     run(async () => {
-      const sent = await plainCall('/api/server/forgot-password', { username: who.trim(), method });
+      let sent;
+      try { sent = await plainCall('/api/server/forgot-password', { username: who.trim(), method, form: help.form, website }); }
+      finally { freshForm(); }
       if (sent.codeStep) {
         go('code');
         setAnswer({ kind: 'ok', text: `If the account exists, a 6-digit code is on its way to its e-mail address. Type it below within ${sent.minutes} minutes.` });
@@ -130,6 +135,7 @@ function ForgotPassword({ onBack, onDone }) {
     <form className="stack" onSubmit={ask}>
       <div><h2>Forgot your password?</h2><p className="muted">Give your username or e-mail address.</p></div>
       <label className="field"><span>Username or e-mail</span><input name="username" value={who} onChange={(e) => setWho(e.target.value)} autoComplete="username" required autoFocus /></label>
+      <label className="hp-field" aria-hidden="true">Website<input name="website" tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} /></label>
       <div className="field"><span>How</span>
         <label className="radio-line"><input type="radio" name="reset-how" checked={method === 'email_code'} disabled={!help.emailCode} onChange={() => setMethod('email_code')} />
           E-mail me a 6-digit code (works for {help.codeMinutes} minutes){!help.emailCode && <small className="muted"> — e-mail is not set up on this server</small>}</label>

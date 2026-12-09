@@ -130,3 +130,25 @@ The sign-in page lets anyone ask for an account, so a script could send it thous
 
 Every answer that is not a field error is the same text, so a bot cannot tell what was kept. Tests: `tests/test_account_requests.py`.
 
+## "Forgot password": bots and floods of codes
+
+"Forgot password" also works without signing in, and it sends e-mail: a script could fill someone's inbox with codes
+or the administrators' inbox with notices. What stops that:
+
+| Protection | What it does |
+|---|---|
+| One-time form token | `password-help` gives a signed token for the "Forgot password" form; no token, a made-up one or one used before: refused. The page fetches a new one after each send. |
+| Not too fast | Sent less than 2 seconds after the form opened (`REPORTING_FORGOT_PASSWORD_MIN_SECONDS`): refused. |
+| Hidden field | A bot that fills it gets the normal answer; no code, no request, no e-mail (audit: `auth.password_reset_dropped`). |
+| Per computer | 5 in 10 minutes and 20 a day. |
+| Everyone together | `REPORTING_PASSWORD_RESETS_PER_HOUR` (60) an hour, for a bot on many addresses. |
+| Per account | One request every 2 minutes and 5 a day: nobody's inbox can be flooded with codes; a repeat gets the normal answer and changes nothing (audit: `auth.password_reset_repeated`), so an earlier code still works. |
+| E-mail to admins | At most one per account every 10 minutes. |
+
+The answer is the same whether the account exists or not, whatever was stopped. Super admin recovery codes keep their
+own limits (5 wrong per computer in 10 minutes, 5 per account in an hour). Tests: `tests/test_password_recovery.py`.
+
+Found while adding this: every counter in the shared state was trimmed by the window of the last one counted, so a
+wrong sign-in (10 minutes) also wiped the daily and hourly limits and the "form already sent" marks. Each counter now
+keeps its own window (`shared_state.record_failure`).
+

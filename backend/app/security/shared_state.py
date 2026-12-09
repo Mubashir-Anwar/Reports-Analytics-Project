@@ -50,7 +50,7 @@ def is_revoked(nonce: str | None) -> bool:
 
 
 def recent_failures(client: str, window_seconds: float = 600) -> int:
-    failures = (get_store().read_json(FAILURES_KEY) or {}).get(client, [])
+    failures = (get_store().read_json(FAILURES_KEY) or {}).get(client, []) if client != WINDOWS else []
     return sum(1 for stamp in failures if stamp > _now() - window_seconds)
 
 
@@ -63,12 +63,22 @@ def seconds_until_below(client: str, window_seconds: float, limit: int) -> int:
     return max(1, int(stamps[len(stamps) - limit] + window_seconds - now + 0.999))
 
 
+WINDOWS = "__windows__"      # each counter's own window, so a 10-minute counter never trims a daily one
+
+
 def record_failure(client: str, window_seconds: float = 600) -> None:
+    """Count one event for `client`. Old stamps are dropped per counter, each by the longest window it was counted
+    with (a sign-in failure counted for 10 minutes must not wipe a daily limit or a used form token)."""
     with _LOCK:
         store = get_store()
-        data = {c: [s for s in stamps if s > _now() - window_seconds] for c, stamps in (store.read_json(FAILURES_KEY) or {}).items()}
+        raw = dict(store.read_json(FAILURES_KEY) or {})
+        windows = {c: float(w) for c, w in (raw.pop(WINDOWS, None) or {}).items()}
+        windows[client] = max(windows.get(client, 0.0), float(window_seconds))
+        now = _now()
+        data = {c: [s for s in stamps if s > now - windows.get(c, 600.0)] for c, stamps in raw.items() if isinstance(stamps, list)}
         data = {c: stamps for c, stamps in data.items() if stamps}
-        data.setdefault(client, []).append(_now())
+        data.setdefault(client, []).append(now)
+        data[WINDOWS] = {c: windows.get(c, 600.0) for c in data}
         store.write_json(FAILURES_KEY, data)
 
 

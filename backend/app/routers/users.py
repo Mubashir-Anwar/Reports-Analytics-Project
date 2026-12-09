@@ -12,8 +12,6 @@ A row without a password gets a generated one, returned once in the answer (each
 """
 from __future__ import annotations
 
-import hashlib
-import hmac
 import os
 import secrets
 import time
@@ -331,53 +329,22 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         view["taken"] = item.get("status") == "waiting" and find_user(str(item.get("username") or "")) is not None
         return view
 
-    # ---- against bots and repeats (docs/SECURITY_TESTING.md, "Request an account")
-    # 1. a form token: signed, made when the page opens the form, good for one request, at least MIN seconds old (a
-    #    person needs time to fill seven fields; a script posts at once) and at most TOKEN_HOURS old;
-    # 2. a honeypot field ("website") people never see: a bot that fills every field gets the normal answer and nothing
-    #    is stored or e-mailed;
-    # 3. limits: 3 per computer in 10 minutes and 10 a day, and PER_HOUR for everyone together (a bot on many addresses);
-    # 4. repeats: a second request with the same e-mail (sana+x@ and s.a.n.a@ count as the same) or the same username
-    #    while one waits, or after a rejection in the last day, is not stored again;
-    # 5. the administrators get at most one e-mail every 10 minutes about new requests.
+    # ---- against bots and repeats (docs/SECURITY_TESTING.md, "Request an account"; security/form_guard.py)
+    # 1. a one-time form token, at least REPORTING_ACCOUNT_REQUEST_MIN_SECONDS old; 2. the hidden field: a bot that
+    # fills it gets the normal answer and nothing is stored or e-mailed; 3. limits: 3 per computer in 10 minutes and
+    # 10 a day, and PER_HOUR for everyone together (a bot on many addresses); 4. repeats: a second request with the
+    # same e-mail (sana+x@ and s.a.n.a@ count as the same) or the same username while one waits, or after a rejection
+    # in the last day, is not stored again; 5. the administrators get at most one e-mail every 10 minutes.
     # Every answer that is not a field error is the same text, so a bot learns nothing about what was kept.
-    token_hours = 2
+    from backend.app.security import form_guard  # noqa: PLC0415
     sent_message = ("Request sent. An administrator will look at it; once approved you sign in with the username and "
                     "password you chose here. If you sent one already it is still waiting: there is no need to send it again.")
 
-    def _form_secret() -> bytes:
-        return hmac.new(os.getenv("REPORTING_ADMIN_TOKEN", "").encode("utf-8") + os.getenv("REPORTING_SESSION_SECRET", "").encode("utf-8"),
-                        b"account-request-form-v1", hashlib.sha256).digest()
-
     def min_seconds() -> int:
-        try:
-            return max(0, min(int(os.getenv("REPORTING_ACCOUNT_REQUEST_MIN_SECONDS", "4")), 120))
-        except ValueError:
-            return 4
+        return form_guard.setting("REPORTING_ACCOUNT_REQUEST_MIN_SECONDS", 4, 0, 120)
 
     def per_hour() -> int:
-        try:
-            return max(1, min(int(os.getenv("REPORTING_ACCOUNT_REQUESTS_PER_HOUR", "30")), 10000))
-        except ValueError:
-            return 30
-
-    def make_form_token() -> str:
-        body = f"{int(time.time())}.{secrets.token_hex(8)}"
-        return body + "." + hmac.new(_form_secret(), body.encode("ascii"), hashlib.sha256).hexdigest()[:32]
-
-    def check_form_token(token: Any) -> str:
-        """The token's nonce, or an HTTPException."""
-        parts = str(token or "").split(".")
-        if len(parts) != 3 or not parts[0].isdigit():
-            raise HTTPException(status_code=400, detail="This form is out of date: reload the page and fill it in again")
-        body = f"{parts[0]}.{parts[1]}"
-        expected = hmac.new(_form_secret(), body.encode("ascii", "ignore"), hashlib.sha256).hexdigest()[:32]
-        age = time.time() - int(parts[0])
-        if not secrets.compare_digest(parts[2], expected) or age > token_hours * 3600 or age < -60:
-            raise HTTPException(status_code=400, detail="This form is out of date: reload the page and fill it in again")
-        if age < min_seconds():
-            raise HTTPException(status_code=429, detail="That was very quick. Check the form and send it again")
-        return parts[1][:32]
+        return form_guard.setting("REPORTING_ACCOUNT_REQUESTS_PER_HOUR", 30, 1, 10000)
 
     def same_email(value: str) -> str:
         """sana+test@x.com, S.A.N.A@x.com and sana@x.com are one person (one waiting request each)."""
@@ -390,7 +357,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         if not requests_enabled():
             return {"enabled": False, "rights": []}
         return {"enabled": True, "rights": [{"id": right, "label": RIGHT_LABELS[right]} for right in requestable],
-                "form": make_form_token()}
+                "form": form_guard.make_token("account-request")}
 
     @app.post("/api/server/account-requests")
     async def account_request_create(request: Request) -> dict[str, Any]:
@@ -409,13 +376,10 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
             raise HTTPException(status_code=429, detail="Many account requests are coming in right now; try again in an hour or ask "
                                                         "your administrator directly")
         payload = await json_body(request)
-        nonce = check_form_token(payload.get("form"))
-        form_key = f"account-form:{nonce}"
-        if shared_state.recent_failures(form_key, token_hours * 3600):
-            raise HTTPException(status_code=400, detail="This form was sent already: reload the page to send another request")
-        if str(payload.get("website") or "").strip():               # the hidden field: only a bot fills it
-            for counted in ((key, 600), (day_key, 86400), (all_key, 3600), (form_key, token_hours * 3600)):
-                shared_state.record_failure(*counted)
+        form_key = form_guard.check_token(payload.get("form"), "account-request", min_seconds())
+        if form_guard.is_bot(payload):                               # the hidden field: only a bot fills it
+            form_guard.count((key, 600), (day_key, 86400), (all_key, 3600))
+            form_guard.use_up(form_key)
             LOG.warning("Account request from %s dropped: the hidden field was filled (a bot)", client)
             ctx.audit_event(request, "user.requestDropped", "?", {"reason": "bot"}, actor="?", actor_type="anonymous")
             return {"message": sent_message}
@@ -435,9 +399,8 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         if not isinstance(wanted, list) or not wanted or any(right not in requestable for right in wanted):
             raise HTTPException(status_code=422, detail={"field": "rights", "message": "Choose at least one part you need"})
         password = valid_password(payload.get("password"))
-        for counted in ((key, 600), (day_key, 86400), (all_key, 3600), (form_key, token_hours * 3600)):   # every request counts;
-            # the form token is used up only now, so a field error can be fixed and sent again with the same form
-            shared_state.record_failure(*counted)
+        form_guard.count((key, 600), (day_key, 86400), (all_key, 3600))     # every request counts;
+        form_guard.use_up(form_key)     # only now, so a field error can be fixed and sent again with the same form
         items = load_requests()
         if sum(1 for item in items if item.get("status") == "waiting") >= waiting_limit:
             raise HTTPException(status_code=429, detail="Many requests are waiting already; ask your administrator directly")
@@ -459,8 +422,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
                       "iterations": PASSWORD_ITERATIONS, "status": "waiting", "requestedAt": now_iso(), "clientIp": client[:64]})
         save_requests(items)
         ctx.audit_event(request, "user.requested", username, {"rights": sorted(set(wanted))}, actor=username, actor_type="anonymous")
-        if not shared_state.recent_failures("account-request:mail", 600):     # one e-mail per 10 minutes at most
-            shared_state.record_failure("account-request:mail", 600)
+        if form_guard.once_per("account-request:mail", 600):                  # one e-mail per 10 minutes at most
             waiting = sum(1 for item in items if item.get("status") == "waiting")
             recovery._send(recovery.admin_addresses(), f"Account requested: {username}",     # noqa: SLF001 - same background sending
                            f"{contact.get('fullName')} asked for the account {username} ({', '.join(RIGHT_LABELS[r] for r in wanted)}).\n"

@@ -10,6 +10,11 @@ Forgot password has two ways, both rows in password_resets:
 A super admin uses neither: a recovery code (security/recovery.py) or the server command. Every request is e-mailed to
 the administrators, and every new password to its owner. The answer to "forgot password" is always the same, so nobody
 can find out which accounts exist.
+
+Against bots (security/form_guard.py, docs/SECURITY_TESTING.md): a one-time form token at least
+REPORTING_FORGOT_PASSWORD_MIN_SECONDS old, a hidden field, 5 per computer in 10 minutes and 20 a day,
+REPORTING_PASSWORD_RESETS_PER_HOUR for everyone, one request per account every 2 minutes and 5 a day (so nobody's
+inbox is flooded with codes), and one e-mail to the administrators per account every 10 minutes.
 """
 from __future__ import annotations
 
@@ -184,7 +189,13 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         return {"rows": rows, "folders": folders}
 
     # ---------------------------------------------------------------- forgot password
-    from backend.app.security import recovery, shared_state  # noqa: PLC0415
+    from backend.app.security import form_guard, recovery, shared_state  # noqa: PLC0415
+
+    def reset_min_seconds() -> int:
+        return form_guard.setting("REPORTING_FORGOT_PASSWORD_MIN_SECONDS", 2, 0, 120)
+
+    def resets_per_hour() -> int:
+        return form_guard.setting("REPORTING_PASSWORD_RESETS_PER_HOUR", 60, 1, 10000)
 
     def find_account(who: str) -> dict[str, Any] | None:
         """The users row for a username or an e-mail address."""
@@ -214,29 +225,48 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
     def password_help() -> dict[str, Any]:
         """Which ways the sign-in page may offer."""
         return {"emailCode": email_codes_possible(), "adminApproval": True, "recoveryCode": True,
-                "codeMinutes": code_minutes()}
+                "codeMinutes": code_minutes(), "form": form_guard.make_token("forgot-password")}
 
     @app.post("/api/server/forgot-password")
     async def forgot_password(request: Request) -> dict[str, Any]:
         """Ask for a new password. The answer is the same whether the account exists or not."""
         require_json_request(request)
+        client = client_address(request)
+        too_many(f"reset:{client}", 5, 600)
+        too_many(f"reset-day:{client}", 20, 86400)
+        if form_guard.over("reset:all", 3600, resets_per_hour()):
+            LOG.warning("Password resets: %d in the last hour from everyone, new ones refused for now", resets_per_hour())
+            raise HTTPException(status_code=429, detail="Many password requests are coming in right now; try again later or ask "
+                                                        "your administrator")
         body = await json_body(request)
+        form_guard.use_up(form_guard.check_token(body.get("form"), "forgot-password", reset_min_seconds()))
+        form_guard.count((f"reset:{client}", 600), (f"reset-day:{client}", 86400), ("reset:all", 3600))   # found or not
         who = str(body.get("username") or "").strip()[:254]
         wants_code = body.get("method") in ("email_code", "email_link") and email_codes_possible()
         answer = {"message": GENERIC_ANSWER, "codeStep": wants_code, "minutes": code_minutes()}
-        client = client_address(request)
-        too_many(f"reset:{client}", 5, 600)
-        shared_state.record_failure(f"reset:{client}")         # every request counts, found or not
+        if form_guard.is_bot(body):                                  # the hidden field: same answer, nothing done
+            LOG.warning("Password reset from %s dropped: the hidden field was filled (a bot)", client)
+            ctx.audit_event(request, "auth.password_reset_dropped", "?", {"reason": "bot"}, actor="?", actor_type="anonymous")
+            return answer
         row = find_account(who)
         if row is None or row.get("isDisabled"):
             LOG.info("Password reset asked for an unknown or disabled account from %s", client)
             return answer
+        # one request per account every 2 minutes and 5 a day: a bot cannot flood the owner's inbox with codes
+        per_account = f"reset-user:{row['userId']}"
+        if form_guard.over(per_account, 120, 1) or form_guard.over(per_account, 86400, 5):
+            LOG.info("Password reset for %s not made again: asked for a short while ago", row["username"])
+            ctx.audit_event(request, "auth.password_reset_repeated", row["username"], {}, actor=row["username"], actor_type="anonymous")
+            return answer
+        form_guard.count((per_account, 86400))
+        tell_admins = form_guard.once_per(f"reset:mail:{row['userId']}", 600)   # one e-mail per account per 10 minutes
         db = ent.get_entities()
         if row.get("isSuperAdmin"):
             # a super admin uses a recovery code or the server command: no e-mail, no approval by someone else
             ctx.audit_event(request, "auth.password_reset_refused", row["username"], {"reason": "super admin"},
                             actor=row["username"], actor_type="anonymous")
-            recovery.notify_admins(row["username"], "refused: a super admin uses a recovery code", client)
+            if tell_admins:
+                recovery.notify_admins(row["username"], "refused: a super admin uses a recovery code", client)
             return answer
         for waiting in db.find(ent.PASSWORD_RESETS, {"userId": row["userId"], "status": "waiting"}):
             db.put(ent.PASSWORD_RESETS, {**waiting, "status": "expired"})     # only the newest request counts
@@ -255,7 +285,8 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         else:
             db.put(ent.PASSWORD_RESETS, {**reset, "method": method, "status": "waiting"})
         ctx.audit_event(request, "auth.password_reset_requested", row["username"], {"method": method}, actor=row["username"], actor_type="anonymous")
-        recovery.notify_admins(row["username"], "a code by e-mail" if method == "email_code" else "waiting for an approval", client)
+        if tell_admins:
+            recovery.notify_admins(row["username"], "a code by e-mail" if method == "email_code" else "waiting for an approval", client)
         return answer
 
     @app.get("/api/admin/password-resets")
