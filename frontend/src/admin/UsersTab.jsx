@@ -193,6 +193,74 @@ function ResetRequestsCard({ notify }) {
   );
 }
 
+/** "Request an account" from the sign-in page: approve (with the parts asked for, or changed) or reject. */
+function AccountRequestsCard({ notify, onApproved }) {
+  const [data, setData] = useState({ requests: [], waiting: 0, rights: [] });
+  const [rights, setRights] = useState({});            // requestId -> the rights the admin will give
+  const load = useCallback(() => api.accountRequests().then(setData).catch((error) => notify(error.message, 'error')), [notify]);
+  useEffect(() => { load(); }, [load]);
+  const pick = (item) => rights[item.requestId] || item.rights || [];
+  const toggle = (item, id) => {
+    const now = pick(item);
+    setRights({ ...rights, [item.requestId]: now.includes(id) ? now.filter((r) => r !== id) : [...now, id] });
+  };
+  const decide = async (item, decision) => {
+    try {
+      if (decision === 'reject') {
+        const reason = window.prompt(`Reject the request of ${item.username}? A short reason for the audit log (optional):`, '');
+        if (reason === null) return;
+        await api.decideAccountRequest(item.requestId, 'reject', { reason });
+        notify(`Request of ${item.username} rejected.`);
+      } else {
+        await api.decideAccountRequest(item.requestId, 'approve', { rights: pick(item) });
+        notify(`${item.username} can sign in now with the password they chose.`);
+        onApproved?.();
+      }
+      await load();
+    } catch (error) { notify(error.message, 'error'); }
+  };
+  const waiting = data.requests.filter((item) => item.status === 'waiting');
+  const done = data.requests.filter((item) => item.status !== 'waiting').slice(0, 8);
+  return (
+    <section className="card">
+      <div className="card-head">
+        <div><p className="eyebrow">First time here</p><h2>Account requests {data.waiting > 0 && <span className="chip accent">{data.waiting} waiting</span>}</h2>
+          <p className="muted">People without an account ask on the sign-in page, with the parts they need and their own password. Approve (you may change the parts) or reject. Admin rights are never asked for here.</p></div>
+        <button className="btn" onClick={load}>Refresh</button>
+      </div>
+      <div className="stack">
+        {!waiting.length && <div className="empty">No requests waiting.</div>}
+        {waiting.map((item) => (
+          <div key={item.requestId} className="item request-item">
+            <div>
+              <strong>{item.fullName} <span className="muted">· {item.username}</span></strong>
+              <small>{item.email}{item.phone ? ` · ${item.phone}` : ''} · {formatWhen(item.requestedAt)}{item.clientIp ? ` · from ${item.clientIp}` : ''}</small>
+              {item.note && <p className="request-note">“{item.note}”</p>}
+              {item.taken && <p className="notice error">The username {item.username} is taken now: reject it and ask them to choose another.</p>}
+              <div className="rights-grid" role="group" aria-label={`Parts for ${item.username}`}>
+                {data.rights.map((right) => (
+                  <label key={right.id} className={`right-chip${pick(item).includes(right.id) ? ' on' : ''}`}>
+                    <input type="checkbox" checked={pick(item).includes(right.id)} onChange={() => toggle(item, right.id)} /> {right.label}
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div className="row"><button className="btn sm primary" disabled={item.taken || !pick(item).length} onClick={() => decide(item, 'approve')}>Approve</button>
+              <button className="btn sm danger" onClick={() => decide(item, 'reject')}>Reject</button></div>
+          </div>
+        ))}
+        {done.length > 0 && <p className="eyebrow">Decided</p>}
+        {done.map((item) => (
+          <div key={item.requestId} className="item">
+            <div><strong>{item.fullName || item.username}</strong>
+              <small>{item.username} · {item.status}{item.decidedBy ? ` by ${item.decidedBy}` : ''} · {formatWhen(item.decidedAt || item.requestedAt)}{item.reason ? ` · ${item.reason}` : ''}</small></div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 /** Who can see what: every user on every server folder, and the rule that decides it. */
 function AccessReportCard({ notify }) {
   const [data, setData] = useState(null);
@@ -230,7 +298,7 @@ function AccessReportCard({ notify }) {
 }
 
 const PAGE = 20;
-const SECTIONS = [['accounts', '👤', 'Accounts'], ['bulk', '⇪', 'Add many'], ['teams', '👥', 'Teams'], ['requests', '🔑', 'Password requests'], ['access', '🛡', 'Who can open what']];
+const SECTIONS = [['accounts', '👤', 'Accounts'], ['bulk', '⇪', 'Add many'], ['teams', '👥', 'Teams'], ['requests', '🔑', 'Requests'], ['access', '🛡', 'Who can open what']];
 
 export default function UsersTab({ notify }) {
   const [section, setSection] = useState(() => { try { return localStorage.getItem('admin-users-section') || 'accounts'; } catch { return 'accounts'; } });
@@ -310,7 +378,7 @@ export default function UsersTab({ notify }) {
       </div>
       {section === 'bulk' && <BulkUsers allRights={allRights} isSuper={isSuper} notify={notify} onCreated={load} />}
       {section === 'teams' && <TeamsCard notify={notify} />}
-      {section === 'requests' && <ResetRequestsCard notify={notify} />}
+      {section === 'requests' && <div className="stack"><AccountRequestsCard notify={notify} onApproved={load} /><ResetRequestsCard notify={notify} /></div>}
       {section === 'access' && <AccessReportCard notify={notify} />}
       {section === 'accounts' && (
     <div className={showForm ? 'grid-2' : 'ut-one'}>

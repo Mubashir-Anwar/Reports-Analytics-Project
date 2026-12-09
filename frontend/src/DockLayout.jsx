@@ -251,7 +251,15 @@ export function DockSide({ side, ops, visible, render, onHide, narrow }) {
         );
       })}
       {dropAt === names.length && <div className="dock-drop-end" />}
-      {!narrow && <div className="side-resizer" role="separator" aria-orientation="vertical" aria-label={`Resize the ${side} panels`} title="Drag to make the panels wider or narrower" onPointerDown={resize} onDoubleClick={() => ops.setWidth(side, 300)} />}
+      {!narrow && <div className="side-resizer" role="separator" aria-orientation="vertical" aria-label={`Resize the ${side} panels`} tabIndex={0}
+        aria-valuenow={layout.width[side]} aria-valuemin={180} aria-valuemax={640}
+        title="Drag to make the panels wider or narrower (or focus it and use ← →); double-click: normal width" onPointerDown={resize} onDoubleClick={() => ops.setWidth(side, 300)}
+        onKeyDown={(e) => {
+          const step = e.shiftKey ? 64 : 16;
+          const wider = side === 'left' ? 'ArrowRight' : 'ArrowLeft';
+          const narrower = side === 'left' ? 'ArrowLeft' : 'ArrowRight';
+          if (e.key === wider || e.key === narrower) { e.preventDefault(); ops.setWidth(side, layout.width[side] + (e.key === wider ? step : -step)); }
+        }}><span className="side-grip" aria-hidden="true" /></div>}
     </aside>
   );
 }

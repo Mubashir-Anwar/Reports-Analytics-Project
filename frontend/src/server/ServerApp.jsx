@@ -171,6 +171,68 @@ function ResetPassword({ token, onDone }) {
   );
 }
 
+/** "Request an account": who you are, the parts you need and your own password. An administrator approves it in
+    Admin → Users → Account requests; then you sign in with what you chose here. */
+function RequestAccount({ onBack, onDone }) {
+  const [help, setHelp] = useState(null);
+  const [form, setForm] = useState({ fullName: '', username: '', email: '', phone: '', note: '', rights: [] });
+  const [pw, setPw] = useState({ next: '', again: '' });
+  const [answer, setAnswer] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { plainCall('/api/server/account-request-help').then(setHelp).catch(() => setHelp({ enabled: false, rights: [] })); }, []);
+  const set = (key) => (event) => setForm({ ...form, [key]: event.target.value });
+  const toggle = (id) => setForm({ ...form, rights: form.rights.includes(id) ? form.rights.filter((r) => r !== id) : [...form.rights, id] });
+  const send = async (event) => {
+    event.preventDefault();
+    if (pw.next !== pw.again) { setAnswer(SAME_TWICE); return; }
+    if (!form.rights.length) { setAnswer({ kind: 'error', text: 'Tick at least one part you need.' }); return; }
+    setBusy(true);
+    try {
+      const sent = await plainCall('/api/server/account-requests', { ...form, username: form.username.trim(), password: pw.next });
+      onDone(sent.message);
+    } catch (failure) { setAnswer({ kind: 'error', text: failure.message }); }
+    finally { setBusy(false); }
+  };
+  if (help && !help.enabled) {
+    return (
+      <div className="stack">
+        <div><h2>Request an account</h2><p className="muted">Account requests are switched off on this server. Ask your administrator for an account.</p></div>
+        <button className="btn quiet" type="button" onClick={onBack}>Back to sign in</button>
+      </div>
+    );
+  }
+  return (
+    <form className="stack request-account" onSubmit={send}>
+      <div><h2>Request an account</h2><p className="muted">An administrator looks at it and may change the parts. Once approved, sign in with the username and password you choose here.</p></div>
+      <div className="two-col">
+        <label className="field"><span>Full name</span><input name="name" value={form.fullName} onChange={set('fullName')} autoComplete="name" required autoFocus maxLength={120} /></label>
+        <label className="field"><span>Username</span><input name="username" value={form.username} onChange={set('username')} autoComplete="username" required
+          pattern="[A-Za-z0-9][A-Za-z0-9._@\-]{1,63}" title="2-64 letters, numbers, dot, @, _ or -" /></label>
+        <label className="field"><span>Work e-mail</span><input name="email" type="email" value={form.email} onChange={set('email')} autoComplete="email" required /></label>
+        <label className="field"><span>Phone <small className="muted">(optional)</small></span><input name="phone" type="tel" value={form.phone} onChange={set('phone')} autoComplete="tel" /></label>
+      </div>
+      <fieldset className="field rights-pick">
+        <legend>Parts you need</legend>
+        <div className="rights-grid">
+          {(help?.rights || []).map((right) => (
+            <label key={right.id} className={`right-chip${form.rights.includes(right.id) ? ' on' : ''}`}>
+              <input type="checkbox" checked={form.rights.includes(right.id)} onChange={() => toggle(right.id)} /> {right.label}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <label className="field"><span>Why do you need it? <small className="muted">(optional)</small></span>
+        <textarea name="note" rows={2} maxLength={500} value={form.note} onChange={set('note')} placeholder="e.g. Finance team: monthly branch reports" /></label>
+      <div className="two-col"><NewPasswordFields pw={pw} setPw={setPw} /></div>
+      <Notice message={answer} />
+      <div className="row">
+        <button className="btn primary" type="submit" disabled={busy || !help}>{busy ? 'Sending…' : 'Send the request'}</button>
+        <button className="btn quiet" type="button" onClick={onBack}>Back to sign in</button>
+      </div>
+    </form>
+  );
+}
+
 /* ---------------------------------------------------------------- sign in */
 const LOGIN_APPS = [
   ['Designer', 'Lay out reports to the millimetre'],
@@ -219,7 +281,7 @@ function LoginShell({ children }) {
 
 function LoginForm({ onSignedIn, message }) {
   const resetToken = new URLSearchParams(window.location.search).get('reset') || '';
-  const [mode, setMode] = useState(resetToken ? 'reset' : 'signin');   // signin | forgot | reset
+  const [mode, setMode] = useState(resetToken ? 'reset' : 'signin');   // signin | forgot | request | reset
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -269,7 +331,9 @@ function LoginForm({ onSignedIn, message }) {
     return (
       <LoginShell>
         <div className="login pxl-inner">
-          {mode === 'forgot' ? <ForgotPassword onBack={() => backToSignIn('')} onDone={backToSignIn} /> : <ResetPassword token={resetToken} onDone={backToSignIn} />}
+          {mode === 'forgot' ? <ForgotPassword onBack={() => backToSignIn('')} onDone={backToSignIn} />
+            : mode === 'request' ? <RequestAccount onBack={() => backToSignIn('')} onDone={backToSignIn} />
+              : <ResetPassword token={resetToken} onDone={backToSignIn} />}
         </div>
       </LoginShell>
     );
@@ -284,10 +348,11 @@ function LoginForm({ onSignedIn, message }) {
         {tries ? <TriesMeter tries={tries} remaining={remaining} /> : null}
         <button className="btn primary pxl-go" type="submit" disabled={busy || lockedNow}>{busy ? <><span className="px-loader" aria-hidden="true"><i /><i /><i /></span> Signing in…</> : <>Sign in <span aria-hidden="true">→</span></>}</button>
         <button type="button" className="btn quiet link-btn pxl-forgot" onClick={() => setMode('forgot')}>Forgot your password?</button>
-        <details className="pxl-help">
-          <summary>First time here?</summary>
-          <p>Ask your administrator for an account. You will see the parts your account has rights for. New installation? Run <code>setup.ps1</code> (Windows) or <code>setup.sh</code> on the server: it prints the first sign-in.</p>
-        </details>
+        <div className="pxl-help pxl-first">
+          <b>First time here?</b>
+          <p className="muted">Ask for an account: tell us who you are and which parts you need. An administrator approves it.</p>
+          <button type="button" className="btn quiet" onClick={() => { setError(null); setMode('request'); }}>Request an account <span aria-hidden="true">→</span></button>
+        </div>
       </form>
     </LoginShell>
   );

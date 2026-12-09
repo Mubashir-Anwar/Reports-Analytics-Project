@@ -778,3 +778,38 @@ html:has(.dash.dash-full.in-window) { overflow: hidden; }
   .dash-grid .tile.phone-hide { display: none; }
   .dash-grid .tile.turned { rotate: none; }
 }
+
+/* the contents panel can be hidden: a small tab on its edge (› shows it again) */
+.bi-side-toggle { position: absolute; top: 12px; z-index: 21; width: 18px; height: 40px; margin-left: -1px; padding: 0; border: 1px solid var(--line); border-left: 0;
+  border-radius: 0 8px 8px 0; background: var(--panel); color: var(--muted); font: 700 14px/1 inherit; cursor: pointer; box-shadow: var(--shadow); }
+.bi-side-toggle:hover, .bi-side-toggle:focus-visible { color: var(--accent); border-color: var(--accent); }
+.bi.side-hidden { grid-template-columns: 0 minmax(0, 1fr); }
+.bi.side-hidden > .bi-side { display: none; }
+
+/* ---------------------------------------------------------------- edit pane tabs: Build / Format / Theme */
+.viz-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--soft); }
+.viz-tabs button { padding: 6px 4px; border: 0; border-radius: 7px; background: none; color: var(--muted); font: inherit; font-size: 12.5px; font-weight: 650; cursor: pointer; }
+.viz-tabs button:hover { color: var(--text); }
+.viz-tabs button.on { background: var(--panel); color: var(--accent); box-shadow: var(--shadow-sm); }
+.viz-tabs:has(button:only-child) { grid-template-columns: 1fr; }
+.dash-add .grow { flex: 1; }
+.th { display: grid; gap: 8px; }
+.th-group summary { font-weight: 650; }
+.th-swatches { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; margin: 8px 0 4px; }
+.th-swatch input { width: 100%; height: 26px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: none; cursor: pointer; }
+.th-swatch input:disabled { cursor: default; opacity: .9; }
+
+/* the dashboard's own theme: each rule only applies when that variable is set on .dash (DashTheme.jsx themeStyle) */
+.dash[style*="--dash-page-bg"] { background: var(--dash-page-bg); padding: 12px; border-radius: var(--radius-lg); }
+.dash[style*="--dash-font"] .tile, .dash[style*="--dash-font"] .fp { font-family: var(--dash-font); }
+.dash[style*="--dash-title-size"] .tile-head h3 { font-size: var(--dash-title-size); }
+.dash[style*="--dash-text"] .tile, .dash[style*="--dash-text"] .tile-head h3 { color: var(--dash-text); }
+.dash[style*="--dash-tile-bg"] .tile { background: var(--dash-tile-bg); }
+.dash[style*="--dash-radius"] .tile:not(.own-radius) { border-radius: var(--dash-radius); }
+.dash[style*="--dash-shadow"] .tile { box-shadow: var(--dash-shadow); }
+.dash[style*="--dash-border"] .tile { border-color: var(--dash-border); }
+.dash[style*="--dash-pane-bg"] .fp { background: var(--dash-pane-bg); }
+.dash[style*="--dash-card-bg"] .fp-card { background: var(--dash-card-bg); }
+.dash[style*="--dash-card-accent"] .fp-card.on { border-color: var(--dash-card-accent); box-shadow: 3px 3px 0 color-mix(in srgb, var(--dash-card-accent) 30%, transparent); }
+.dash[style*="--dash-card-accent"] .fp-said.on { color: var(--dash-card-accent); }
+.dash[style*="--dash-card-accent"] .fp-count { background: var(--dash-card-accent); }

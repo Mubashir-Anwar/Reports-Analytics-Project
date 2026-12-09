@@ -3,9 +3,10 @@
 import PasswordInput from './PasswordInput.jsx';
 import SourceForm, { OWN_FORM } from './SourceForm.jsx';
 import { MongoOptions, SqlOptions, optionsPayload } from './ConnectionOptions.jsx';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../api.js';
+import { useMe } from './session.js';
 import './adapters.css';
 
 /* ---------------------------------------------------------------- shared: adapter <option>s grouped by folder */
@@ -141,7 +142,15 @@ export function sqlUrl(type, { host, port, database, user, password, sslmode, pa
   return `${kind.scheme}://${auth}${host.trim()}:${(port || kind.port).toString().trim()}/${encodeURIComponent(database.trim())}${suffix}`;
 }
 
-/** Like a classic report designer's "Data Adapter Wizard": 1) pick the type, 2) fill in the connection, Test, Finish. */
+/** The parts whose data adapters this person may connect (the same rule as the server's managed_areas). */
+export function partsOf(me) {
+  if (!me) return [];
+  const rights = new Set(me.rights || []);
+  if (me.superAdmin || rights.has('admin')) return ['designer', 'query', 'analytics', 'server'];
+  return ['designer', 'query', 'analytics', 'server'].filter((key) => (key === 'analytics' ? rights.has('analytics') && rights.has('designer') : rights.has(key)));
+}
+
+/** A guided "Data Adapter Wizard": 1) pick the type, 2) fill in the connection, Test, Finish. */
 /** area: the part the new data source is for; areas: let the person choose it (Admin). onSaved gets { id, name, type, area }. */
 export function AdapterWizard({ initial, folders = [], existingIds = [], area: ownArea = '', areas = null, onClose, onSaved, notify = () => {} }) {
   const editing = Boolean(initial?.id);
@@ -156,6 +165,9 @@ export function AdapterWizard({ initial, folders = [], existingIds = [], area: o
   const [preset, setPreset] = useState('');
   const [search, setSearch] = useState('');
   const [opts, setOptsState] = useState({}); // Advanced Connection Options: certificate files, SSH tunnel (changes only)
+  const me = useMe();
+  const [alsoIn, setAlsoIn] = useState([]);   // first connect: the other parts it is for too
+  const myParts = partsOf(me).filter((key) => key !== area);
   const savedOptions = (initial?.type || 'mongodb') === type ? initial?.options || {} : {};
   const setOpts = (next) => { setOptsState(next); setResult(null); };
   const id = editing ? form.id : adapterId(form.name);
@@ -188,12 +200,19 @@ export function AdapterWizard({ initial, folders = [], existingIds = [], area: o
     setBusy('save');
     try {
       const saved = await api.saveConnection({ type, id, name: form.name.trim(), uri, database: own ? other.database : isSql ? pg.database.trim() : form.database.trim(), folder: form.folder || '',
-        options: optionsPayload(opts), ...(editing ? {} : { area, create: true }) });
-      notify(`Data adapter “${form.name.trim()}” ${editing ? 'updated' : 'created'}`, 'ok');
+        options: optionsPayload(opts), ...(editing ? {} : { area, create: true, parts: alsoIn.filter((key) => key !== area) }) });
+      const more = Object.keys(saved.alsoIn || {}).map((key) => AREAS[key].name);
+      notify(`Data adapter “${form.name.trim()}” ${editing ? 'updated' : 'created'}${more.length ? `, also in ${more.join(', ')}` : ''}. Only you see it.`.replace(editing ? '. Only you see it.' : '', ''), 'ok');
       onSaved(saved.connection);
     } catch (error) { setResult({ ok: false, text: error.message }); setBusy(''); }
   };
 
+  // Esc closes the wizard (not while it is testing or saving)
+  useEffect(() => {
+    const key = (event) => { if (event.key === 'Escape' && !busy) { event.stopPropagation(); onClose(); } };
+    window.addEventListener('keydown', key, true);
+    return () => window.removeEventListener('keydown', key, true);
+  }, [busy, onClose]);
   // in <body>: a fixed box inside an animated panel would be cut to that panel
   return createPortal(
     <div className="aw-back" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
@@ -268,7 +287,7 @@ export function AdapterWizard({ initial, folders = [], existingIds = [], area: o
             ) : (
               <>
                 <label className="aw-field">MongoDB URL
-                  <PasswordInput autoComplete="new-password" value={form.uri} onChange={(e) => { setForm({ ...form, uri: e.target.value }); setResult(null); }} placeholder={presetInfo?.uri || 'mongodb://user:password@host:27017/Database'} />
+                  <input type="text" name="adapter-url" autoComplete="off" spellCheck={false} value={form.uri} onChange={(e) => { setForm({ ...form, uri: e.target.value }); setResult(null); }} placeholder={presetInfo?.uri || 'mongodb://user:password@host:27017/Database'} />
                   <small className="muted">{editing ? 'The saved URL is never shown. Enter it again (it replaces the old one).' : 'Saved with its password in a private file on the server; never shown again. For a remote MongoDB connect the VPN first.'}</small>
                 </label>
                 <label className="aw-field">Database <small>(optional when the URL has one)</small><input value={form.database} onChange={(e) => setForm({ ...form, database: e.target.value })} /></label>
@@ -281,6 +300,17 @@ export function AdapterWizard({ initial, folders = [], existingIds = [], area: o
                 {folders.map((f) => <option key={f} value={f}>{f.split('/').join(' / ')}</option>)}
               </select>
             </label>}
+            {!editing && myParts.length > 0 && (
+              <fieldset className="aw-parts">
+                <legend>Use it in <small className="muted">(only you see it; an administrator can share it)</small></legend>
+                <label className="aw-part on"><input type="checkbox" checked disabled /> {AREAS[area]?.name}</label>
+                {myParts.map((key) => (
+                  <label key={key} className={`aw-part${alsoIn.includes(key) ? ' on' : ''}`}>
+                    <input type="checkbox" checked={alsoIn.includes(key)} onChange={() => setAlsoIn(alsoIn.includes(key) ? alsoIn.filter((k) => k !== key) : [...alsoIn, key])} /> {AREAS[key].name}
+                  </label>
+                ))}
+              </fieldset>
+            )}
             {result && !result.hostKey && <p className={`aw-result ${result.ok ? 'ok' : 'err'}`}>{result.ok ? '✓ ' : '✕ '}{result.text}</p>}
             {result?.hostKey && (
               <div className="co-trust" role="alert">

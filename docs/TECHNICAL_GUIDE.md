@@ -36,17 +36,18 @@ Rights (`backend/app/constants.py`, `USER_RIGHTS`): `admin`, `designer`, `query`
 
 ## 1. Home
 
-**What:** the landing page after sign-in. It shows only what the account's rights allow.
+**What:** the landing page after sign-in, a dashboard of the person's own work on one screen (no page scrolling from
+1280 × 720 up; below 900 px wide it stacks). It shows only what the account's rights allow.
 
 - **Frontend:** `src/home/HomeApp.jsx`, `home.css`.
-  - `PARTS`: one card per part (right, text, a fact line, links).
-  - `stepsFor(rights, data, lastPart)`: the next step and the step list.
-  - `QUICK`: quick actions. Ask AI and Team chat press the bar's own buttons; Shortcuts calls `showShortcuts()`.
-  - `FLOW`: "How the parts fit together"; a part without its right is greyed and not a link.
-  - `NEWS`: the "New lately" lines. Add a line when a release changes what users see.
+  - The header: the greeting, **Add your data** (a menu that asks which part the data is for) and quick actions.
+  - `PARTS`: one card per part (2 × 2): a fact line, its data sources with Connect, and links.
+  - The side column: `WeekChart` (runs of the last 7 days, failed ones marked), "Your last steps" (the person's own
+    audit events) and "Recent work".
   - `last-part` in `localStorage` marks "Last used".
 - **Backend:** `GET /api/home` (`routers/home.py`) returns one block per right the account has: counts, recent
-  items, data-source counts; for admins the user count and failed runs in 24 hours.
+  items, the data sources this person can see; `activity` (last 8 events, runs and failed runs per day for 7 days);
+  for admins the user count and failed runs in 24 hours.
 - **Tests:** `frontend/tests/browser/signin.test.mjs` (each test account sees only its parts),
   `look.test.mjs` (the bar opens without moving the page).
 
@@ -93,8 +94,13 @@ Rights (`backend/app/constants.py`, `USER_RIGHTS`): `admin`, `designer`, `query`
   - MongoDB pipelines are parsed as data and writing stages are refused;
   - files go through DuckDB with outside file access turned off.
   - The table per kind is in ARCHITECTURE.md §3.7.
-- **One area each:** a data source belongs to Designer, Query, Server or Analytics. Admin sees all of them and can
-  share one.
+- **One area each, one owner:** a data source belongs to Designer, Query, Server or Analytics, and to the person who
+  made it (`owner` in the profile). Others do not see it (404) until an admin ticks **Share with everyone**
+  (`PUT /api/data-sources/{id}/share`, `shared`); only the owner or an admin may change or delete it (403). On the
+  first connect the wizard asks which other parts should get a copy (`parts`; only the parts the person's rights
+  allow); later, **Use in…** in the list copies it to another part. Saved adapters have **Edit** in Designer, Query
+  and Analytics. The MongoDB URL field is a plain text field (no show/hide eye), and the wizard's Back / Next /
+  Cancel stay visible while its middle scrolls.
 - **Secrets:** they are kept encrypted (`REPORTING_SECRETS_KEY`) in the secrets table. A page only ever sees
   "URL saved".
 - **More kinds:** [MORE_DATA_SOURCES.md](MORE_DATA_SOURCES.md). **Several sources in one place:**
@@ -138,6 +144,19 @@ as PDF, Excel or CSV.
   - `pdf.py` draws the PDF, with right-to-left and text shaping (`rtl.py`, `shaping.py`);
   - Excel and CSV writers;
   - expressions in `backend/app/expressions/`.
+- **Setup order:** Report details · Parameters · Data & query (the data adapter, then the query language, the
+  collection and the query in one part; the collection field hides when a Mongo Shell query names its collection) ·
+  Fields (read from the query **and** from a sample of the data, so fields outside `$project` / `$group` are found) ·
+  Layout.
+- **Date parameters:** a start date means 00:00:00; an end date (`$lte`) means 23:59:59, or now when it is today
+  (`queries/mongo_query.py` `DayValue`, `_date_boundary`). **Include the whole end day** (`includeEndDay: false`
+  turns it off) makes the range stop at 00:00 of the end day. The end date may not be before the start date (the
+  same day is fine); the run forms limit the date pickers the same way (`relativeDates.js` `dateRange`). SQL
+  drivers get a plain `date`.
+- **Panels and keys:** the side panels are resized by dragging their edge grip (or focus it and use ← →); the Dataset
+  and Query dialog and the Layouts gallery close with Esc; the gallery's ← → / Enter / `/` work wherever the focus is.
+  **Full screen** (`shared/FullScreen.jsx`, also in Query and Analytics): a button at the bottom right hides the bar,
+  shows "Press Esc to exit full screen" and Esc leaves it.
 - **Data in a report:**
   - the main data source and query;
   - parameters `$P{…}`, bound by the driver, never pasted into the SQL;
@@ -186,7 +205,13 @@ API:
 **Frontend** (`src/analytics/`):
 - `Dashboard.jsx`: the grid, editing, and all the filtering state;
 - `Visual.jsx`: the visuals, drawn with ECharts (chart, table, slicer, map, card);
-- `VisualEditor.jsx`: the field and format panel;
+- `VisualEditor.jsx`: the edit pane, in three tabs: **Build** (the visual types, the dataset, the field wells,
+  filters on the visual, drill-through and links, the field list), **Format** (numbers, order, labels and the
+  visual's own look) and **Theme**;
+- `DashTheme.jsx`: the dashboard's own theme (series colours, text, visuals, page, Filters pane, filter cards),
+  saved as `theme` with the dashboard and checked by `analytics/store.py` `clean_theme`; a visual's own look still
+  wins. The 🎨 Theme button in the Add bar opens it without choosing a visual. The contents panel on the left can
+  be resized or hidden (‹ / ›);
 - `FilterPane.jsx`: the Filters pane;
 - `analytics.css`.
 
@@ -291,6 +316,7 @@ versions and shares them.
 | Tab | Backend | Notes |
 |---|---|---|
 | Overview | `monitoring.py` | health and counts |
+| Account requests | `users.py` (`/api/server/account-requests`, `/api/admin/account-requests`) | "Request an account" on the sign-in page: name, username, e-mail, phone, parts, note, password (kept only as a salted hash); 3 per computer in 10 minutes, 200 waiting at most; the same answer whether or not a name is taken; an admin approves (parts can be changed) or rejects with a reason in Admin → Users → Requests; `REPORTING_ACCOUNT_REQUESTS=off` turns it off |
 | Users & rights | `users.py`, `accounts.py` | bulk add from pasted cells; passwords PBKDF2-SHA256 (600 000 iterations); a lock after failed sign-ins |
 | Forgotten passwords | `accounts.py`, `security/recovery.py` | 6-digit e-mailed code (`REPORTING_RESET_CODE_MINUTES`, 5 wrong tries) or an approved link; super admins: 10 one-time recovery codes (hashes in `recovery_codes`) or `reset_password`; every new password goes through `recovery.change_password` (none of the last 5, `password_history`, an e-mail to the owner); every request is e-mailed to the administrators |
 | Rate limits | `security/rate_store.py` | memory or Redis (`REPORTING_RATE_STORE`; time from `redis.call('TIME')`); store down: `REPORTING_RATE_STORE_DOWN=local` (each instance takes `ceil(limit / REPORTING_INSTANCES)`) or `closed` (429, retry after 30 s); `status()` feeds the `rate_store_down` alert |

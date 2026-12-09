@@ -60,7 +60,20 @@ export function reachable(baseId, relationships) {
 
 const fieldKey = (f) => `${f.dataset || ''}::${f.column}`;
 
-export default function VisualEditor({ tile, datasets, relationships, onChange, onRemove, onClose }) {
+export const EDIT_TABS = [['build', 'Build'], ['format', 'Format'], ['theme', 'Theme']];
+
+/** The tabs on top of the edit pane: Build (what the visual shows), Format (how it looks), Theme (the whole dashboard). */
+export function EditTabs({ tab, onTab, only }) {
+  return (
+    <div className="viz-tabs" role="tablist" aria-label="Edit pane">
+      {EDIT_TABS.filter(([id]) => !only || only.includes(id)).map(([id, name]) => (
+        <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => onTab(id)}>{name}</button>
+      ))}
+    </div>
+  );
+}
+
+export default function VisualEditor({ tile, datasets, relationships, onChange, onRemove, onClose, tab = 'build', onTab, themePane }) {
   const [search, setSearch] = useState('');
   const base = datasets.find((d) => d.id === tile.dataset);
   const usable = useMemo(() => {
@@ -126,6 +139,10 @@ export default function VisualEditor({ tile, datasets, relationships, onChange, 
         <button type="button" className="btn small" onClick={onRemove} title="Remove this visual">Remove</button>
         <button type="button" className="btn small" onClick={onClose} aria-label="Close the visual settings">Done</button>
       </div>
+      <EditTabs tab={tab} onTab={onTab} />
+      {tab === 'theme' && themePane}
+      {tab === 'format' && !base && <p className="muted small">Choose a dataset on the Build tab first.</p>}
+      {tab === 'build' && <>
 
       <div className="viz-types" role="radiogroup" aria-label="Visual type">
         {VISUAL_TYPES.map(([id, name, path]) => (
@@ -143,8 +160,9 @@ export default function VisualEditor({ tile, datasets, relationships, onChange, 
           {datasets.map((d) => <option key={d.id} value={d.id} disabled={!d.columns.length}>{d.name}{d.columns.length ? '' : ' (not imported yet)'}</option>)}
         </select>
       </label>
+      </>}
 
-      {base && (
+      {base && tab === 'build' && (
         <>
           {tile.type === 'table' && (
             <label className="check"><input type="checkbox" checked={!tile.detail} onChange={(e) => set({ detail: !e.target.checked, columns: [], groupBy: [], values: [] })} /> Summarise (group and total)</label>
@@ -221,8 +239,29 @@ export default function VisualEditor({ tile, datasets, relationships, onChange, 
 
           {tile.type === 'table' && <LinksSection tile={tile} set={set} />}
 
-          <details className="viz-section">
-            <summary>Format and order</summary>
+
+          {usable.length > 1 && <JoinSection tile={tile} set={set} />}
+
+          {tile.type !== 'ml' && <div className="field-list">
+            <div className="well-head"><b>Fields</b><small className="muted">drag into a well above</small></div>
+            <input type="search" placeholder="Find a field…" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Find a field" />
+            {usable.map((d) => (
+              <div key={d.id} className="field-group">
+                <div className="field-group-name">{d.name}{d.id !== base.id && <small className="muted"> · related</small>}</div>
+                {d.columns.filter((c) => !c.hidden && (c.label || c.name).toLowerCase().includes(search.toLowerCase())).map((c) => (
+                  <div key={c.name} className="field-chip" draggable onDragStart={(e) => dragField(e, d.id, c.name)} title={`${c.name} · ${c.type}`}>
+                    <span className="kind">{KIND_ICON[c.kind]}</span>{c.label || c.name}
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>}
+        </>
+      )}
+      {base && tab === 'format' && (
+        <>
+          <details className="viz-section" open>
+            <summary>Numbers, order and labels</summary>
             <label className="field"><span>Numbers</span>
               <select value={tile.options?.format || ''} onChange={(e) => set({ options: { ...tile.options, format: e.target.value } })}>
                 <option value="">Automatic</option><option value="integer">Whole numbers</option><option value="compact">Short (1.2M)</option><option value="percent">Percent (0.25 → 25%)</option>
@@ -254,23 +293,6 @@ export default function VisualEditor({ tile, datasets, relationships, onChange, 
           </details>
 
           <LookSection tile={tile} set={set} />
-
-          {usable.length > 1 && <JoinSection tile={tile} set={set} />}
-
-          {tile.type !== 'ml' && <div className="field-list">
-            <div className="well-head"><b>Fields</b><small className="muted">drag into a well above</small></div>
-            <input type="search" placeholder="Find a field…" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Find a field" />
-            {usable.map((d) => (
-              <div key={d.id} className="field-group">
-                <div className="field-group-name">{d.name}{d.id !== base.id && <small className="muted"> · related</small>}</div>
-                {d.columns.filter((c) => !c.hidden && (c.label || c.name).toLowerCase().includes(search.toLowerCase())).map((c) => (
-                  <div key={c.name} className="field-chip" draggable onDragStart={(e) => dragField(e, d.id, c.name)} title={`${c.name} · ${c.type}`}>
-                    <span className="kind">{KIND_ICON[c.kind]}</span>{c.label || c.name}
-                  </div>
-                ))}
-              </div>
-            ))}
-          </div>}
         </>
       )}
     </aside>
@@ -317,7 +339,7 @@ function LinksSection({ tile, set }) {
   const change = (index, values) => save(links.map((l, i) => (i === index ? { ...l, ...values } : l)));
   return (
     <details className="viz-section" open={links.length > 0 || undefined}>
-      <summary>Links ({links.length})</summary>
+      <summary>Drill-through and links ({links.length})</summary>
       {!columns.length && <p className="muted small">Add a column first.</p>}
       {links.map((link, index) => {
         const report = targets.reports.find((r) => r.id === link.report);
@@ -379,7 +401,7 @@ function LookSection({ tile, set }) {
   const changed = Object.keys(style).length > 0;
   return (
     <details className="viz-section look" open={changed || undefined}>
-      <summary>Look: shadow, corners, rotation</summary>
+      <summary>Visual look: shadow, corners, background, rotation</summary>
       <div className="look-row">
         <span>Shadow</span>
         <div className="seg" role="radiogroup" aria-label="Shadow">

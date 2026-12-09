@@ -14,7 +14,17 @@ from starlette.concurrency import run_in_threadpool
 from backend.app.connectors import options as connection_options, sources, sql as sql_connector
 from backend.app.connectors.errors import ConnectorQueryError
 from backend.app.connectors.mongodb import _mongo_database_from_uri
-from backend.app.connectors.profiles import AREA_NAMES, AREAS, DEFAULT_REMOVED, _profile_credentials, load_connection_profiles, profile_extra, usable
+from backend.app.connectors.profiles import (
+    AREA_NAMES,
+    AREAS,
+    DEFAULT_REMOVED,
+    _profile_credentials,
+    load_connection_profiles,
+    may_change,
+    profile_extra,
+    usable,
+    visible_to,
+)
 from backend.app.constants import ADAPTER_TYPES, CONNECTION_ID_PATTERN, ENV_KEY_PATTERN
 from backend.app.security.secrets import _load_private_secrets, _save_private_secrets
 from backend.app.storage.files import add_saved_folder, normalize_folder_path
@@ -33,12 +43,19 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
             raise HTTPException(status_code=422, detail=f"area must be one of {', '.join(AREAS)}")
         return area
 
-    def managed(request: Request, connection_id: str) -> dict[str, Any]:
-        """The data source this request changes, if the caller may (its part's right, or Admin)."""
+    def caller(request: Request) -> str:
+        session = getattr(request.state, "session", None)
+        return str((session or {}).get("username") or "")
+
+    def managed(request: Request, connection_id: str, change: bool = True) -> dict[str, Any]:
+        """The data source this request changes (or only uses, change=False), if the caller may: its part's right
+        or Admin, and for one with an owner, the owner (an administrator, or anyone when it is shared, to use it)."""
         profile = next((item for item in load_connection_profiles() if item["id"] == connection_id), None)
-        if profile is None:
+        if profile is None or not visible_to(profile, caller(request), is_admin(request)):
             raise HTTPException(status_code=404, detail=f"Data adapter not found: {connection_id}")
         ctx.may_use_area(request, profile.get("area", ""))
+        if change and not may_change(profile, caller(request), is_admin(request)):
+            raise HTTPException(status_code=403, detail=f"“{profile['name']}” belongs to {profile.get('owner')}; only they or an administrator change it")
         return profile
 
     def saved_options(request: Request, connection_id: str, kind: str) -> dict[str, Any]:
@@ -64,8 +81,9 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         require_admin(request, "sources")
         area, mine = area_of(request.query_params.get("area")), ctx.managed_areas(request)
         ctx.may_use_area(request, area)
+        who, admin = caller(request), is_admin(request)
         profiles = [item for item in load_connection_profiles()
-                    if (usable(item, area) if area else item.get("area", "") in {"", *mine})]
+                    if (usable(item, area) if area else item.get("area", "") in {"", *mine}) and visible_to(item, who, admin)]
         uses = ctx.adapter_uses()
         result = []
         for profile in profiles:
@@ -82,6 +100,10 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
                 "options": connection_options.summary(profile_extra(profile)),
                 "usedBy": uses.get(profile["id"], {}).get("server", []),
                 "uses": {key: value for key, value in uses.get(profile["id"], {}).items() if key in mine},
+                "owner": profile.get("owner", ""),
+                "shared": bool(profile.get("shared")),
+                "mine": bool(who) and str(profile.get("owner") or "").casefold() == who.casefold(),
+                "canChange": may_change(profile, who, admin),
             })
         if area in ("designer", "query", "server"):
             # the Analytics model: SQL over the Analytics datasets (several data adapters in one query); built in
@@ -128,7 +150,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
             if not area and not is_admin(request):
                 raise HTTPException(status_code=422, detail=f"Say where the data source is for (area: {', '.join(AREAS)})")
         else:
-            ctx.may_use_area(request, current.get("area", ""))
+            managed(request, connection_id)                     # the owner or an administrator changes it
             if area and current.get("area", "") != area:
                 if not current.get("area"):
                     raise HTTPException(status_code=409, detail=f"“{current['name']}” is used by every part; an administrator can give it one part")
@@ -174,6 +196,10 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
             profile = {"id": connection_id, "name": name, "type": "mongodb", "storage": "file", "database": database}
         if area:
             profile["area"] = area
+        if current is not None:                                 # an edit keeps who owns it and whether it is shared
+            profile.update({key: current[key] for key in ("owner", "shared") if key in current})
+        elif caller(request):
+            profile["owner"] = caller(request)
         if adapter_folder:
             profile["folder"] = adapter_folder
             add_saved_folder(adapter_folder)
@@ -204,8 +230,14 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         state["connection_signatures"].pop(connection_id, None)
         if old_client is not None:
             old_client.close()
+        # first connect: the same connection in the other parts ticked (only parts the caller has the right for)
+        also: dict[str, str] = {}
+        if current is None and area:
+            for part in [str(item) for item in payload.get("parts") or [] if isinstance(item, str)]:
+                if part in AREAS and part != area and part in ctx.managed_areas(request) and part not in also:
+                    also[part] = ctx.copy_adapter(connection_id, part, name)
         return {"connection": {"id": connection_id, "name": name, "type": profile.get("type", "mongodb"), "folder": adapter_folder, "area": area,
-                               "database": database, "configured": True}}
+                               "database": database, "configured": True, "owner": profile.get("owner", "")}, "alsoIn": also}
 
     @app.post("/api/data-sources/test")
     @app.post("/api/admin/connections/test")
@@ -341,7 +373,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
     @app.post("/api/admin/connections/{connection_id}/test")
     def admin_test_connection(connection_id: str, request: Request) -> dict[str, Any]:
         require_admin(request, "sources")
-        managed(request, connection_id)
+        managed(request, connection_id, change=False)
         return ctx.test_adapter_by_id(connection_id)
 
     # ------------------------------------------------------------- one part each
@@ -378,7 +410,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         """Taking work from one part to another needs both rights; publishing (Designer to Server) only the Designer's."""
         if not area:
             raise HTTPException(status_code=422, detail=f"area must be one of {', '.join(AREAS)}")
-        profile = managed(request, connection_id)
+        profile = managed(request, connection_id, change=False)
         if not (area == "server" and "designer" in ctx.managed_areas(request)):
             ctx.may_use_area(request, area)
         return profile
@@ -416,3 +448,20 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
             raise HTTPException(status_code=422, detail="Choose a data source of that part and of the same kind")
         ctx.remember_counterpart(connection_id, area, other)
         return {"connectionId": connection_id, "area": area, "use": other}
+
+    @app.put("/api/data-sources/{connection_id}/share")
+    async def share(connection_id: str, request: Request) -> dict[str, Any]:
+        """An administrator shares a data source with everyone who has its part's right (or makes it private again)."""
+        require_admin(request, "admin")
+        shared = (await ctx.json_body(request)).get("shared") is True
+        profiles = load_connection_profiles()
+        found = next((item for item in profiles if item["id"] == connection_id), None)
+        if found is None:
+            raise HTTPException(status_code=404, detail=f"Data adapter not found: {connection_id}")
+        if shared:
+            found["shared"] = True
+        else:
+            found.pop("shared", None)
+        get_store().write_json("connections.json", {"connections": profiles})
+        ctx.audit_event(request, "data_source.shared" if shared else "data_source.private", connection_id)
+        return {"connectionId": connection_id, "shared": shared}

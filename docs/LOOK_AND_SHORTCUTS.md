@@ -4,8 +4,19 @@
 
 * The bar rests slim (icons only, 40 px) and opens while the mouse is on it or the keyboard focus is in it
   (Alt + Shift + N, then Tab). It opens over the page; nothing under it moves. On a phone it keeps its menu button.
-* **Day / night** is the sun / moon button in the bar (Alt + Shift + D). The palette button next to it keeps the other
-  choices (follow the system, accent colour, title bar, spacing). The Designer no longer has its own light / dark button.
+* **Day / night** is the sun / moon button in the bar (Alt + Shift + D). The **Look** button next to it holds the page
+  style and the theme in one menu: the styles on top (Unikrew, PixelFX, Studio, Bold), then the theme (follow the
+  system, accent colour, title bar, spacing, high contrast). The Designer no longer has its own light / dark button.
+
+## Styles
+
+* **Unikrew** (the default for a new installation): deep navy and warm amber on a cool paper grey; a navy top bar
+  with an amber line under the open page; amber pill buttons with navy text; white cards with soft navy shadows and
+  14–28 px corners; small mono chips for labels; things rise in and cards lift on one smooth curve. Night mode turns
+  the page navy. Fonts: Plus Jakarta Sans / Inter when installed, else the system's own sans. Written by hand in
+  `frontend/src/shared/ui-styles.css`; nothing is downloaded.
+* **PixelFX**, **Studio** and **Bold** stay as they were. An admin chooses the default for everyone (Admin → Name &
+  look); each person can pick their own in the Look menu.
 
 ## Motion (written by hand, no library)
 
@@ -22,7 +33,7 @@
 
 * Groups: Start, Letters, Business, People, **My layouts** and **Team layouts**; a search box; every card shows a small
   page drawn from the layout's real design; the chosen one floats in 3D on the right. Arrows choose, Enter uses, `/`
-  searches, Esc closes.
+  searches, Esc closes; the keys work as soon as the gallery opens, wherever the focus is.
 * New layouts: **Offer letter** (a big title, the facts as highlighted "label : value" rows, then the letter),
   **Salary slip**, **Purchase order**, **ID card** (credit-card size with a QR code), **Report card**, **Summary with
   KPIs**. Fields whose names fit (Name, Amount, Qty…) are put in; others are placeholders.

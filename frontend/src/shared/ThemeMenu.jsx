@@ -2,6 +2,8 @@
 // or mode, accent colour, title bar, contrast and density one by one. Same settings on every page (ui/brand/theme.js).
 import { useEffect, useRef, useState } from 'react';
 import '../../../ui/brand/theme.js';
+import { StyleChoices, useStyle } from './StyleMenu.jsx';
+import { saveMyStyle } from './session.js';
 
 const LOOK = window.ReportingLook;
 const BAR = { bright: '#2340d6', indigo: '#312e81', blue: '#1a4fb4', green: '#107c41', teal: '#0f5e58', orange: '#b23c0a', rose: '#9f1239', violet: '#5b21b6' };
@@ -107,8 +109,12 @@ export function LookPanel({ onDone, style }) {
   );
 }
 
+/** One Look button in the navigation bar: the page style (PixelFX, Studio, Bold…) and the theme (colours, light or
+ * dark, accent, spacing) in one menu, so there is one place for how the app looks. */
 export default function ThemeMenu() {
   const [open, setOpen] = useState(false);
+  const now = useStyle();
+  const styleName = LOOK.STYLES.find((item) => item.id === now.style)?.label || now.style;
   const box = useRef(null);
   useEffect(() => {
     if (!open) return undefined;
@@ -120,13 +126,19 @@ export default function ThemeMenu() {
   }, [open]);
   return (
     <div className="lk" ref={box}>
-      <button type="button" className="fx-icon-btn" aria-haspopup="dialog" aria-expanded={open} title="Theme: colours, light or dark" aria-label="Theme" onClick={() => setOpen(!open)}>
+      <button type="button" className="fx-icon-btn fx-style-btn" aria-haspopup="dialog" aria-expanded={open} title={`Look: style (${styleName}), theme, light or dark`} aria-label={`Look: style ${styleName} and theme`} onClick={() => setOpen(!open)}>
         <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.7-.8 1.7-1.7 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.8-1.7 1.7-1.7H16a5 5 0 0 0 5-5C21 6.6 17 3 12 3z" />
           <circle cx="7.5" cy="11.5" r="1.2" fill="currentColor" /><circle cx="10" cy="7.5" r="1.2" fill="currentColor" /><circle cx="14.5" cy="7.5" r="1.2" fill="currentColor" />
         </svg>
       </button>
-      {open && <LookPanel />}
+      {open && (
+        <div className="st-panel lk-combo" role="dialog" aria-label="Look: style and theme">
+          <p className="st-head"><b>Style</b><small>Yours on every page and device. The theme below works with each style.</small></p>
+          <StyleChoices value={now.own} fallback={now.fallback} onPick={(id) => saveMyStyle(id)} />
+          <LookPanel />
+        </div>
+      )}
     </div>
   );
 }

@@ -2,14 +2,14 @@ import { useEffect, useState } from 'react';
 import { Notice, downloadBlob } from '../portal/Shell.jsx';
 import { serverApi } from './serverApi.js';
 import { optionalFilters } from '../errorHelp.js';
-import { startValue, valueProblem } from '../relativeDates.js';
+import { dateRange, startValue, valueProblem } from '../relativeDates.js';
 
 const FORMAT_LABELS = { pdf: 'PDF', xlsx: 'Excel (.xlsx)', csv: 'CSV' };
 const NUMBER_TYPES = ['int', 'integer', 'number', 'float', 'decimal', 'double', 'long'];
 
 const initialValue = startValue;
 
-function ParameterInput({ parameter, value, onChange }) {
+function ParameterInput({ parameter, value, onChange, limit = {} }) {
   if (parameter.allowedValues?.length) {
     return (
       <select value={value} onChange={(e) => onChange(e.target.value)} required={parameter.required}>
@@ -23,7 +23,7 @@ function ParameterInput({ parameter, value, onChange }) {
   }
   const type = parameter.type === 'date' ? 'date' : NUMBER_TYPES.includes(parameter.type) ? 'number' : 'text';
   return <input type={type} value={value} onChange={(e) => onChange(e.target.value)} required={parameter.required}
-    min={parameter.min ?? undefined} max={parameter.max ?? undefined} maxLength={type === 'text' ? parameter.maxLength : undefined}
+    min={limit.min ?? parameter.min ?? undefined} max={limit.max ?? parameter.max ?? undefined} maxLength={type === 'text' ? parameter.maxLength : undefined}
     placeholder={parameter.patternMessage ? parameter.patternMessage.replace(/^Type (the |a )?/i, '') : undefined} />;
 }
 
@@ -42,6 +42,7 @@ export default function RunPanel({ report, onBackground }) {
     setResult(null);
   }, [report.id, JSON.stringify(report.parameters), report.formats.join()]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const range = dateRange(parameters, values);
   const chosenValues = () => Object.fromEntries(Object.entries(values).filter(([, value]) => value !== ''));
   /** Big reports: the server makes the file in the background; it appears under Runs. */
   const background = async () => {
@@ -56,6 +57,7 @@ export default function RunPanel({ report, onBackground }) {
 
   const run = async (event) => {
     event.preventDefault();
+    if (range.problem) { setResult({ text: range.problem, kind: 'error' }); return; }
     setBusy(true);
     setResult({ text: 'The report is running on the server…', kind: '' });
     try {
@@ -79,7 +81,7 @@ export default function RunPanel({ report, onBackground }) {
           {parameters.map((p) => (
             <label key={p.name} className="field">
               <span>{p.label || p.name}{p.required ? '' : ' (optional)'}</span>
-              <ParameterInput parameter={p} value={values[p.name] ?? ''} onChange={(value) => setValues((v) => ({ ...v, [p.name]: value }))} />
+              <ParameterInput parameter={p} value={values[p.name] ?? ''} limit={range.limits[p.name]} onChange={(value) => setValues((v) => ({ ...v, [p.name]: value }))} />
               {p.description && <span className="hint">{p.description}</span>}
               {values[p.name] && valueProblem(p, values[p.name]) && <span className="hint warn-text">{valueProblem(p, values[p.name])}</span>}
               {p.required && filters[p.name] && <span className="hint warn-text">Empty gives all records in this report, but it is marked Required — untick Required on the report's Parameters tab to leave it empty.</span>}
@@ -87,6 +89,7 @@ export default function RunPanel({ report, onBackground }) {
           ))}
         </div>
       ) : <p className="muted">This report has no questions.</p>}
+      {range.problem && <p className="hint warn-text" role="alert">{range.problem}</p>}
       <div className="row" style={{ alignItems: 'flex-end', marginBottom: 12 }}>
         <label className="field" style={{ minWidth: 170 }}><span>Format</span>
           <select value={format} onChange={(e) => setFormat(e.target.value)}>{report.formats.map((f) => <option key={f} value={f}>{FORMAT_LABELS[f] || f}</option>)}</select>

@@ -1,4 +1,4 @@
-"""The page style of every page: PixelFX (the first look), Studio (light and calm, one strong accent) or Bold
+"""The page style of every page: Unikrew (the default: deep navy and warm amber), PixelFX (the first look), Studio (light and calm, one strong accent) or Bold
 (heavy type, large rounded cards, bright flat colours). Day / night is a separate choice and works with each style.
 
   * the default for everyone: an admin sets it in Admin → Name & look (settings/ui-style.json in the system
@@ -15,8 +15,8 @@ from typing import Any
 
 from backend.app.db import entities as ent, model
 
-STYLES = ("pixelfx", "studio", "bold")
-DEFAULT_STYLE = "pixelfx"
+STYLES = ("unikrew", "pixelfx", "studio", "bold")
+DEFAULT_STYLE = "unikrew"
 KEY = "settings/ui-style.json"
 SETTING = "style"
 TTL_SECONDS = 30

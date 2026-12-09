@@ -51,7 +51,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
 
     @app.put("/api/admin/ui-style")
     async def put_ui_style(request: Request) -> dict[str, Any]:
-        """{"style": "pixelfx" | "studio" | "bold"}: the style of every page for users who did not pick their own."""
+        """{"style": "unikrew" | "pixelfx" | "studio" | "bold"}: the style of every page for users who did not pick their own."""
         require_admin(request)
         ctx.require_json_request(request)
         payload = await json_body(request)

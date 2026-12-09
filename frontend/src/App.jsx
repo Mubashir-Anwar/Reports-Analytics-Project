@@ -1,3 +1,4 @@
+import FullScreen from './shared/FullScreen.jsx';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { api } from './api.js';
 import { signOut } from './shared/session.js';
@@ -674,6 +675,7 @@ export default function App() {
   return (
     <div className="app">
       <NavBar current="/designer" />
+      <FullScreen label="Designer full screen" />
       <Ribbon
         state={state} dispatch={dispatch} actions={actions} zoom={zoom} setZoom={setZoom} prefs={canvasPrefs} setPrefs={setCanvasPrefs}
         view={tab} setView={setTab} drawer={drawer} setDrawer={setDrawer} panels={panels} setPanels={setPanels}

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
 import { AdapterOptions } from './panels.jsx';
 import { reportPayload } from './store.js';
-import { startValue } from './relativeDates.js';
+import { dateRange, startValue } from './relativeDates.js';
 import { reportIdFrom } from './SetupForm.jsx';
 
 const ID_OK = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
@@ -46,6 +46,7 @@ export default function Preview({ state, notify, dispatch }) {
   const live = Boolean(adapter) || noData;
   const adapterName = noData ? 'No data (fixed text)' : adapters.find((a) => a.id === adapter)?.name || adapter;
   const missing = asked.filter((p) => p.required && !String(valueOf(p)).trim());
+  const range = dateRange(asked, parameterValues());
 
   /** Fill the report and show it as PDF. Remembers how it was filled so the exports give the same data. */
   const run = async (given) => {
@@ -53,6 +54,7 @@ export default function Preview({ state, notify, dispatch }) {
     if (!ID_OK.test(String(current.report.id || ''))) { setAskName(String(current.report.title || '').trim() === 'New report' ? '' : String(current.report.title || '')); return; }
     if (!live) { notify('Choose a Data Adapter first (add one on the Data Adapters tab)', 'error'); return; }
     if (missing.length) { notify(`Fill in: ${missing.map((p) => p.label || p.name).join(', ')}`, 'error'); setShowParams(true); return; }
+    if (range.problem) { notify(range.problem, 'error'); setShowParams(true); return; }
     setBusy('run');
     const startedAt = performance.now();
     try {
@@ -155,11 +157,12 @@ export default function Preview({ state, notify, dispatch }) {
                     {p.allowedValues.map((v) => <option key={String(v)} value={String(v)}>{String(v)}</option>)}
                   </select>
                 ) : (
-                  <input type={p.type === 'date' ? 'date' : ['integer', 'number'].includes(p.type) ? 'number' : 'text'} value={valueOf(p)} onChange={(e) => setValues({ ...values, [p.name]: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') run(); }} />
+                  <input type={p.type === 'date' ? 'date' : ['integer', 'number'].includes(p.type) ? 'number' : 'text'} min={range.limits[p.name]?.min} max={range.limits[p.name]?.max} value={valueOf(p)} onChange={(e) => setValues({ ...values, [p.name]: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') run(); }} />
                 )}
                 <small>$P&#123;{p.name}&#125; · {p.type}</small>
               </label>
             ))}
+            {range.problem && <p className="hint err" role="alert">{range.problem}</p>}
             {computed.length > 0 && <p className="hint">Computed (not asked): {computed.map((p) => p.name).join(', ')}</p>}
             <button className="btn primary pp-run" onClick={() => run()} disabled={Boolean(busy)}>▶ Run Report</button>
           </aside>

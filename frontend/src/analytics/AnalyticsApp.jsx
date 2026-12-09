@@ -1,6 +1,7 @@
 // /analytics: dashboards, datasets and the model. Needs the Analytics right; datasets and the model also the
 // Designer or Admin right. Addresses: #dash/<id>, #ds/<id>, #ds/new, #model, #q/<id>, #q/new (DAX / SQL queries),
 // #sources (its data sources), #ml (ML lab), #py/<id>, #py/new (Python scripts), #etl/<id>, #etl/new (pipelines), #embed/<dashboard> (how to show it in a website).
+import FullScreen from '../shared/FullScreen.jsx';
 import SiteFooter from '../shared/SiteFooter.jsx';
 import Voxel3D from '../shared/Voxel3D.jsx';
 import { useShortcuts } from '../shared/shortcuts.jsx';
@@ -78,6 +79,8 @@ export default function AnalyticsApp() {
   const [savedQueries, setSavedQueries] = useState([]);
   const [message, setMessage] = useState(null);
   const [sideWidth, setSideWidth] = useStoredWidth('bi-side-width', 250, 190, 520);
+  const [sideHidden, setSideHidden] = useState(() => { try { return localStorage.getItem('bi-side-hidden') === '1'; } catch { return false; } });
+  useEffect(() => { try { localStorage.setItem('bi-side-hidden', sideHidden ? '1' : '0'); } catch { /* private mode */ } window.dispatchEvent(new Event('resize')); }, [sideHidden]);
   const notify = useCallback((text, kind = 'ok') => setMessage(text ? { text, kind } : null), []);
 
   const reload = useCallback(async () => {
@@ -195,14 +198,19 @@ Type the ID of the data adapter to use: ${info.adapters.map((a) => a.id).join(',
   return (
     <>
       <Topbar current="/analytics" />
+      <FullScreen label="Analytics full screen" />
       <AnalyticsRibbon info={info} view={view} go={go} onNewDashboard={newDashboard} onImport={() => picker.current?.click()} onSupported={() => setSupportedOpen(true)}
         dashName={view.kind === 'dash' ? dashboards.find((d) => d.id === view.id)?.name : ''}
         onDownload={(withData) => { const entry = dashboards.find((d) => d.id === view.id); if (entry) downloadDashboard(entry, withData); }}
         datasets={datasets} onRefreshAll={refreshAll} onReload={reload} readyCount={datasets.filter((d) => d.status === 'ready').length} />
-      <div className={`bi bi-new ${view.kind === 'home' ? '' : 'has-open'}`} style={{ '--bi-side': `${sideWidth}px` }}>
-        <Resizer width={sideWidth} onWidth={setSideWidth} normal={250} min={190} max={520} label="Contents width" className="bi-resizer"
-          style={{ left: sideWidth - 5, right: 'auto' }} />
-        <aside className="bi-side" aria-label="Analytics contents">
+      <div className={`bi bi-new ${view.kind === 'home' ? '' : 'has-open'}${sideHidden ? ' side-hidden' : ''}`} style={{ '--bi-side': sideHidden ? '0px' : `${sideWidth}px` }}>
+        {!sideHidden && <Resizer width={sideWidth} onWidth={setSideWidth} normal={250} min={190} max={520} label="Contents width" className="bi-resizer"
+          style={{ left: sideWidth - 5, right: 'auto' }} />}
+        <button type="button" className="bi-side-toggle" style={{ left: sideHidden ? 0 : sideWidth }} onClick={() => setSideHidden(!sideHidden)}
+          aria-expanded={!sideHidden} aria-label={sideHidden ? 'Show the contents panel' : 'Hide the contents panel'} title={sideHidden ? 'Show the contents (dashboards, datasets…)' : 'Hide the contents: more room for the dashboard'}>
+          {sideHidden ? '›' : '‹'}
+        </button>
+        <aside className="bi-side" aria-label="Analytics contents" hidden={sideHidden}>
           <div className="bi-group">
             <div className="bi-group-head"><span>Dashboards <em className="bi-count">{dashboards.length}</em></span><span className="row tight">
               {info.mayModel && <button type="button" className="btn small" onClick={() => picker.current?.click()} title="Import a dashboard file (.mdash), a report file (.pbix) or template (.pbit)">Import</button>}

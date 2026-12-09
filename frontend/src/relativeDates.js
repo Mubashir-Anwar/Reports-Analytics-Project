@@ -87,3 +87,23 @@ export function valueProblem(p, raw) {
   }
   return '';
 }
+
+/**
+ * The first two asked date parameters are a range (the server checks the same): the end date may not be before the
+ * start date, the start not after the end; the same day is fine. { [name]: { min?, max? } } for the date inputs, and
+ * problem = the message to show when the values break it.
+ */
+export function dateRange(parameters, values) {
+  const dates = (parameters || []).filter((p) => p.type === 'date' && p.prompt !== false && !p.computed);
+  if (dates.length < 2) return { limits: {}, problem: '' };
+  const [start, end] = dates;
+  const from = String(values?.[start.name] ?? '').slice(0, 10);
+  const to = String(values?.[end.name] ?? '').slice(0, 10);
+  const tighter = (a, b, pick) => (!a ? b || undefined : !b ? a : pick(a, b));
+  const limits = {
+    [start.name]: { max: tighter(to, start.max, (a, b) => (a < b ? a : b)) },
+    [end.name]: { min: tighter(from, end.min, (a, b) => (a > b ? a : b)) },
+  };
+  const problem = from && to && to < from ? `${end.label || end.name} cannot be before ${start.label || start.name} (the same day is fine).` : '';
+  return { limits, problem };
+}

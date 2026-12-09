@@ -1,4 +1,4 @@
-// The Style button of the navigation bar, next to Day / night: PixelFX, Studio or Bold for every page.
+// The page styles (Unikrew, PixelFX, Studio, Bold) for every page; picked in the Look menu of the navigation bar.
 // The choice follows the user (kept on the server, and in this browser so it shows at once); "Default" goes back to
 // what the admin chose for everyone (Admin → Name & look). Day / night and the Theme menu work with every style.
 import { useEffect, useRef, useState } from 'react';
@@ -15,6 +15,23 @@ export function useStyle() {
 
 /** A tiny hand-drawn page in each style (SVG, colours from the style itself, not from the page). */
 export function StylePreview({ id }) {
+  if (id === 'unikrew') {
+    return (
+      <svg className="st-prev" viewBox="0 0 120 72" aria-hidden="true">
+        <rect width="120" height="72" rx="8" fill="#f4f5f8" />
+        <rect x="0" y="0" width="120" height="13" fill="#06101f" />
+        <rect x="6" y="4" width="10" height="5" rx="1" fill="#ffffff" /><rect x="11" y="4" width="5" height="2.4" fill="#fdb61a" />
+        <rect x="24" y="5" width="12" height="3" rx="1.5" fill="#fdb61a" /><rect x="40" y="5" width="12" height="3" rx="1.5" fill="#a7b2c7" />
+        <rect x="8" y="19" width="66" height="46" rx="8" fill="#ffffff" stroke="#e1e5ec" />
+        <rect x="14" y="25" width="26" height="5" rx="2.5" fill="none" stroke="#cdd3de" />
+        <rect x="14" y="34" width="40" height="4" rx="2" fill="#0a1a34" />
+        <path d="M14 58 Q26 46 36 52 T58 42 L68 44" fill="none" stroke="#2f6bff" strokeWidth="2" strokeLinecap="round" />
+        <rect x="80" y="19" width="32" height="21" rx="8" fill="#0a1a34" />
+        <circle cx="96" cy="29.5" r="6" fill="none" stroke="#fdb61a" strokeWidth="2" strokeDasharray="22 16" />
+        <rect x="80" y="45" width="32" height="10" rx="5" fill="#fdb61a" /><rect x="86" y="49" width="16" height="2" rx="1" fill="#0a1a34" />
+      </svg>
+    );
+  }
   if (id === 'studio') {
     return (
       <svg className="st-prev" viewBox="0 0 120 72" aria-hidden="true">

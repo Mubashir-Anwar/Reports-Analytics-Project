@@ -193,6 +193,7 @@ export default function DatasetEditor({ datasetId, info, folders = [], notify, o
                     {info.adapters.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.type})</option>)}
                   </select>
                   <button type="button" className="link-btn" onClick={(e) => { e.preventDefault(); setConnecting(true); }}>＋ Connect a database</button>
+                  {adapter && adapter.canChange !== false && <button type="button" className="link-btn" onClick={(e) => { e.preventDefault(); setConnecting({ id: adapter.id, name: adapter.name, database: adapter.database || '', type: adapter.type || 'mongodb', uri: '', area: 'analytics', options: adapter.options }); }}>✎ Edit this one</button>}
                 </label>
                 <label className="field"><span>Query language</span>
                   <select value={form.queryLanguage} onChange={(e) => set({ queryLanguage: e.target.value, ...(isExample(form.querySource) ? { querySource: EXAMPLES[e.target.value] || '' } : {}) })}>
@@ -302,7 +303,7 @@ export default function DatasetEditor({ datasetId, info, folders = [], notify, o
           )}
         </section>
       )}
-      {connecting && <AdapterWizard initial={{}} area="analytics" existingIds={info.adapters.map((a) => a.id)} notify={notify} onClose={() => setConnecting(false)} onSaved={connected} />}
+      {connecting && <AdapterWizard initial={connecting === true ? {} : connecting} area="analytics" existingIds={info.adapters.map((a) => a.id)} notify={notify} onClose={() => setConnecting(false)} onSaved={connected} />}
     </div>
   );
 }

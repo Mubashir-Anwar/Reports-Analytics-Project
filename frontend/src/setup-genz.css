@@ -242,3 +242,8 @@
 .rel-result p.warn { color: var(--warn, #9a6700); }
 .rel-result th.rel-added, .rel-result td.rel-added { background: color-mix(in srgb, var(--accent) 9%, transparent); }
 @media (max-width: 700px) { .rel-flow { grid-template-columns: 1fr; } .rel-arrow { transform: rotate(90deg); width: 26px; } }
+
+/* Data & query: the query starts under its own heading (language, collection, the query itself) */
+.sg-subhead { display: flex; align-items: center; gap: 8px; margin: 18px 0 4px; padding-top: 14px; border-top: 1px dashed var(--line-strong, var(--line)); }
+.sg-subhead > span { font-weight: 700; font-size: 15px; }
+.pe-check { display: flex !important; gap: 8px; align-items: flex-start; } .pe-check input { margin-top: 3px; } .pe-check small { display: block; color: var(--muted); font-weight: 400; }

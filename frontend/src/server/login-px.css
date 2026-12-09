@@ -84,3 +84,20 @@
 @keyframes pxl-block-in { from { transform: scale(0); } }
 @keyframes pxl-tick { 50% { opacity: .75; } }
 @media (prefers-reduced-motion: reduce) { .pxl-tries-blocks i, .pxl-tries.locked .pxl-clock { animation: none; } }
+
+/* "First time here?": a short line and the Request an account button */
+.pxl-first { display: grid; gap: 6px; }
+.pxl-first b { color: var(--text); font-size: 14px; }
+.pxl-first p { margin: 0; }
+.pxl-first .btn { justify-self: start; }
+/* Request an account */
+.request-account .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; }
+.request-account .rights-pick { border: 0; padding: 0; margin: 0; }
+.request-account .rights-pick legend { font-weight: 600; font-size: 13px; margin-bottom: 6px; }
+.request-account .rights-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+.request-account .right-chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--line-strong);
+  border-radius: 999px; font-size: 13px; cursor: pointer; min-height: 32px; }
+.request-account .right-chip.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.request-account .right-chip input { margin: 0; accent-color: var(--accent); }
+.request-account textarea { resize: vertical; }
+@media (max-width: 560px) { .request-account .two-col { grid-template-columns: 1fr; } }

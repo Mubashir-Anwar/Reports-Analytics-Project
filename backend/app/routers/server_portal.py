@@ -121,11 +121,11 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
             failed = min(max_failures, shared_state.recent_failures(account, window)) if account else 0
             left = max(0, max_failures - failed)
             if left == 0:
-                raise locked(f"Wrong username or password ({failed} of {max_failures}). The account is now locked for {lock_minutes} "
+                raise locked(f"We could not sign you in with this username and password ({failed} of {max_failures}). This name is now locked for {lock_minutes} "
                              f"minute{'s' if lock_minutes != 1 else ''}", account, max_failures, failed)
             # every wrong password says how many are used and how many are left (Admin → Limits → Sign-in sets both numbers)
             raise HTTPException(status_code=401, detail={
-                "message": f"Wrong username or password. {failed} failed, {left} more attempt{'s' if left != 1 else ''} before a "
+                "message": f"We could not sign you in with this username and password. Check the spelling of both, or request an account if you have none. {failed} failed, {left} more attempt{'s' if left != 1 else ''} before a "
                            f"{lock_minutes}-minute lock", "attemptsLeft": left, "failed": failed, "maxFailures": max_failures,
                 "lockMinutes": lock_minutes})
         shared_state.clear_failures(client)
@@ -194,7 +194,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
 
     @app.put("/api/server/me/style")
     async def server_my_style(request: Request) -> dict[str, Any]:
-        """{"style": "pixelfx" | "studio" | "bold" | ""}: this user's own page style ("" = the admin's default)."""
+        """{"style": "unikrew" | "pixelfx" | "studio" | "bold" | ""}: this user's own page style ("" = the admin's default)."""
         from backend.app import ui_style  # noqa: PLC0415
         session = current_session(request)
         if session is None:

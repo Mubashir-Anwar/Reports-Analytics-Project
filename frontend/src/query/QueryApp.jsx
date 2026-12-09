@@ -1,6 +1,7 @@
 // /query — the Query workspace. Left: the data adapters as a tree (MongoDB: collections; SQL: schemas, tables,
 // columns). Right: tabs like DBeaver / Studio 3T — a collection (Documents, Aggregate, Fields), a SQL editor, or
 // the schema diagram. The tabs and what is typed in them are kept in this browser. Nothing here can change data.
+import FullScreen from '../shared/FullScreen.jsx';
 import SiteFooter from '../shared/SiteFooter.jsx';
 import Resizer, { useStoredWidth } from '../shared/Resizer.jsx';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -299,6 +300,7 @@ export default function QueryApp() {
         isSql(adapter) && { label: 'New SQL editor', icon: '⌘', onClick: () => openTab({ kind: 'sql', connectionId: adapter.id }) },
         isSql(adapter) && { label: 'Schema diagram', icon: '⧉', onClick: () => openTab({ kind: 'diagram', connectionId: adapter.id }) },
         '-',
+        adapter.canChange !== false && { label: 'Edit data source…', icon: '✎', onClick: () => setConnecting({ id: adapter.id, name: adapter.name, database: adapter.database || '', type: adapter.type || 'mongodb', uri: '', area: 'query', options: adapter.options }) },
         { label: 'Copy ID', icon: '⎘', onClick: () => copy(adapter.id, 'the ID') },
       ];
     }
@@ -533,6 +535,7 @@ export default function QueryApp() {
   return (
     <div className="q-page">
       <NavBar current="/query" />
+      <FullScreen label="Query full screen" />
       <div className={`q-shell ${side ? '' : 'no-side'}`} style={{ '--q-side': `${sideWidth}px` }}>
         <aside className="q-side" aria-label="Data sources">
           <Resizer width={sideWidth} onWidth={setSideWidth} normal={290} min={200} max={600} label="Data sources width" />
@@ -659,8 +662,8 @@ export default function QueryApp() {
           </div>
         </main>
       </div>
-      {connecting && <AdapterWizard initial={{}} area="query" existingIds={adapters.map((a) => a.id)} notify={setToast} onClose={() => setConnecting(false)}
-        onSaved={(saved) => { setConnecting(false); loadAdapters().then(() => { setSide(true); setOpen((o) => ({ ...o, [saved.id]: true })); load(saved); }); }} />}
+      {connecting && <AdapterWizard initial={connecting === true ? {} : connecting} area="query" existingIds={adapters.map((a) => a.id)} notify={setToast} onClose={() => setConnecting(false)}
+        onSaved={(saved) => { const edited = connecting !== true; setConnecting(false); if (edited) { loadAdapters(); return; } loadAdapters().then(() => { setSide(true); setOpen((o) => ({ ...o, [saved.id]: true })); load(saved); }); }} />}
       {picking && <OpenSourceDialog adapters={grouped} isOpen={isListed} onPick={connect} onNew={() => { setPicking(false); setConnecting(true); }} onClose={() => setPicking(false)} />}
       <ContextMenu menu={menu} onClose={() => setMenu(null)} />
       {editing && <SaveQueryDialog query={{ kind: editing.kind, connectionId: editing.connectionId, collection: editing.collection, text: editing.text, stages: editing.stages }}

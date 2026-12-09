@@ -28,8 +28,8 @@ async function pick(page, id) {
 describe('page styles', () => {
   it('the Style button switches the look at once, and a reload keeps it', () => withPage(browser, 'styles-switch', async (page) => {
     await signIn(page, service, service.accounts.sam, '/home');
-    await page.waitFor(`!!document.querySelector('.hm-hero')`, { what: 'the home page' });
-    assert.equal(await style(page), 'pixelfx', 'PixelFX until somebody chooses');
+    await page.waitFor(`!!document.querySelector('.hm-head')`, { what: 'the home page' });
+    assert.equal(await style(page), 'unikrew', 'Unikrew until somebody chooses');
     const pixelNav = await navColour(page);
     await pick(page, 'bold');
     assert.equal(await style(page), 'bold');
@@ -46,7 +46,7 @@ describe('page styles', () => {
     await signIn(page, service, service.accounts.sam, '/home');
     await page.waitFor(`document.documentElement.dataset.style === 'bold'`, { what: 'the style of this user from the server' });
     await pick(page, '');                       // back to the default for everyone
-    assert.equal(await style(page), 'pixelfx');
+    assert.equal(await style(page), 'unikrew');
   }));
 
   it('Studio and Bold cover every page, by day and by night', () => withPage(browser, 'styles-pages', async (page) => {

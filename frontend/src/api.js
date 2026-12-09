@@ -84,6 +84,7 @@ export const api = {
   deleteReport: (id, folder) => request(withQuery(`/api/admin/reports/${encodeURIComponent(id)}`, inFolder(folder)), { method: 'DELETE' }),
   /** The data sources of one part (designer, server, analytics, query); without an area all this account may see. */
   connections: (area) => request(`/api/data-sources${area ? `?area=${area}` : ''}`),
+  shareConnection: (id, shared) => request(`/api/data-sources/${encodeURIComponent(id)}/share`, { method: 'PUT', body: { shared } }),
   copyConnection: (id, area, name) => request(`/api/data-sources/${encodeURIComponent(id)}/copy`, { method: 'POST', body: { area, name } }),
   connectionTargets: (id, area) => request(`/api/data-sources/${encodeURIComponent(id)}/targets?area=${area}`),
   useConnectionIn: (id, area, connectionId) => request(`/api/data-sources/${encodeURIComponent(id)}/use-in`, { method: 'POST', body: { area, connectionId } }),
@@ -169,6 +170,8 @@ export const api = {
   deleteUserGroup: (id) => request(`/api/admin/user-groups/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   passwordResets: () => request('/api/admin/password-resets'),
   decidePasswordReset: (id, decision) => request(`/api/admin/password-resets/${encodeURIComponent(id)}/${decision}`, { method: 'POST' }),
+  accountRequests: () => request('/api/admin/account-requests'),
+  decideAccountRequest: (id, decision, body = {}) => request(`/api/admin/account-requests/${encodeURIComponent(id)}/${decision}`, { method: 'POST', body }),
   accessReport: () => request('/api/admin/access-report'),
   apiKeys: () => request('/api/admin/api-keys'),
   automations: () => request('/api/admin/automations'),

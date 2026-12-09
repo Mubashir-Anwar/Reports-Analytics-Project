@@ -18,6 +18,11 @@ REPORTING_DESIGNER_TOKEN=
 
 # Sign-in: every page (/designer, /server, /admin, /ui, /analytics) uses a user account and its rights.
 # The first account is made by the setup command: python -m backend.app.setup (it works for 24 hours).
+# A new installation: run that command once, sign in with the temporary account it prints and make the real admin
+# account (Admin → Users); the sign-in page itself no longer explains this, it only offers "Request an account".
+# Account requests from the sign-in page (an admin approves or rejects them in Admin → Users → Requests).
+# off = the page has no "Request an account" button and the request routes answer 404.
+REPORTING_ACCOUNT_REQUESTS=on
 
 # ------------------------------------------------------------------ which paths are served
 # Comma-separated list of the areas this instance serves.
