@@ -2,7 +2,8 @@
 
 This document answers three questions about Analysis, from the point of view of the system as a whole:
 
-1. How does sign-in work: access token, refresh token, API keys, signed links?
+1. How does sign-in work: access token, refresh token, API keys, signed links, and how is "Request an account"
+   kept safe from bots?
 2. Where and how is data kept?
 3. When a data model is loaded in Analytics, or many reports and queries run, what does that do to the server
    (Docker / Kubernetes), and how is the server kept from crashing?
@@ -90,6 +91,25 @@ Why this design:
 
 Passwords use PBKDF2-SHA256 with a per-user salt; an unknown name costs the same time as a wrong password, and
 wrong passwords lock the name (Admin → Limits).
+
+### The one open door: "Request an account"
+
+Everything above needs a credential. The only form anyone may send without one is "Request an account" on the
+sign-in page, so a script could send it thousands of times, fill the admin list with fake people, or send the
+same person again and again. It is guarded in layers:
+
+| Protection | What it does |
+|---|---|
+| One-time form token | When the page opens the form it gets a signed token (HMAC, 2 hours). No token, a made-up one, or one already used: refused. A field error does not use it up, so a person can fix the field and send again. |
+| Not too fast | Sent less than 4 seconds after the form opened (`REPORTING_ACCOUNT_REQUEST_MIN_SECONDS`): refused. People need time for seven fields; a script posts at once. |
+| Hidden field | A `website` field people never see. A bot that fills every field gets the normal answer, but nothing is stored or e-mailed; the audit log says `user.requestDropped`. |
+| Per computer | 3 requests in 10 minutes and 10 a day. |
+| Everyone together | 30 an hour (`REPORTING_ACCOUNT_REQUESTS_PER_HOUR`), for a bot that uses many addresses; 200 waiting at most. |
+| Same details once | A request with the same e-mail (`sana+x@` and `s.a.n.a@` count as `sana@`) or the same username while one waits, or within a day of a rejection, is not stored again; the audit log says `user.requestRepeated`. |
+| Admin e-mail | At most one every 10 minutes, with how many requests are waiting. |
+
+Every answer that is not a field error reads the same, so a bot cannot tell whether its request was kept, dropped
+or already there. The counters live in the shared state, so the limits hold across several instances.
 
 ---
 
@@ -243,4 +263,6 @@ what the process needs at rest. In a real pod the 85 % line leaves 15 % for that
   password, bad tokens.
 * `tests/test_overload.py` — cgroup CPU and memory, the budget on a big node, heavy vs light requests, shedding,
   readiness, the size limit of Query answers.
+* `tests/test_account_requests.py` — the form token (missing, made up, used twice, too fast), the hidden field,
+  the same details kept once, a rejected person the same day, the limit for everyone and one admin e-mail.
 * `tools/stress_test.py` — the crash test above.
