@@ -99,6 +99,10 @@ def counts(path: Path) -> dict:
 
 
 def test_upgrade_rehearsal(backend, monkeypatch):  # noqa: F811 - the fixture
+    # the request-log writer threads of apps made by earlier tests may still be saving their last requests; they would
+    # write into this test's data folder (records/) before the version 1 database is made (as in test_regression_upgrade)
+    from backend.app.services.request_log import RequestLog
+    monkeypatch.setattr(RequestLog, "_write", lambda self, batch: None)
     kind, url = _settings()
     make_version_1()
     before = recovery.versions(kind, url)
