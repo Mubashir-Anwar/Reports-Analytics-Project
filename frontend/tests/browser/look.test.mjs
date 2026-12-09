@@ -16,14 +16,14 @@ const settle = (page) => page.waitFor(`document.readyState === 'complete' && !do
 const key = (page, type, init) => page.eval(`document.body.dispatchEvent(new KeyboardEvent(${JSON.stringify(type)}, { bubbles: true, cancelable: true, ...${JSON.stringify(init)} }))`);
 
 describe('the new look', () => {
-  it('the navigation bar opens on hover, Day / night lives in it, the 3D chart draws', () => withPage(browser, 'look-nav', async (page) => {
+  it('the navigation bar opens on hover, Day / night lives in it, the 3D chart draws on Query', () => withPage(browser, 'look-nav', async (page) => {
     await signIn(page, service, service.accounts.boss, '/home');
     await settle(page);
     await page.waitFor(`!!document.querySelector('.fx-nav.slim') && !document.querySelector('.fx-nav.wide')`, { what: 'the slim bar' });
     assert.equal(await page.eval(`document.querySelectorAll('.fx-slim-btn').length`), 0, 'no open / close button any more');
     const box = await page.eval(`(() => { const r = document.querySelector('.fx-nav .fx-links').getBoundingClientRect(); return { x: r.left + 10, y: r.top + r.height / 2 }; })()`);
-    await page.waitFor(`!!document.querySelector('.hm-hero')`, { what: 'the home page' });
-    const below = await page.eval(`document.querySelector('.hm-hero').getBoundingClientRect().top`);
+    await page.waitFor(`!!document.querySelector('.hm-head')`, { what: 'the home page' });
+    const below = await page.eval(`document.querySelector('.hm-head').getBoundingClientRect().top`);
     // places of the links (from the left) and the buttons on the right (from the right edge: the page's scrollbar may
     // appear while the home page loads, which moves them, but that is not the bar opening)
     const places = `[...document.querySelectorAll('.fx-nav .fx-link, .fx-nav .fx-actions .fx-icon-btn')].map((el) => { const r = el.getBoundingClientRect(); const right = el.closest('.fx-actions'); return [Math.round(right ? document.documentElement.clientWidth - r.left : r.left), Math.round(r.top)].join(','); }).join(' ')`;
@@ -33,7 +33,7 @@ describe('the new look', () => {
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x, y: box.y });
     await page.waitFor(`!!document.querySelector('.fx-nav.wide')`, { what: 'the bar to open on hover' });
     await new Promise((done) => setTimeout(done, 300));
-    assert.equal(await page.eval(`document.querySelector('.hm-hero')?.getBoundingClientRect().top`), below, 'the page under the bar does not move');
+    assert.equal(await page.eval(`document.querySelector('.hm-head')?.getBoundingClientRect().top`), below, 'the page under the bar does not move');
     assert.equal(await page.eval(places), placesBefore, 'opening moves no link or button (the one the mouse heads for stays under it)');
     assert.match(await page.eval(`document.querySelector('.fx-nav').innerText`), /Designer/);
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x, y: 500 });
@@ -43,7 +43,8 @@ describe('the new look', () => {
     await page.click('.fx-daynight');
     await page.waitFor(`(document.documentElement.dataset.theme || '') !== ${JSON.stringify(before)}`, { what: 'the theme to change' });
     await page.click('.fx-daynight');
-    // the 3D pixel chart has drawn something
+    // the 3D pixel chart has drawn something (on Query; Home is now a one-screen dashboard of your own work)
+    await page.goto(`${service.url}/query`);
     await page.waitFor(`(() => { const c = document.querySelector('canvas.vx3d'); if (!c || !c.width) return false;
       const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 4) if (d[i]) return true; return false; })()`, { what: 'the 3D chart to draw' });
     assert.deepEqual(page.errors, [], 'JavaScript errors');

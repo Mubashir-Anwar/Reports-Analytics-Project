@@ -375,6 +375,46 @@ def _clean_links(raw: Any, where: str) -> list[dict[str, str]]:
     return links
 
 
+HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}")
+THEME_CHOICES = {"palette": ("standard", "custom"), "font": ("theme", "sans", "serif", "mono", "rounded")}
+THEME_NUMBERS = {"titleSize": (11, 28), "radius": (0, 28), "shadow": (0, 4), "gap": (4, 28)}
+THEME_COLORS = ("text", "tileBackground", "pageBackground", "paneBackground", "cardBackground", "cardAccent")
+
+
+def clean_theme(theme: Any) -> dict[str, Any]:
+    """A dashboard's own theme (Analytics → edit → Theme): colours, text, visuals, page, the filter pane and its cards.
+    Only known keys with checked values are kept; nothing set = the app's look."""
+    if theme in (None, ""):
+        return {}
+    if not isinstance(theme, dict):
+        raise ValueError("theme must be an object")
+    out: dict[str, Any] = {}
+    for key, allowed in THEME_CHOICES.items():
+        if theme.get(key) not in (None, ""):
+            if theme[key] not in allowed:
+                raise ValueError(f"theme.{key} must be one of {', '.join(allowed)}")
+            out[key] = theme[key]
+    for key, (low, high) in THEME_NUMBERS.items():
+        if theme.get(key) not in (None, ""):
+            try:
+                out[key] = max(low, min(high, int(theme[key])))
+            except (TypeError, ValueError):
+                raise ValueError(f"theme.{key} must be a number") from None
+    for key in THEME_COLORS:
+        if theme.get(key) not in (None, ""):
+            if not HEX_COLOR.fullmatch(str(theme[key])):
+                raise ValueError(f"theme.{key} must be a colour like #1a2b3c")
+            out[key] = str(theme[key]).lower()
+    if "border" in theme and theme["border"] is not None:
+        out["border"] = bool(theme["border"])
+    colors = theme.get("colors")
+    if colors not in (None, []):
+        if not isinstance(colors, list) or not 1 <= len(colors) <= 8 or not all(HEX_COLOR.fullmatch(str(c)) for c in colors):
+            raise ValueError("theme.colors: 1 to 8 colours like #1a2b3c")
+        out["colors"] = [str(c).lower() for c in colors]
+    return out
+
+
 def clean_dashboard(payload: dict[str, Any], current: dict[str, Any] | None = None) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ValueError("Send the dashboard as a JSON object")
@@ -415,7 +455,8 @@ def clean_dashboard(payload: dict[str, Any], current: dict[str, Any] | None = No
         raise ValueError("A dashboard has at most 30 filters")
     return {"name": _text(merged.get("name"), "Name", 120, True), "folder": _folder(merged.get("folder")),
             "description": _text(merged.get("description"), "Description", 500), "tiles": clean_tiles,
-            "filters": [clean_filter(item, f"filters[{i}]") for i, item in enumerate(filters)]}
+            "filters": [clean_filter(item, f"filters[{i}]") for i, item in enumerate(filters)],
+            "theme": clean_theme(merged.get("theme"))}
 
 
 # ------------------------------------------------------------------ saved queries (Analytics → Queries)

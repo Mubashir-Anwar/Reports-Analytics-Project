@@ -12,9 +12,22 @@ from bson import Int64, ObjectId
 from backend.app.constants import COLLECTION_PARAM_VALUE, QUERY_LANGUAGES
 
 
-def _date_boundary(value: date, boundary: str) -> datetime:
-    end_time = daytime.max if boundary == "end" else daytime.min
-    return datetime.combine(value, end_time, tzinfo=timezone.utc)
+class DayValue(date):
+    """A date parameter's value, with how it is read as the end of a range (ParameterSpec.include_end_day)."""
+    whole_day: bool = True
+
+
+def _date_boundary(value: date, boundary: str, now: datetime | None = None) -> datetime:
+    """A day as a moment (UTC). Start: 00:00:00. End: 23:59:59.999, or now when the day is today; a DayValue whose
+    whole_day is False ends at 00:00:00 of that day, so the day itself is not counted."""
+    if boundary != "end":
+        return datetime.combine(value, daytime.min, tzinfo=timezone.utc)
+    if not getattr(value, "whole_day", True):
+        return datetime.combine(value, daytime.min, tzinfo=timezone.utc)
+    now = now or datetime.now(timezone.utc)
+    if value == now.date():
+        return now
+    return datetime.combine(value, daytime.max, tzinfo=timezone.utc)
 
 
 # $P!{X} (classic reports: paste the text into the query) is allowed only as a filter made of field names, values and these

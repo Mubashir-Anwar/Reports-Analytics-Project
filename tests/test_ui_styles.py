@@ -1,4 +1,4 @@
-"""Page styles (PixelFX, Studio, Bold): each user's own choice on the server, and the admin's default for everyone else."""
+"""Page styles (Unikrew, PixelFX, Studio, Bold): each user's own choice on the server, and the admin's default for everyone else."""
 import sys
 from pathlib import Path
 
@@ -16,7 +16,7 @@ def _fresh_default():
 
 def test_default_style_is_public_and_set_by_an_admin(client):
     _fresh_default()
-    assert client.get("/api/branding").json()["style"] == "pixelfx"          # the sign-in page needs it too
+    assert client.get("/api/branding").json()["style"] == "unikrew"          # the sign-in page needs it too
     assert client.put("/api/admin/ui-style", json={"style": "bold"}).status_code in (401, 403)
     make_user(client, "dina", ["designer"])
     sign_in(client, "dina")

@@ -1,10 +1,11 @@
 // "Dataset and Query" (a classic report designer's toolbar button / Outline → Dataset and Query):
 // the data adapter, query and fields, the parameters, the dataset filter expression and the sort fields.
 import { useState } from 'react';
+import { useEscape } from './shared/useEscape.js';
 import DatasetsEditor from './DatasetsEditor.jsx';
 import { ParametersEditor, QueryEditor } from './SetupForm.jsx';
 
-const TABS = [['query', 'Query'], ['parameters', 'Parameters'], ['filter', 'Filter Expression'], ['sort', 'Sort Fields'], ['datasets', 'Datasets']];
+const TABS = [['parameters', 'Parameters'], ['query', 'Query'], ['filter', 'Filter Expression'], ['sort', 'Sort Fields'], ['datasets', 'Datasets']];
 
 function SortEditor({ state, dispatch }) {
   const { report, design } = state;
@@ -44,10 +45,11 @@ function FilterEditor({ state, dispatch }) {
 }
 
 export default function DatasetQueryDialog({ state, dispatch, notify, onClose, initialTab = 'query', refreshKey }) {
+  const escBox = useEscape(onClose);
   const [tab, setTab] = useState(initialTab);
   return (
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal dataset-modal" role="dialog" aria-label="Dataset and Query">
+      <div ref={escBox} className="modal dataset-modal" role="dialog" aria-label="Dataset and Query (Esc closes)">
         <div className="dataset-head">
           <h3>Dataset and Query — {state.report.title || 'Report'}</h3>
           <button className="icon" onClick={onClose} title="Close">✕</button>

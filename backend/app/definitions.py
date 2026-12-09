@@ -28,6 +28,7 @@ from backend.app.expressions import jexpr
 from backend.app.jobs.schedule import RELATIVE_RE, resolve_relative
 from backend.app.logs import LOG
 from backend.app.queries.mongo_query import (
+    DayValue,
     _date_boundary,
     _infer_pipeline_columns,
     _resolve_pipeline_parameters,
@@ -62,6 +63,9 @@ class ParameterSpec:
     max_value: Any = None
     pattern: str = ""
     pattern_message: str = ""
+    # A date used as the end of a range ($lte / $lt): True = the whole day counts (to 23:59:59, or to now when it
+    # is today); False = the range stops at the start of that day (the day itself is left out).
+    include_end_day: bool = True
 
 
 @dataclass(frozen=True)
@@ -261,6 +265,7 @@ def _dynamic_report(payload: dict[str, Any], source_path: Path | None = None) ->
             prompt=prompt,
             expression=expression[:2000] if not prompt else "",
             sensitive=raw.get("sensitive") is True,
+            include_end_day=raw.get("includeEndDay") is not False,
             **rules,
         ))
         if prompt and raw.get("default") not in (None, ""):
@@ -493,6 +498,7 @@ def _dynamic_report(payload: dict[str, Any], source_path: Path | None = None) ->
                 "maxLength": item.max_length,
                 **({"prompt": False, "expression": item.expression} if not item.prompt else {}),
                 **({"sensitive": True} if item.sensitive else {}),
+                **({"includeEndDay": False} if item.kind == "date" and not item.include_end_day else {}),
                 **parameter_rules_payload(item),
             }
             for item in parameters
@@ -630,10 +636,11 @@ def run_form_rules(spec: ParameterSpec, today: date | None = None) -> dict[str, 
 def parse_scalar(spec: ParameterSpec, raw: str) -> Any:
     if spec.kind == "date":
         try:
-            day = date.fromisoformat(raw)
+            day = DayValue.fromisoformat(raw)
         except ValueError:
             raise ValueError(f"{spec.name} must be in YYYY-MM-DD format") from None
         _check_rules(spec, day)
+        day.whole_day = spec.include_end_day
         return day
     if spec.kind == "integer":
         try:
@@ -709,7 +716,7 @@ def validate_parameters(definition: ReportDefinition, query_pairs: list[tuple[st
         if spec.kind == "date" and spec.prompt and spec.name in values
     ]
     if len(date_values) >= 2 and date_values[0] > date_values[1]:
-        raise ValueError("The start date must be on or before the end date")
+        raise ValueError("The end date cannot be before the start date (the same day is fine)")
     for spec in computed:
         values[spec.name] = _compute_parameter(spec, values)
     return values, metadata

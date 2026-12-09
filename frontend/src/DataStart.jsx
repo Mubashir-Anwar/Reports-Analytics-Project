@@ -169,7 +169,7 @@ export default function DataStart({ report, dispatch, notify, onNext, onClose })
               ) : (
                 <>
                   <label className="ds-field ds-wide">MongoDB URL
-                    <PasswordInput autoComplete="new-password" value={form.uri} onChange={(e) => { setForm({ ...form, uri: e.target.value }); setResult(null); }} placeholder="mongodb://user:password@host:27017/Database" />
+                    <input type="text" name="adapter-url" autoComplete="off" spellCheck={false} value={form.uri} onChange={(e) => { setForm({ ...form, uri: e.target.value }); setResult(null); }} placeholder="mongodb://user:password@host:27017/Database" />
                   </label>
                   <label className="ds-field">Database <small>(optional when the URL has one)</small><input value={form.database} onChange={(e) => { setForm({ ...form, database: e.target.value }); setResult(null); }} /></label>
                 </>

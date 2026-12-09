@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from datetime import date, datetime
 from typing import Any
 
 PARAM = re.compile(r"\$P\{([A-Za-z_][A-Za-z0-9_]*)\}")
@@ -47,7 +48,10 @@ class PreparedSql:
                 sql.append(part.replace("%", "%%") if pyformat else part)
             elif part[0] == "P":
                 key = f"p_{part[1]}"
-                params[key] = values.get(part[1])
+                value = values.get(part[1])
+                if isinstance(value, date) and type(value) not in (date, datetime):   # a DayValue: a plain date for the driver
+                    value = date(value.year, value.month, value.day)
+                params[key] = value
                 sql.append(placeholder(key))
             else:
                 _, negate, column, name = part

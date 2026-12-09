@@ -30,6 +30,7 @@
     { id: 'system', label: 'Follow my computer', text: 'Light or dark like Windows / macOS', look: { mode: 'system', accent: 'indigo', bar: 'dark', contrast: 'normal' } },
   ];
   var STYLES = [
+    { id: 'unikrew', label: 'Unikrew', text: 'Deep navy and warm amber, pill buttons, smooth motion (default)' },
     { id: 'pixelfx', label: 'PixelFX', text: 'Crisp pixels, hard shadows, mono labels' },
     { id: 'studio', label: 'Studio', text: 'Clean, light and calm with one strong accent' },
     { id: 'bold', label: 'Bold', text: 'Heavy type, big round cards, bright flat colours' },
@@ -78,7 +79,7 @@
   /** { style: what the page shows, own: the user's choice ('' = the default), fallback: the admin's default } */
   function readStyle() {
     var own = knownStyle(get(STYLE_KEY));
-    var fallback = knownStyle(get(STYLE_DEFAULT_KEY)) || 'pixelfx';
+    var fallback = knownStyle(get(STYLE_DEFAULT_KEY)) || 'unikrew';
     return { style: own || fallback, own: own, fallback: fallback };
   }
   function applyStyle() {

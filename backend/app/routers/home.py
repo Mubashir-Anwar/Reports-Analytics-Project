@@ -11,7 +11,7 @@ from typing import Any, Callable
 from fastapi import FastAPI, HTTPException, Request
 
 from backend.app.analytics import store as analytics_store
-from backend.app.connectors.profiles import AREAS, profiles_in
+from backend.app.connectors.profiles import AREAS, profiles_in, visible_to
 from backend.app.db import get_records
 from backend.app.logs import LOG
 from backend.app.security import permissions
@@ -19,6 +19,7 @@ from backend.app.security.access import enabled_areas
 from backend.app.security.users import load_users
 
 RECENT = 4
+QUIET_ACTIONS = {"auth.login", "auth.logout", "auth.session_replaced"}   # not worth a line on Home
 
 
 def register(app: FastAPI, ctx: SimpleNamespace) -> None:
@@ -59,15 +60,37 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         parts: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
             "designer": designer, "server": server, "query": query, "analytics": analytics, "admin": admin}
         out: dict[str, Any] = {}
+        me = str(session.get("username") or "")
+        administrator = bool(session.get("superAdmin")) or "admin" in session["rights"]
         areas = enabled_areas()
         for right, part in parts.items():
             if right not in session["rights"] or (right != "query" and right not in areas):
                 continue
             try:
                 out[right] = part(session)
-                if right in AREAS:                             # every part has its own data sources
-                    out[right]["dataSources"] = len(profiles_in(right))
+                if right in AREAS:                             # every part has its own data sources (the ones this person sees)
+                    out[right]["dataSources"] = sum(visible_to(item, me, administrator) for item in profiles_in(right))
             except Exception:  # noqa: BLE001 - one part that cannot be read must not hide the others
                 LOG.exception("Home: the %s summary could not be made", right)
                 out[right] = {}
+        try:
+            out["activity"] = activity(me)
+        except Exception:  # noqa: BLE001 - the activity is a nice-to-have
+            LOG.exception("Home: the activity could not be read")
+            out["activity"] = {"events": [], "runs7d": 0, "failed7d": 0, "days": []}
         return out
+
+    def activity(me: str) -> dict[str, Any]:
+        """This person's own last steps (audit events) and report runs of the last 7 days, by day."""
+        records = get_records()
+        since = datetime.now(timezone.utc) - timedelta(days=7)
+        events = [{"at": str(item.get("at") or ""), "action": item.get("action") or "", "target": item.get("target") or ""}
+                  for item in records.events(actor=me, limit=40) if item.get("action") not in QUIET_ACTIONS][:8]
+        runs = records.runs(actor=me, since=since, limit=1000)
+        today = datetime.now(timezone.utc).date()
+        days = []
+        for back in range(6, -1, -1):
+            day = (today - timedelta(days=back)).isoformat()
+            mine = [run for run in runs if str(run.get("startedAt") or "")[:10] == day]
+            days.append({"day": day, "runs": len(mine), "failed": sum(run.get("status") == "failed" for run in mine)})
+        return {"events": events, "runs7d": len(runs), "failed7d": sum(run.get("status") == "failed" for run in runs), "days": days}

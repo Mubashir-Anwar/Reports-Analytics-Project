@@ -19,6 +19,17 @@ export function reportIdFrom(title) {
   return id || '';
 }
 
+/** Fields found in the data first, then those only the pipeline names (no doubles). */
+function mergeColumns(first, second) {
+  return [...new Set([...(first || []), ...(second || [])])];
+}
+
+/** The collection a Mongo Shell query names: db.getCollection("X").aggregate(…) or db.X.aggregate(…); '' when none. */
+export function queryCollection(text) {
+  const found = String(text || '').match(/db\.getCollection\(\s*["'`]([^"'`]+)["'`]\s*\)|db\.([A-Za-z_][\w]*)\.aggregate\s*\(/);
+  return found ? (found[1] || found[2] || '') : '';
+}
+
 /** The collection name only: also accepts a pasted db.getCollection("X") / db.X.aggregate(…) / "aggregate": "X". */
 export function cleanCollection(value) {
   const text = String(value || '').trim();
@@ -61,6 +72,11 @@ export function QueryEditor({ state, dispatch, notify, refreshKey, markLine, mar
     if (adapter && sql !== isSql) notify(sql ? 'This adapter is a SQL database: write the query in SQL (SELECT …)' : 'This adapter is MongoDB: write an aggregation query', 'ok');
   };
 
+  const namedInQuery = report.queryLanguage === 'mongosh' ? queryCollection(report.querySource) : '';
+  const needsCollection = !isSql && !namedInQuery;
+  useEffect(() => {
+    if (namedInQuery && namedInQuery !== report.collection) set({ collection: namedInQuery });
+  }, [namedInQuery]); // eslint-disable-line react-hooks/exhaustive-deps
   const adapterIsSql = Boolean(selected && selected.type && selected.type !== 'mongodb');
   const kindMismatch = Boolean(selected) && adapterIsSql !== isSql;
   /** Picking SQL keeps the adapter if it is a SQL one; otherwise it suggests the first SQL adapter. */
@@ -93,12 +109,35 @@ export function QueryEditor({ state, dispatch, notify, refreshKey, markLine, mar
     } catch (error) { notify(`The fields could not be read: ${error.message}`, 'error'); } finally { setBusy(false); }
   };
 
+  /** Every field of the first records the query returns (nested objects as a.b), read with the test values. */
+  const sampleFields = async (parsed) => {
+    if (!report.connectionId) return [];
+    const knownParams = new Set(report.parameters.map((p) => p.name));
+    const extra = (parsed.parameterNames || []).filter((name) => !knownParams.has(name)).map((name) => ({ name, type: 'string', required: false }));
+    const definition = reportPayload({ ...state, report: { ...report, parameters: [...report.parameters, ...extra], columns: [] } });
+    const values = Object.fromEntries((report.parameters || []).filter((p) => p.prompt !== false && p.name).map((p) => [p.name, testValues[p.name] ?? startValue(p)]));
+    const data = await api.draftPreview(definition, values, report.connectionId);
+    const seen = [];
+    const add = (key) => { if (!seen.includes(key)) seen.push(key); };
+    const walk = (row, prefix = '') => Object.entries(row || {}).forEach(([key, value]) => {
+      const name = `${prefix}${key}`;
+      if (value && typeof value === 'object' && !Array.isArray(value) && !('$date' in value) && !('$oid' in value) && Object.keys(value).length && prefix.split('.').length < 3) walk(value, `${name}.`);
+      else add(name);
+    });
+    (data.rows || []).slice(0, 50).forEach((row) => walk(row));
+    (data.columns || []).forEach(add);
+    return seen;
+  };
+
   const detect = async () => {
     setBusy(true);
     try {
       // Parsed without the parameter check: $P{...} names the report does not have yet are added as questions.
       const result = await api.parseQuery(report.queryLanguage, report.querySource);
-      const columns = inferColumns(result.pipeline);
+      // the fields the query really returns: the first records (with the test values), whatever its last stage is;
+      // the $project / $group of the pipeline only when the data cannot be read (no adapter, no records)
+      const fromData = await sampleFields(result).catch(() => []);
+      const columns = mergeColumns(fromData, inferColumns(result.pipeline));
       const knownParams = new Set(report.parameters.map((p) => p.name));
       const added = (result.parameterNames || []).filter((name) => !knownParams.has(name));
       const patch = {};
@@ -111,9 +150,9 @@ export function QueryEditor({ state, dispatch, notify, refreshKey, markLine, mar
         added.length ? `new parameter(s) ${added.join(', ')} (type string — change it in Parameters if needed)` : '',
       ].filter(Boolean).join('; ');
       if (!columns.length) {
-        notify(`No columns found in the last $project/$group/$count stage. Type them below instead.${extras ? ` Added: ${extras}.` : ''}`, 'error');
+        notify(`No fields found: the query returned no records and has no $project/$group stage. Try other test values, or type the fields below.${extras ? ` Added: ${extras}.` : ''}`, 'error');
       } else {
-        notify(`${result.stageCount} stages parsed, ${columns.length} fields found${extras ? ` · added ${extras}` : ''}`, 'ok');
+        notify(`${columns.length} fields found ${fromData.length ? 'in the data' : 'in the query'}${extras ? ` · added ${extras}` : ''}`, 'ok');
       }
     } catch (error) { notify(`The query could not be parsed: ${error.message}`, 'error'); } finally { setBusy(false); }
   };
@@ -169,7 +208,7 @@ export function QueryEditor({ state, dispatch, notify, refreshKey, markLine, mar
     <div className="row sg-read" data-guide="fields">
       <i className="sg-read-icon" aria-hidden="true">🪄</i>
       <button className="btn primary" onClick={isSql ? readSqlFields : detect} disabled={busy || !report.querySource.trim() || (isSql && !report.connectionId)}>Read fields</button>
-      <span className="muted">{isSql ? 'Asks the database for the columns (LIMIT 0): no rows are read, nothing is changed.' : 'Reads the field names from the query ($project / $group). The query is only parsed, not executed.'}</span>
+      <span className="muted">{isSql ? 'Asks the database for the columns (LIMIT 0): no rows are read, nothing is changed.' : 'Reads the fields from the first records the query returns (with the test values), and from its $project / $group. Nothing is changed.'}</span>
     </div>
   );
 
@@ -201,6 +240,27 @@ export function QueryEditor({ state, dispatch, notify, refreshKey, markLine, mar
           {!wrap && selected && !selected.configured && <small className="err">This adapter has no saved connection URL yet. Add it in the Data Adapters tab (Files panel).</small>}
           {!wrap && adapters !== null && report.connectionId && !known && <small className="err">This adapter ID is not registered on this server. Choose one from the list.</small>}
         </label>}
+      </div>
+      {tests && (
+        <div className="seg-test" data-guide="conn-test">
+          <button type="button" className="btn" onClick={testConnection} disabled={!report.connectionId || !known || connTest?.state === 'busy'}>🔌 Test connection</button>
+          <TestResult result={connTest} onFocus={onFocus} idle="Checks that the server can reach this database. Nothing is read or changed." />
+        </div>
+      )}
+    </>
+  );
+
+  // My queries: use one as this report's query (the data adapter stays the one chosen above), or keep this one
+  const useSaved = (item) => {
+    set({ querySource: item.text, ...(item.kind === 'mongo' && item.collection ? { collection: item.collection } : {}) });
+    notify(`The query “${item.name}”${item.mine ? '' : ` (by ${item.owner})`} is now this report's query. Read the fields again if they changed.`, 'ok');
+  };
+  const savedBar = <SavedQueryBar kind={isSql ? 'sql' : 'mongo'} onUse={useSaved}
+    current={{ connectionId: report.connectionId || 'designer', collection: report.collection || '', text: report.querySource || '' }} />;
+  const queryPart = (
+    <>
+      {tests && <div className="sg-subhead"><span>Query</span></div>}
+      <div className="form-grid">
         {tests ? (
           <div className="sg-field wide" data-focus="language"><span>Query language</span>
             <div className="sg-choices" role="group" aria-label="Query language">
@@ -222,30 +282,12 @@ export function QueryEditor({ state, dispatch, notify, refreshKey, markLine, mar
           </select>
           {!wrap && kindMismatch && <small className="err">{isSql ? 'This is a SQL query: choose a SQL data adapter above (PostgreSQL, MySQL, SQL Server or Oracle).' : 'This adapter is a SQL database: choose a MongoDB adapter, or Query language SQL.'}</small>}
         </label>}
-        {!isSql && (
-          <label className={tests ? 'wide' : undefined} data-focus="collection" data-guide="collection">Collection name <small>Only the name, e.g. Orders. An imported query fills it in by itself.</small>
+        {needsCollection && (
+          <label className={tests ? 'wide' : undefined} data-focus="collection" data-guide="collection">Collection name <small>Only the name, e.g. Orders. {report.queryLanguage === 'mongosh' ? 'Or name it in the query: db.getCollection("Orders").aggregate([…]).' : 'An imported query fills it in by itself.'}</small>
             <input value={report.collection} onChange={(e) => set({ collection: e.target.value })} onBlur={(e) => { const clean = cleanCollection(e.target.value); if (clean !== e.target.value) set({ collection: clean }); }} placeholder="Collection name" />
           </label>
         )}
       </div>
-      {tests && (
-        <div className="seg-test" data-guide="conn-test">
-          <button type="button" className="btn" onClick={testConnection} disabled={!report.connectionId || !known || connTest?.state === 'busy'}>🔌 Test connection</button>
-          <TestResult result={connTest} onFocus={onFocus} idle="Checks that the server can reach this database. Nothing is read or changed." />
-        </div>
-      )}
-    </>
-  );
-
-  // My queries: use one as this report's query (the data adapter stays the one chosen above), or keep this one
-  const useSaved = (item) => {
-    set({ querySource: item.text, ...(item.kind === 'mongo' && item.collection ? { collection: item.collection } : {}) });
-    notify(`The query “${item.name}”${item.mine ? '' : ` (by ${item.owner})`} is now this report's query. Read the fields again if they changed.`, 'ok');
-  };
-  const savedBar = <SavedQueryBar kind={isSql ? 'sql' : 'mongo'} onUse={useSaved}
-    current={{ connectionId: report.connectionId || 'designer', collection: report.collection || '', text: report.querySource || '' }} />;
-  const queryPart = (
-    <>
       {savedBar}
       {isSql ? (
         <div className="block query-block" data-guide="query"><div className="sg-code-head"><b>SQL query</b><span><code>$P&#123;StartDate&#125;</code> a value</span><span><code>$X&#123;IN, branch, Branches&#125;</code> a list, empty = all</span></div>
@@ -311,18 +353,14 @@ export function QueryEditor({ state, dispatch, notify, refreshKey, markLine, mar
 
   const queryState = queryTest && queryTest.state !== 'busy' ? queryTest.state : null;
   const connState = connTest && connTest.state !== 'busy' ? connTest.state : null;
-  const partsKey = JSON.stringify({ source: { issues: sourceIssues, tested: connState }, query: { issues: [], tested: queryState }, fields: { issues: [] } });
+  const partsKey = JSON.stringify({ source: { issues: sourceIssues, tested: connState === 'error' || queryState === 'error' ? 'error' : queryState || connState }, fields: { issues: [] } });
   useEffect(() => { if (onMeta) onMeta(JSON.parse(partsKey)); }, [partsKey]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!wrap) return <>{sourcePart}{queryPart}{fieldsPart}</>;
   return (
     <>
-      {wrap('source', sourcePart, {
-        summary: selected ? `${selected.name}${selected.database ? ` · ${selected.database}` : ''} · ${languageName}${!isSql && report.collection ? ` · ${report.collection}` : ''}` : 'No adapter chosen',
-        issues: sourceIssues, tested: connState,
-      })}
-      {wrap('query', queryPart, {
-        summary: lineCount ? `${lineCount} line${lineCount > 1 ? 's' : ''}${usedParams.length ? ` · uses ${usedParams.join(', ')}` : ''}` : 'Empty',
-        issues: [], tested: queryState,
+      {wrap('source', <>{sourcePart}{queryPart}</>, {
+        summary: `${selected ? `${selected.name} · ${languageName}${!isSql && report.collection ? ` · ${report.collection}` : ''}` : 'No adapter chosen'} · ${lineCount ? `${lineCount} line${lineCount > 1 ? 's' : ''}${usedParams.length ? ` · uses ${usedParams.join(', ')}` : ''}` : 'no query yet'}`,
+        issues: sourceIssues, tested: connState === 'error' || queryState === 'error' ? 'error' : queryState || connState,
       })}
       {wrap('fields', fieldsPart, {
         summary: report.columns.length ? `${report.columns.length} field${report.columns.length > 1 ? 's' : ''}: ${report.columns.slice(0, 4).join(', ')}${report.columns.length > 4 ? '…' : ''}` : 'No fields yet',
@@ -418,7 +456,8 @@ function DateValue({ value, onChange, none = 'None' }) {
 
 /** How many extra options a parameter has (for the "More" button). */
 const optionCount = (p) => ['description', 'default', 'min', 'max', 'pattern', 'allowedValues', 'sensitive']
-  .filter((k) => (Array.isArray(p[k]) ? p[k].length : p[k] !== undefined && p[k] !== '' && p[k] !== false && p[k] !== null)).length;
+  .filter((k) => (Array.isArray(p[k]) ? p[k].length : p[k] !== undefined && p[k] !== '' && p[k] !== false && p[k] !== null)).length
+  + (p.includeEndDay === false ? 1 : 0);
 
 /** The extra options of one parameter: help text, default, limits, a text check, the list of values, sensitive. */
 function ParameterOptions({ p, patch, needed }) {
@@ -458,6 +497,8 @@ function ParameterOptions({ p, patch, needed }) {
         <>
           <label>Earliest date allowed<DateValue value={p.min} none="Any" onChange={(v) => patch({ min: v })} /></label>
           <label>Latest date allowed<DateValue value={p.max} none="Any" onChange={(v) => patch({ max: v })} /></label>
+          <label className="wide pe-check"><input type="checkbox" checked={p.includeEndDay !== false} onChange={(e) => patch({ includeEndDay: e.target.checked ? undefined : false })} />
+            <span><b>Include the whole end day</b> <small>When this date ends a range (<code>$lte</code>): ticked, the day counts until 23:59:59 (until now when it is today); not ticked, the range stops at 00:00 of that day. A start date always means 00:00:00.</small></span></label>
         </>
       )}
       {p.type === 'string' && (
@@ -641,15 +682,14 @@ function useFocusPlace(root, focus) {
 
 const SEGMENTS = [
   ['details', 'Report details', 'Name, ID and folder'],
-  ['source', 'Data adapter', 'Which database the report reads'],
-  ['query', 'Query', 'What data the report reads'],
+  ['parameters', 'Parameters', 'What the user types before running'],
+  ['source', 'Data & query', 'Which database the report reads, and what it reads there'],
   ['fields', 'Fields', 'The columns the query returns'],
   ['sources', 'More data sources', 'Other databases: join on a key, or feed a Table or Chart'],
-  ['parameters', 'Parameters', 'What the user types before running'],
   ['layout', 'Layout', 'How the report looks'],
 ];
 /** The segment a problem belongs to, from the place it points to. */
-const segmentOf = (focus) => ({ adapter: 'source', language: 'source', collection: 'source', query: 'query', fields: 'fields', parameters: 'parameters', design: 'layout' }[focus?.target] || 'details');
+const segmentOf = (focus) => ({ adapter: 'source', language: 'source', collection: 'source', query: 'source', fields: 'fields', parameters: 'parameters', design: 'layout' }[focus?.target] || 'details');
 
 /** ok | todo (not started / optional, grey) | warn | error from the segment's problems and its last test. */
 function statusOf(issues, tested) {
@@ -742,17 +782,15 @@ function guidedTasks(report, all, elements, { set, onTemplates, sourcesCount }) 
     source: [
       { optional: noData, key: 'adapter', ask: 'Which database should it read?', why: 'A data adapter is a saved connection to a database. Pick one from the list below.',
         example: 'Sales DB · MongoDB  — or —  Finance · PostgreSQL', guide: 'adapter', done: Boolean(report.connectionId) && !errorsIn('source', (p) => p.focus?.target !== 'collection').length },
-      ...(isSql ? [] : [{ optional: noData, key: 'collection', ask: 'Which collection holds the data?', why: 'In MongoDB, a collection is like a table. Type only its name.',
+      ...(isSql || report.queryLanguage === 'mongosh' ? [] : [{ optional: noData, key: 'collection', ask: 'Which collection holds the data?', why: 'In MongoDB, a collection is like a table. Type only its name.',
         example: 'Orders', guide: 'collection', done: !errorsIn('source', (p) => p.focus?.target === 'collection').length }]),
       { key: 'conn-test', ask: 'Test the connection', why: 'Optional, but quick. It only checks that the server can reach the database. Nothing is read or changed.', optional: true,
         example: '● Connected', guide: 'conn-test', done: all.source?.tested === 'ok' },
-    ],
-    query: [
       { optional: noData, key: 'query', ask: 'Write the query', why: isSql ? 'One SELECT statement. A value the user types becomes $P{Name}.' : 'An aggregation pipeline. A value the user types becomes $P{Name}.',
         example: starterQuery(report), code: true, guide: 'query', done: Boolean(String(report.querySource || '').trim()),
         apply: !String(report.querySource || '').trim() ? { label: 'Start from this example', run: () => set({ querySource: starterQuery(report) }) } : null },
       { key: 'query-test', ask: 'Check it, then try it with data', why: '“Check query” finds typing mistakes. “Try with data” shows the first records with test values.', optional: true,
-        example: '✓ It works: first 5 records shown below.', guide: 'query-test', done: all.query?.tested === 'ok' },
+        example: '✓ It works: first 5 records shown below.', guide: 'query-test', done: all.source?.tested === 'ok' },
     ],
     fields: [
       { optional: noData, key: 'fields', ask: 'Read the fields from the query', why: 'Fields are the columns the report can print. Press “Read fields”; you can remove the ones you don’t need.',
@@ -1002,10 +1040,10 @@ export default function SetupForm({ state, dispatch, notify, onTemplates, refres
           <label className="wide" data-guide="description">Description<input value={report.description} onChange={(e) => set({ description: e.target.value })} placeholder="What this report shows and who uses it (optional)" /></label>
         </div>
       ))}
+      {segment('parameters', <ParametersEditor state={state} dispatch={dispatch} />)}
       <QueryEditor state={state} dispatch={dispatch} notify={notify} refreshKey={refreshKey} tests wrap={segment} onFocus={onFocus} onMeta={setQueryMeta} onDataScreen={onDataScreen}
         markLine={focus?.target === 'query' ? focus.line : undefined} markNote={focus?.note} markFixed={Boolean(focus?.fixed)} />
       {segment('sources', <div data-guide="sources"><DatasetsEditor state={state} dispatch={dispatch} notify={notify} sources /></div>)}
-      {segment('parameters', <ParametersEditor state={state} dispatch={dispatch} />)}
       {segment('layout', (
         <button type="button" className="sg-layout" data-guide="layout" onClick={onTemplates}>
           <span className="sg-pages" aria-hidden="true">

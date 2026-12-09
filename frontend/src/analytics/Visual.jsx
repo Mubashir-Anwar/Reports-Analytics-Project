@@ -1,7 +1,8 @@
 // One visual: a chart (ECharts), a KPI card, a table or a slicer, drawn from a query result {columns, rows}.
 // Colours: the validated categorical palette (separate light and dark steps), assigned in fixed order by entity.
 // Text uses the theme's text colours, never a series colour; one value axis only; a legend from 2 series on.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { PaletteContext } from './DashTheme.jsx';
 import { columnIndex, linkHref } from './links.js';
 import { loadEcharts, needsMaps } from './echartsLoader.js';
 import { useLook } from '../shared/ThemeMenu.jsx';
@@ -207,7 +208,8 @@ function Chart({ tile, result, selected, onPick, onHover }) {
   const [look] = useLook();
   const dark = look.mode === 'dark' || (look.mode === 'system' && window.ReportingLook.isDark());
   // eslint-disable-next-line react-hooks/exhaustive-deps -- look: the theme's CSS colours changed
-  const option = useMemo(() => animated(chartOption(tile, result, themeColors(dark), dark), tile.type), [tile, result, dark, look]);
+  const palette = useContext(PaletteContext);       // the dashboard's own series colours (Theme tab), if it has them
+  const option = useMemo(() => animated(chartOption(tile, result, { ...themeColors(dark), ...(palette ? { series: palette } : {}) }, dark), tile.type), [tile, result, dark, look, palette]);
 
   const [ready, setReady] = useState(false);     // the chart library arrives on the first chart (echartsLoader.js)
   const withMaps = useRef(needsMaps(option));

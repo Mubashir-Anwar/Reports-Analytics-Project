@@ -20,7 +20,7 @@ const readAsDataUrl = (file) => new Promise((resolve, reject) => {
 
 /** The style of every page for people who did not pick their own (any admin may set it). */
 function DefaultStyleCard({ notify, initial }) {
-  const [style, setStyle] = useState(initial || 'pixelfx');
+  const [style, setStyle] = useState(initial || 'unikrew');
   const [busy, setBusy] = useState(false);
   const pick = async (id) => {
     if (busy || id === style) return;

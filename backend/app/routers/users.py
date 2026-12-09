@@ -12,15 +12,16 @@ A row without a password gets a generated one, returned once in the answer (each
 """
 from __future__ import annotations
 
+import os
 import secrets
 from types import SimpleNamespace
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
 
-from backend.app.constants import RIGHT_LABELS, USER_RIGHTS, USER_ROLES, USERNAME_PATTERN
+from backend.app.constants import PASSWORD_ITERATIONS, RIGHT_LABELS, USER_RIGHTS, USER_ROLES, USERNAME_PATTERN
 from backend.app.logs import LOG
-from backend.app.routers.accounts import check_contact
+from backend.app.routers.accounts import EMAIL_PATTERN, PHONE_PATTERN, check_contact
 from backend.app.security.users import (
     delete_user,
     find_user,
@@ -288,3 +289,127 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         LOG.info("User %s deleted by %s", target["username"], getattr(request.state, "actor", "?"))
         ctx.audit_event(request, "user.deleted", target["username"])
         return {"status": "deleted", "username": username}
+
+    # ---------------------------------------------------------------- account requests ("First time here?")
+    # Someone without an account asks for one on the sign-in page: their details, the parts they need and their own
+    # password (kept only as a salted hash). The request waits in Admin → Users → Account requests; an administrator
+    # approves it (and may change the rights) or rejects it. The answer on the sign-in page is always the same, so it
+    # never tells whether a username is taken. Admin and super admin are never asked for here: an administrator gives them.
+    from backend.app.security import recovery, shared_state  # noqa: PLC0415
+    from backend.app.security.users import _hash_password  # noqa: PLC0415
+    from backend.app.storage.store import get_store  # noqa: PLC0415
+
+    requests_key = "people/account-requests.json"
+    requestable = [right for right in USER_RIGHTS if right != "admin"]
+    waiting_limit = 200
+
+    def requests_enabled() -> bool:
+        return os.getenv("REPORTING_ACCOUNT_REQUESTS", "on").strip().lower() not in ("off", "false", "0", "no")
+
+    def load_requests() -> list[dict[str, Any]]:
+        raw = get_store().read_json(requests_key) or {}
+        return [item for item in raw.get("requests", []) if isinstance(item, dict)]
+
+    def save_requests(items: list[dict[str, Any]]) -> None:
+        get_store().write_json(requests_key, {"requests": items[-1000:]}, private=True)
+
+    def request_view(item: dict[str, Any]) -> dict[str, Any]:
+        view = {key: item.get(key) for key in ("requestId", "username", "fullName", "email", "phone", "note", "rights", "status",
+                                               "requestedAt", "decidedBy", "decidedAt", "clientIp", "reason")}
+        view["taken"] = item.get("status") == "waiting" and find_user(str(item.get("username") or "")) is not None
+        return view
+
+    @app.get("/api/server/account-request-help")
+    def account_request_help() -> dict[str, Any]:
+        """What the sign-in page's "Request an account" form may offer."""
+        return {"enabled": requests_enabled(),
+                "rights": [{"id": right, "label": RIGHT_LABELS[right]} for right in requestable] if requests_enabled() else []}
+
+    @app.post("/api/server/account-requests")
+    async def account_request_create(request: Request) -> dict[str, Any]:
+        """Ask for an account. Same answer whether the name is free or not; at most 3 requests per computer in 10 minutes."""
+        ctx.require_json_request(request)
+        if not requests_enabled():
+            raise HTTPException(status_code=403, detail="Account requests are switched off here. Ask your administrator for an account")
+        from backend.app.security.access import client_address  # noqa: PLC0415
+        client = client_address(request)
+        key = f"account-request:{client}"
+        if shared_state.recent_failures(key, 600) >= 3:
+            raise HTTPException(status_code=429, detail="Too many requests from this computer; wait a few minutes and try again")
+        payload = await json_body(request)
+        username = str(payload.get("username", "")).strip()
+        if not USERNAME_PATTERN.fullmatch(username):
+            raise HTTPException(status_code=422, detail={"field": "username", "message": "Username: 2-64 letters, numbers, dot, @, _ or -"})
+        # only the format here: "already used" would tell a stranger which addresses have accounts (checked on approval)
+        contact = {"fullName": str(payload.get("fullName") or "").strip()[:120], "email": str(payload.get("email") or "").strip(),
+                   "phone": str(payload.get("phone") or "").strip() or None}
+        if not contact["fullName"]:
+            raise HTTPException(status_code=422, detail={"field": "fullName", "message": "Your full name, so the administrator knows who asks"})
+        if len(contact["email"]) > 254 or not EMAIL_PATTERN.fullmatch(contact["email"]):
+            raise HTTPException(status_code=422, detail={"field": "email", "message": "Your work e-mail address"})
+        if contact["phone"] and not PHONE_PATTERN.fullmatch(contact["phone"]):
+            raise HTTPException(status_code=422, detail={"field": "phone", "message": "Phone: digits, spaces, ( ) and - only, e.g. +92 300 1234567"})
+        wanted = payload.get("rights") or []
+        if not isinstance(wanted, list) or not wanted or any(right not in requestable for right in wanted):
+            raise HTTPException(status_code=422, detail={"field": "rights", "message": "Choose at least one part you need"})
+        password = valid_password(payload.get("password"))
+        shared_state.record_failure(key, 600)                       # every request counts for the computer
+        items = load_requests()
+        if sum(1 for item in items if item.get("status") == "waiting") >= waiting_limit:
+            raise HTTPException(status_code=429, detail="Many requests are waiting already; ask your administrator directly")
+        for item in items:                                          # a newer request for the same name replaces the older one
+            if item.get("status") == "waiting" and str(item.get("username", "")).casefold() == username.casefold():
+                item["status"] = "replaced"
+        salt, digest = _hash_password(password)
+        note = " ".join(str(payload.get("note") or "").split())[:500]
+        items.append({"requestId": secrets.token_hex(8), "username": username, **contact, "note": note,
+                      "rights": sorted(set(wanted), key=requestable.index), "salt": salt, "hash": digest,
+                      "iterations": PASSWORD_ITERATIONS, "status": "waiting", "requestedAt": now_iso(), "clientIp": client[:64]})
+        save_requests(items)
+        ctx.audit_event(request, "user.requested", username, {"rights": sorted(set(wanted))}, actor=username, actor_type="anonymous")
+        recovery._send(recovery.admin_addresses(), f"Account requested: {username}",     # noqa: SLF001 - same background sending
+                       f"{contact.get('fullName')} asked for the account {username} ({', '.join(RIGHT_LABELS[r] for r in wanted)}).\n\n"
+                       "Approve or reject it in Admin → Users → Account requests.")
+        return {"message": "Request sent. An administrator will look at it; once approved you sign in with the username and "
+                           "password you chose here."}
+
+    @app.get("/api/admin/account-requests")
+    def account_requests_list(request: Request) -> dict[str, Any]:
+        require_admin(request)
+        items = sorted(load_requests(), key=lambda item: str(item.get("requestedAt") or ""), reverse=True)[:200]
+        return {"requests": [request_view(item) for item in items],
+                "waiting": sum(1 for item in items if item.get("status") == "waiting"),
+                "rights": [{"id": right, "label": RIGHT_LABELS[right]} for right in requestable]}
+
+    @app.post("/api/admin/account-requests/{request_id}/{decision}")
+    async def account_requests_decide(request_id: str, decision: str, request: Request) -> dict[str, Any]:
+        """approve {rights?}: the account is made with the requester's own password; reject {reason?}: closed."""
+        require_admin(request)
+        if decision not in ("approve", "reject"):
+            raise HTTPException(status_code=404, detail="Use approve or reject")
+        payload = await json_body(request) if request.headers.get("content-length", "0") not in ("", "0") else {}
+        with users_lock():
+            items = load_requests()
+            item = next((row for row in items if row.get("requestId") == request_id), None)
+            if item is None or item.get("status") != "waiting":
+                raise HTTPException(status_code=409, detail="This request is not waiting any more")
+            decided = {"decidedBy": getattr(request.state, "actor", ""), "decidedAt": now_iso()}
+            if decision == "reject":
+                item.update(status="rejected", reason=" ".join(str(payload.get("reason") or "").split())[:300], **decided)
+                save_requests(items)
+                ctx.audit_event(request, "user.requestRejected", item["username"])
+                return {"status": "rejected"}
+            rights = payload.get("rights", item.get("rights") or [])
+            account = prepare_user(request, {key: item.get(key) for key in ("fullName", "email", "phone")} |
+                                   {"rights": rights, "superAdmin": False, "password": generated_password(), "requireEmail": False},
+                                   str(item["username"]))
+            account.update(salt=item["salt"], hash=item["hash"], iterations=item.get("iterations", PASSWORD_ITERATIONS),
+                           mustChangePassword=False, createdBy=decided["decidedBy"])
+            save_user(account, by=decided["decidedBy"])
+            item.update(status="approved", **decided)
+            for key in ("salt", "hash", "iterations"):            # the account has it now; the request keeps no copy
+                item.pop(key, None)
+            save_requests(items)
+        LOG.info("Account %s approved by %s (rights %s)", account["username"], decided["decidedBy"], ",".join(account["rights"]))
+        ctx.audit_event(request, "user.created", account["username"], {"rights": account["rights"], "fromRequest": request_id})
+        return {"status": "approved", "user": user_view(account)}

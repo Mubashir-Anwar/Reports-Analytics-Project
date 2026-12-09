@@ -4,7 +4,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../api.js';
 import { Notice } from '../portal/Shell.jsx';
-import { ADAPTER_TYPES, AREAS, AdapterWizard, DbLogo, adapterTypeLabel } from '../shared/adapters.jsx';
+import { ADAPTER_TYPES, AREAS, AdapterWizard, DbLogo, adapterTypeLabel, partsOf } from '../shared/adapters.jsx';
+import { useMe } from './session.js';
 
 function describeTest(checked) {
   if (checked.readChecked?.length) return `Connected · report read verified: ${checked.readChecked.join(', ')}`;
@@ -20,6 +21,8 @@ export default function DataSourcesPanel({ notify, folders: knownFolders, area =
   const [part, setPart] = useState('all');   // Admin: all parts or one; '' = shared by every part
   const [search, setSearch] = useState('');
   const [openUsage, setOpenUsage] = useState('');
+  const me = useMe();
+  const admin = Boolean(me && (me.superAdmin || (me.rights || []).includes('admin')));
 
   const load = useCallback(async () => {
     try {
@@ -64,6 +67,14 @@ export default function DataSourcesPanel({ notify, folders: knownFolders, area =
   const split = async (adapter) => {
     if (!window.confirm(`Make a separate data source of “${adapter.name}” for Designer, Server, Analytics and Query? Reports, drafts and datasets keep working, each with the one of its own part.`)) return;
     try { await api.splitConnection(adapter.id); await load(); notify(`“${adapter.name}” is now four separate data sources, one per part.`); }
+    catch (error) { notify(error.message, 'error'); }
+  };
+  const share = async (adapter, shared) => {
+    try { await api.shareConnection(adapter.id, shared); await load(); notify(shared ? `“${adapter.name}” is shared: everyone with the right for ${adapter.area ? AREAS[adapter.area].name : 'its part'} may use it.` : `“${adapter.name}” is private to ${adapter.owner || 'its owner'} again.`); }
+    catch (error) { notify(error.message, 'error'); }
+  };
+  const useIn = async (adapter, to) => {
+    try { await api.copyConnection(adapter.id, to, adapter.name); await load(); onChanged?.(); notify(`“${adapter.name}” can be used in ${AREAS[to].name} now (the same connection, nothing to type again).`); }
     catch (error) { notify(error.message, 'error'); }
   };
   const usesOf = (a) => Object.entries(a.uses || {}).filter(([, names]) => names.length);
@@ -118,7 +129,8 @@ export default function DataSourcesPanel({ notify, folders: knownFolders, area =
           <div key={a.id} className="ds-item">
             <span className="ds-logo"><DbLogo type={a.type || 'mongodb'} size={30} /></span>
             <div className="ds-main">
-              <strong>{a.name} <code>{a.id}</code> <span className={`ds-part ${a.area || 'shared'}`} title={a.area ? `Works only in ${AREAS[a.area].name}` : 'Made before every part had its own data sources: works in all of them'}>{a.area ? AREAS[a.area].name : 'Shared by all parts'}</span></strong>
+              <strong>{a.name} <code>{a.id}</code> <span className={`ds-part ${a.area || 'shared'}`} title={a.area ? `Works only in ${AREAS[a.area].name}` : 'Made before every part had its own data sources: works in all of them'}>{a.area ? AREAS[a.area].name : 'Shared by all parts'}</span>
+                {a.owner && <span className={`ds-owner${a.shared ? ' shared' : ''}`} title={a.shared ? 'Shared by an administrator: others use it, only the owner changes it' : 'Private: only the owner (and administrators) see it'}>{a.shared ? '👥 Shared' : '🔒 Private'}{a.mine ? '' : ` · ${a.owner}`}</span>}</strong>
               <small>{adapterTypeLabel(a.type)} · {a.database || 'database not set'} · {a.credentialSource}</small>
               <div className="row ds-meta">
                 <span className={`status-chip ${a.configured ? 'ok' : 'error'}`}>{a.configured ? 'Configured' : 'Setup needed'}</span>
@@ -131,6 +143,12 @@ export default function DataSourcesPanel({ notify, folders: knownFolders, area =
                     {folders.map((f) => <option key={f} value={f}>{f.split('/').join(' / ')}</option>)}
                   </select>
                 </label>}
+                {a.area && partsOf(me).filter((key) => key !== a.area).length > 0 && (
+                  <select aria-label={`Use ${a.name} in another part`} value="" onChange={(e) => e.target.value && useIn(a, e.target.value)}>
+                    <option value="">Use in…</option>{partsOf(me).filter((key) => key !== a.area).map((key) => <option key={key} value={key}>{AREAS[key].name}</option>)}
+                  </select>
+                )}
+                {admin && a.owner && <label className="ds-share"><input type="checkbox" checked={a.shared} onChange={(e) => share(a, e.target.checked)} /> Share with everyone</label>}
                 {!area && !a.area && <>
                   <select aria-label={`Part of ${a.name}`} value="" onChange={(e) => e.target.value && giveTo(a, e.target.value)}>
                     <option value="">Give to one part…</option>{Object.entries(AREAS).map(([id, x]) => <option key={id} value={id}>{x.name}</option>)}
@@ -143,10 +161,10 @@ export default function DataSourcesPanel({ notify, folders: knownFolders, area =
             </div>
             <div className="row ds-actions">
               <button className="btn sm" onClick={() => test(a)} disabled={!a.configured}>Test</button>
-              <button className="btn sm" onClick={() => setWizard(a)} title="Change the connection (enter it again; the old password is replaced)">✎ Edit</button>
+              {a.canChange !== false && <button className="btn sm" onClick={() => setWizard(a)} title="Change the connection (enter it again; the old password is replaced)">✎ Edit</button>}
               <button className="btn sm quiet" onClick={() => setWizard({ type: a.type, name: `${a.name} copy`, database: a.database, folder: a.folder, area: a.area })} title="A new data source with the same settings">⧉</button>
-              <button className="btn sm danger" onClick={() => remove(a)} disabled={usesOf(a).length > 0}
-                  title={usesOf(a).length ? 'Choose another data source where it is used first' : 'Delete this data source'}>✕</button>
+              {a.canChange !== false && <button className="btn sm danger" onClick={() => remove(a)} disabled={usesOf(a).length > 0}
+                  title={usesOf(a).length ? 'Choose another data source where it is used first' : 'Delete this data source'}>✕</button>}
             </div>
           </div>
         ))}

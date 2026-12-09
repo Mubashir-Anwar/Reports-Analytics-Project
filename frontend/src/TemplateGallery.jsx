@@ -235,7 +235,8 @@ export default function TemplateGallery({ report, design, onApply, onClose, onIm
   };
   const keys = (event) => {
     if (saving) return;
-    if (event.key === 'Escape') { event.preventDefault(); onClose(); return; }
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); return; }
+    if (step !== 'pick' || event.ctrlKey || event.metaKey || event.altKey) return;   // the other steps: only Esc
     if (event.key === '/' && event.target.tagName !== 'INPUT') { event.preventDefault(); searchBox.current?.focus(); return; }
     const at = cards.findIndex((c) => c.key === chosenCard?.key);
     const across = Math.max(1, Math.round((grid.current?.clientWidth || 600) / 190));
@@ -248,6 +249,20 @@ export default function TemplateGallery({ report, design, onApply, onClose, onIm
     if (event.key === 'Enter' && event.target.tagName !== 'BUTTON' && chosenCard) { event.preventDefault(); use(chosenCard); }
   };
   const [step, setStep] = useState('pick');            // 'pick' → (Table report) 'options' | (Letter…) 'own'
+  // The shortcuts shown at the bottom (← → choose, Enter use, / search, Esc close) work wherever the focus is: the
+  // page behind still has it when the gallery opens, so they listen on the window, not only on the dialog.
+  const keysRef = useRef(null);
+  keysRef.current = keys;
+  useEffect(() => {
+    const listen = (event) => {
+      if (event.defaultPrevented) return;
+      const inside = event.target instanceof Element && event.target.closest('.template-modal, .lg-save');
+      if (inside && event.key !== 'Escape' && step !== 'pick') return;    // typing in the options of a layout
+      keysRef.current?.(event);
+    };
+    window.addEventListener('keydown', listen, true);
+    return () => window.removeEventListener('keydown', listen, true);
+  }, [step]);
   const [options, setOptions] = useState(rememberedOptions);
   const [roles, setRoles] = useState({});             // Invoice / Statement: which field is the invoice number, amount…
   const template = TEMPLATES.find((t) => t.id === chosen);
@@ -381,7 +396,7 @@ export default function TemplateGallery({ report, design, onApply, onClose, onIm
 
   return (
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal template-modal lg" role="dialog" aria-modal="true" aria-label="Choose a layout" onKeyDown={keys}>
+      <div className="modal template-modal lg" role="dialog" aria-modal="true" aria-label="Choose a layout">
         <header className="lg-head">
           <div>
             <p className="lg-kicker">▦ Layouts · {cards.length} shown</p>

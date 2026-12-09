@@ -8,7 +8,8 @@ import { bi, newTileId, tileQuery, tileReady } from './api.js';
 import FilterPane, { keepPane, paneFilters, readPane } from './FilterPane.jsx';
 import Visual from './Visual.jsx';
 import { DataAge, PathChooser, TileInfo } from './MultiSource.jsx';
-import VisualEditor, { TypeIcon, VISUAL_TYPES } from './VisualEditor.jsx';
+import VisualEditor, { EditTabs, TypeIcon, VISUAL_TYPES } from './VisualEditor.jsx';
+import { PaletteContext, ThemeTab, paletteOf, themeStyle } from './DashTheme.jsx';
 import { useShortcuts } from '../shared/shortcuts.jsx';
 
 const ROW = 64;          // px per grid row
@@ -29,6 +30,10 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
   const [saved, setSaved] = useState(null);
   const [draft, setDraft] = useState(null);           // the dashboard being edited (null = view mode)
   const [selected, setSelected] = useState(null);     // tile id whose settings are open
+  const [editTab, setEditTab] = useState('build');    // the edit pane's tab: build | format | theme
+  const theme = (draft || saved)?.theme || {};
+  const gap = theme.gap || GAP;
+  const [themeOnly, setThemeOnly] = useState(false);  // the pane open on Theme with no visual chosen
   const [results, setResults] = useState({});
   const [picks, setPicks] = useState({});             // tileId → the value clicked in that visual
   const [slicers, setSlicers] = useState({});         // tileId → values chosen in that slicer
@@ -243,11 +248,11 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
     if (mode === 'move' && event.target.closest('button, input, select, details')) return;
     event.preventDefault();
     const box = grid.current.getBoundingClientRect();
-    const col = (box.width + GAP) / 12;
+    const col = (box.width + gap) / 12;
     const start = { x: event.clientX, y: event.clientY, tile };
     const move = (e) => {
       const dx = Math.round((e.clientX - start.x) / col);
-      const dy = Math.round((e.clientY - start.y) / (ROW + GAP));
+      const dy = Math.round((e.clientY - start.y) / (ROW + gap));
       const t = start.tile;
       if (mode === 'move') setTile({ ...t, x: Math.max(0, Math.min(12 - t.w, t.x + dx)), y: Math.max(0, t.y + dy) });
       else setTile({ ...t, w: Math.max(1, Math.min(12 - t.x, t.w + dx)), h: Math.max(1, Math.min(40, t.h + dy)) });
@@ -281,7 +286,7 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
   const showFull = Boolean(full) && !editing;
   // in full screen with "Fit", every row is as tall as the screen allows (never under 26 px: then it scrolls)
   const rowH = showFull && fit && bottom > 0
-    ? Math.max(26, Math.floor((screenH - FULL_BAR - 28 - (drilled.length || activeFilters.length ? 40 : 0) - GAP * (bottom - 1)) / bottom))
+    ? Math.max(26, Math.floor((screenH - FULL_BAR - 28 - (drilled.length || activeFilters.length ? 40 : 0) - gap * (bottom - 1)) / bottom))
     : ROW;
   const refreshChoice = (
     <select className="dash-refresh" value={ownRefresh} aria-label="Refresh by itself" title={loadedAt ? `Refresh by itself · last ${loadedAt.toLocaleTimeString()}` : 'Refresh by itself'}
@@ -290,8 +295,10 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
     </select>
   );
 
+  const themePane = draft ? <ThemeTab theme={draft.theme || {}} onChange={(next) => setDraft((d) => ({ ...d, theme: next }))} /> : null;
   return (
-    <div ref={shell} className={`dash ${editing ? 'editing' : ''} ${selectedTile ? 'with-pane' : ''}${!editing && paneOpen && tiles.length ? ' with-filters' : ''}${hover ? ' hovering' : ''}${showFull ? ` dash-full ${full === 'window' ? 'in-window' : ''}${idle ? ' idle' : ''}` : ''}`}
+    <PaletteContext.Provider value={paletteOf(theme)}>
+    <div ref={shell} style={themeStyle((draft || saved)?.theme)} className={`dash ${editing ? 'editing' : ''} ${selectedTile || (editing && themeOnly) ? 'with-pane' : ''}${!editing && paneOpen && tiles.length ? ' with-filters' : ''}${hover ? ' hovering' : ''}${showFull ? ` dash-full ${full === 'window' ? 'in-window' : ''}${idle ? ' idle' : ''}` : ''}`}
       aria-label={showFull ? `${saved.name}, full screen` : undefined}>
       {showFull && (
         <div className="dash-full-bar" role="toolbar" aria-label="Full screen">
@@ -344,6 +351,9 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
           {VISUAL_TYPES.map(([id, name, path]) => (
             <button key={id} type="button" className="btn small" onClick={() => addTile(id)} title={`Add a ${name.toLowerCase()}`}><TypeIcon path={path} size={15} />{name}</button>
           ))}
+          <span className="grow" />
+          <button type="button" className={`btn small ${editTab === 'theme' && (themeOnly || selectedTile) ? 'on' : ''}`} onClick={() => { setEditTab('theme'); setThemeOnly(true); }}
+            title="The theme of the whole dashboard: colours, text, visuals, page, filters">🎨 Theme</button>
         </div>
       )}
 
@@ -380,7 +390,7 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
             {editing ? 'Add a visual with the buttons above.' : saved.mayChange ? 'This dashboard is empty: press Edit and add visuals.' : 'This dashboard is empty.'}
           </div>
         ) : (
-          <div className="dash-grid" ref={grid} style={{ gridAutoRows: `${rowH}px`, gap: `${GAP}px` }}>
+          <div className="dash-grid" ref={grid} style={{ gridAutoRows: `${rowH}px`, gap: `${gap}px` }}>
             {tiles.map((tile) => (
               <section key={tile.id} className={`tile ${selected === tile.id ? 'selected' : ''} ${tile.type}${tile.w >= 7 ? ' tile-wide' : ''}${tile.options?.style?.hideOnPhone ? ' phone-hide' : ''}${tile.options?.style?.locked ? ' locked' : ''}${tile.options?.style?.rotate ? ' turned' : ''}${tile.options?.style?.radius != null ? ' own-radius' : ''}`}
                 style={{ gridColumn: `${tile.x + 1} / span ${tile.w}`, gridRow: `${tile.y + 1} / span ${tile.h}`, "--rows": tile.h, ...tileLook(tile.options?.style) }}
@@ -389,7 +399,7 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
                 <header className="tile-head" onPointerDown={tile.options?.style?.locked ? undefined : startDrag(tile, 'move')}>
                   <h3>{tile.title || (editing ? <span className="muted">{VISUAL_TYPES.find(([id]) => id === tile.type)?.[1]} (no title)</span> : '')}</h3>
                   <TileInfo result={results[tile.id]} />
-                  {editing && <button type="button" className="btn small" onClick={() => setSelected(tile.id === selected ? null : tile.id)}>{selected === tile.id ? 'Close' : 'Fields'}</button>}
+                  {editing && <button type="button" className="btn small" onClick={() => { setSelected(tile.id === selected ? null : tile.id); setEditTab('build'); }}>{selected === tile.id ? 'Close' : 'Fields'}</button>}
                 </header>
                 <div className="tile-body">
                   {tileReady(tile) ? (
@@ -398,7 +408,7 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
                       onPick={editing ? undefined : pick(tile)} onHover={editing || !hoverOn ? undefined : hoverOver(tile)} slicerValues={slicers[tile.id]}
                       onSlicer={(values) => setSlicers((s) => ({ ...s, [tile.id]: values }))} />
                   ) : (
-                    <div className="viz-empty">{editing ? <button type="button" className="link-btn" onClick={() => setSelected(tile.id)}>Choose the fields of this visual</button> : 'Not set up yet'}</div>
+                    <div className="viz-empty">{editing ? <button type="button" className="link-btn" onClick={() => { setSelected(tile.id); setEditTab('build'); }}>Choose the fields of this visual</button> : 'Not set up yet'}</div>
                   )}
                   {editing && results[tile.id]?.ambiguous && (
                     <PathChooser ambiguous={results[tile.id].ambiguous}
@@ -421,10 +431,20 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
         {editing && selectedTile && (
           <VisualEditor tile={selectedTile} datasets={datasets} relationships={relationships} onChange={setTile}
             onRemove={() => { setDraft((d) => ({ ...d, tiles: d.tiles.filter((t) => t.id !== selectedTile.id) })); setSelected(null); }}
-            onClose={() => setSelected(null)} />
+            onClose={() => { setSelected(null); setThemeOnly(false); }} tab={editTab} onTab={setEditTab} themePane={themePane} />
+        )}
+        {editing && !selectedTile && themeOnly && (
+          <aside className="viz-editor" aria-label="Dashboard theme">
+            <div className="viz-editor-head"><strong>Dashboard</strong><span className="spacer" />
+              <button type="button" className="btn small" onClick={() => setThemeOnly(false)} aria-label="Close the theme settings">Done</button></div>
+            <EditTabs tab="theme" onTab={() => {}} only={['theme']} />
+            <p className="muted small">Click Fields on a visual for its Build and Format tabs.</p>
+            {themePane}
+          </aside>
         )}
       </div>
     </div>
+    </PaletteContext.Provider>
   );
 }
 

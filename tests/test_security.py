@@ -30,6 +30,7 @@ PUBLIC = {("GET", "/"), ("GET", "/ui"), ("GET", "/designer"), ("GET", "/server")
           ("GET", "/health"), ("POST", "/api/server/logout"),
           ("GET", "/docs"), ("GET", "/redoc"), ("GET", "/docs/oauth2-redirect"),   # signed out: only a redirect to /login
           ("GET", "/api/server/password-help"),                  # which forgot-password ways the sign-in page offers
+          ("GET", "/api/server/account-request-help"),           
           ("POST", "/api/server/forgot-password")}               # same answer for every account, known or not
 
 

@@ -47,6 +47,19 @@ def usable(profile: dict[str, str], area: str) -> bool:
     return profile.get("area", "") in ("", area)
 
 
+def visible_to(profile: dict[str, str], username: str, admin: bool) -> bool:
+    """Does this person see the data source? Administrators see all; others their own, shared ones and those from
+    before owners (no owner)."""
+    owner = str(profile.get("owner") or "")
+    return admin or not owner or profile.get("shared") is True or owner.casefold() == (username or "").casefold()
+
+
+def may_change(profile: dict[str, str], username: str, admin: bool) -> bool:
+    """Changing or deleting: the owner or an administrator (or anyone with the part's right, for one without owner)."""
+    owner = str(profile.get("owner") or "")
+    return admin or not owner or owner.casefold() == (username or "").casefold()
+
+
 def profiles_in(area: str) -> list[dict[str, str]]:
     return [item for item in load_connection_profiles() if usable(item, area)]
 
@@ -84,6 +97,10 @@ def load_connection_profiles() -> list[dict[str, str]]:
                 )
             if str(item.get("area") or "") in AREAS:
                 profile["area"] = str(item["area"])
+            if str(item.get("owner") or "").strip():          # who connected it: private to them unless shared
+                profile["owner"] = str(item["owner"]).strip()[:64]
+            if item.get("shared") is True:
+                profile["shared"] = True
             folder = str(item.get("folder", "") or "").strip()
             if folder:
                 try:

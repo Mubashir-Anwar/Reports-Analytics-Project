@@ -7,7 +7,6 @@ import { signOut, useMe } from './session.js';
 import AccountDialog from './AccountDialog.jsx';
 import MyApiKeysDialog from './MyApiKeysDialog.jsx';
 import ThemeMenu, { useLook } from './ThemeMenu.jsx';
-import StyleMenu from './StyleMenu.jsx';
 import TeamBar from './TeamBar.jsx';
 import AskAi from './AskAi.jsx';
 import { SetupAdminChip } from './SetupAdmin.jsx';
@@ -185,9 +184,8 @@ export default function NavBar({ current, context, children }) {
         {me?.temporary && <SetupAdminChip me={me} />}
         {me && <TeamBar app={here?.icon || 'server'} />}
         <AskAi me={me} />{/* after Team chat: that one grows when the bar opens, and nothing may move under the mouse */}
-        <StyleMenu />
         <DayNight />
-        <ThemeMenu />
+        <ThemeMenu />{/* Style and Theme in one Look menu */}
         <UserMenu me={me} />
       </div>
       <ShortcutsOverlay />

@@ -299,4 +299,6 @@ def test_data_sources_need_no_admin_right(client):
     assert details["connection"]["id"] == "sales_db" and details["connection"]["folder"] == "Team/Sources" and details["canLink"] is True
     assert client.put("/api/server/reports/R1", json={"connectionId": "nope"}).status_code == 422
     assert client.put("/api/server/reports/R1", json={"connectionId": "default"}).status_code == 200
+    assert client.request("DELETE", "/api/data-sources/sales_db", json={}).status_code == 404     # private to sara: dave does not see it
+    sign_in(client, "sara")
     assert client.request("DELETE", "/api/data-sources/sales_db", json={}).status_code == 200

@@ -97,3 +97,18 @@
 .co-trust { margin: 8px 0; padding: 10px 12px; border: 1px solid var(--warn, var(--accent)); border-radius: 10px; background: var(--warn-soft, var(--accent-soft)); }
 .co-trust p { margin: 0 0 8px; }
 small.err { color: var(--danger); }
+
+/* The buttons (Test, Back, Next, Finish, Cancel) always stay in view: only the middle of the wizard scrolls. */
+.aw-modal { display: flex; flex-direction: column; overflow: hidden; }
+.aw-modal > .wizard-head { flex: none; }
+.aw-modal > .wizard-pick, .aw-modal > .wizard-form { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.aw-modal > .aw-buttons { flex: none; position: sticky; bottom: 0; z-index: 1; }
+/* first connect: the other parts it is for */
+.aw-parts { border: 1px dashed var(--line); border-radius: 10px; padding: 8px 10px; margin: 10px 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.aw-parts legend { font-weight: 600; font-size: 12px; padding: 0 4px; }
+.aw-part { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; cursor: pointer; font-size: 12px; }
+.aw-part.on { border-color: var(--accent); background: var(--accent-soft); }
+.aw-part input { margin: 0; accent-color: var(--accent); }
+.ds-owner { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); font-size: 11px; font-weight: 600; vertical-align: 1px; }
+.ds-owner.shared { border-color: var(--accent); color: var(--accent); }
+.ds-share { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
