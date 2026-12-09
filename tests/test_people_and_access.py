@@ -3,11 +3,26 @@ who can see what, forgotten passwords (e-mailed link and admin approval) and My 
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from test_access_rights import ADMIN_HEADERS, PASSWORD, make_user, publish, sign_in  # noqa: E402
 from test_workspace_and_server import client, login  # noqa: E402,F401
+
+
+
+@pytest.fixture(autouse=True)
+def _no_wait(monkeypatch):
+    monkeypatch.setenv("REPORTING_FORGOT_PASSWORD_MIN_SECONDS", "0")      # tests fill the form at once
+
+
+def forgot(client, body, form=None):  # noqa: F811
+    """Post "Forgot password" the way the page does: with a fresh form token from password-help."""
+    if form is None:
+        form = client.get("/api/server/password-help").json().get("form")
+    return client.post("/api/server/forgot-password", json={**body, "form": form})
 
 
 def test_new_user_needs_an_email_and_names_must_be_free(client):
@@ -56,10 +71,11 @@ def test_teams_get_folder_permissions_and_the_access_report_explains(client):
 def test_forgot_password_with_admin_approval(client):
     make_user(client, "boss", ["admin"], super_admin=True)
     make_user(client, "ali", ["runner"])
-    assert client.get("/api/server/password-help").json() == {"emailCode": False, "adminApproval": True, "recoveryCode": True,
-                                                              "codeMinutes": 10}
-    unknown = client.post("/api/server/forgot-password", json={"username": "nobody", "method": "admin_approval"}).json()
-    known = client.post("/api/server/forgot-password", json={"username": "ali@example.com", "method": "email_link"}).json()
+    help_ = client.get("/api/server/password-help").json()
+    assert help_.pop("form")                                    # the one-time form token
+    assert help_ == {"emailCode": False, "adminApproval": True, "recoveryCode": True, "codeMinutes": 10}
+    unknown = forgot(client, {"username": "nobody", "method": "admin_approval"}).json()
+    known = forgot(client, {"username": "ali@example.com", "method": "email_link"}).json()
     assert unknown == known                                     # nobody learns which accounts exist
     sign_in(client, "boss")
     waiting = client.get("/api/admin/password-resets").json()
@@ -83,7 +99,7 @@ def test_forgot_password_by_emailed_code(client, monkeypatch):
     monkeypatch.setattr(mailer, "configured", lambda: True)
     monkeypatch.setattr(mailer, "send", lambda to, subject, text, attachment=None: sent.append((to, subject, text)))
     assert client.get("/api/server/password-help").json()["emailCode"] is True
-    answer = client.post("/api/server/forgot-password", json={"username": "ALI", "method": "email_code"}).json()
+    answer = forgot(client, {"username": "ALI", "method": "email_code"}).json()
     assert answer["codeStep"] is True
     mail = next(item for item in sent if item[0] == ["ali@example.com"])
     code = mail[1].rsplit(" ", 1)[1]

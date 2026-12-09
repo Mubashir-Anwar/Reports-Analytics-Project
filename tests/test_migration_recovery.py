@@ -79,6 +79,15 @@ def make_version_1() -> None:
     (recovery._files_root()).mkdir(parents=True, exist_ok=True)
 
 
+def _quiet_background_writers(monkeypatch) -> None:
+    """Stop the background writes of apps made by earlier tests in this process (a real service has one app)."""
+    from backend.app import cluster, monitoring
+    from backend.app.services.request_log import RequestLog
+    monkeypatch.setattr(RequestLog, "_write", lambda self, batch: None)
+    monkeypatch.setattr(cluster, "beat", lambda: {})
+    monkeypatch.setattr(monitoring.Monitor, "check", lambda self, *args, **kwargs: None)
+
+
 def start_service() -> dict:
     """What the service does at start-up, without the web part."""
     from backend.app.db.upgrade import upgrade_storage
@@ -99,10 +108,9 @@ def counts(path: Path) -> dict:
 
 
 def test_upgrade_rehearsal(backend, monkeypatch):  # noqa: F811 - the fixture
-    # the request-log writer threads of apps made by earlier tests may still be saving their last requests; they would
-    # write into this test's data folder (records/) before the version 1 database is made (as in test_regression_upgrade)
-    from backend.app.services.request_log import RequestLog
-    monkeypatch.setattr(RequestLog, "_write", lambda self, batch: None)
+    # apps made by earlier tests leave background threads running (request log, heartbeat, monitor); they write into
+    # whatever data folder is set now, so records/ could appear before the version 1 database is made
+    _quiet_background_writers(monkeypatch)
     kind, url = _settings()
     make_version_1()
     before = recovery.versions(kind, url)

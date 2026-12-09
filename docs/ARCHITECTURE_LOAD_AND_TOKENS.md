@@ -2,8 +2,8 @@
 
 This document answers three questions about Analysis, from the point of view of the system as a whole:
 
-1. How does sign-in work: access token, refresh token, API keys, signed links, and how is "Request an account"
-   kept safe from bots?
+1. How does sign-in work: access token, refresh token, API keys, signed links, and how are "Request an account"
+   and "Forgot password" kept safe from bots?
 2. Where and how is data kept?
 3. When a data model is loaded in Analytics, or many reports and queries run, what does that do to the server
    (Docker / Kubernetes), and how is the server kept from crashing?
@@ -92,10 +92,10 @@ Why this design:
 Passwords use PBKDF2-SHA256 with a per-user salt; an unknown name costs the same time as a wrong password, and
 wrong passwords lock the name (Admin → Limits).
 
-### The one open door: "Request an account"
+### The open doors: "Request an account" and "Forgot password"
 
-Everything above needs a credential. The only form anyone may send without one is "Request an account" on the
-sign-in page, so a script could send it thousands of times, fill the admin list with fake people, or send the
+Everything above needs a credential. Two forms on the sign-in page can be sent without one. The first is
+"Request an account", so a script could send it thousands of times, fill the admin list with fake people, or send the
 same person again and again. It is guarded in layers:
 
 | Protection | What it does |
@@ -110,6 +110,22 @@ same person again and again. It is guarded in layers:
 
 Every answer that is not a field error reads the same, so a bot cannot tell whether its request was kept, dropped
 or already there. The counters live in the shared state, so the limits hold across several instances.
+
+"Forgot password" is the second form anyone may send. It gets the same kind of guard
+(`backend/app/security/form_guard.py` holds the shared parts):
+
+| Protection | What it does |
+|---|---|
+| One-time form token | `password-help` gives a signed token for the "Forgot password" form; no token, a made-up one or one used before: refused. The page fetches a new one after each send. |
+| Not too fast | Sent less than 2 seconds after the form opened (`REPORTING_FORGOT_PASSWORD_MIN_SECONDS`): refused. |
+| Hidden field | A bot that fills it gets the normal answer; no code, no request, no e-mail (audit: `auth.password_reset_dropped`). |
+| Per computer | 5 in 10 minutes and 20 a day. |
+| Everyone together | `REPORTING_PASSWORD_RESETS_PER_HOUR` (60) an hour, for a bot on many addresses. |
+| Per account | One request every 2 minutes and 5 a day: nobody's inbox can be flooded with codes; a repeat gets the normal answer and changes nothing (audit: `auth.password_reset_repeated`), so an earlier code still works. |
+| E-mail to admins | At most one per account every 10 minutes. |
+
+Every counter is trimmed by its own window: a 10-minute counter (a wrong sign-in, say) never wipes a daily limit or
+a used form token.
 
 ---
 
@@ -265,4 +281,6 @@ what the process needs at rest. In a real pod the 85 % line leaves 15 % for that
   readiness, the size limit of Query answers.
 * `tests/test_account_requests.py` — the form token (missing, made up, used twice, too fast), the hidden field,
   the same details kept once, a rejected person the same day, the limit for everyone and one admin e-mail.
+* `tests/test_password_recovery.py` — the same for "Forgot password": token, hidden field, one code per account
+  every 2 minutes and 5 a day, the limit for everyone, and a short counter that never trims a long one.
 * `tools/stress_test.py` — the crash test above.

@@ -12,6 +12,18 @@ from test_access_rights import ADMIN_HEADERS, PASSWORD, make_user, sign_in  # no
 from test_workspace_and_server import client, login  # noqa: E402,F401
 
 
+@pytest.fixture(autouse=True)
+def _no_wait(monkeypatch):
+    monkeypatch.setenv("REPORTING_FORGOT_PASSWORD_MIN_SECONDS", "0")      # tests fill the form at once
+
+
+def forgot(client, body, form=None):  # noqa: F811
+    """Post "Forgot password" the way the page does: with a fresh form token from password-help."""
+    if form is None:
+        form = client.get("/api/server/password-help").json().get("form")
+    return client.post("/api/server/forgot-password", json={**body, "form": form})
+
+
 @pytest.fixture
 def mail(monkeypatch):
     """Every e-mail, at once: (recipients, subject, text)."""
@@ -25,7 +37,7 @@ def mail(monkeypatch):
 
 
 def ask_code(client, mail, who="ali"):
-    client.post("/api/server/forgot-password", json={"username": who, "method": "email_code"})
+    forgot(client, {"username": who, "method": "email_code"})
     found = [item for item in mail if item[1].startswith("Your password code")]
     return found[-1][1].rsplit(" ", 1)[1]
 
@@ -74,6 +86,7 @@ def test_an_old_code_stops_after_its_minutes(client, mail):
 def test_a_new_request_replaces_the_code_and_the_code_is_never_stored(client, mail):
     make_user(client, "ali", ["runner"])
     first = ask_code(client, mail)
+    _forget_recent_asks()                                   # the 2-minute wait between two requests has passed
     second = ask_code(client, mail)
     from backend.app.db import entities as ent
     rows = ent.get_entities().find(ent.PASSWORD_RESETS)
@@ -90,7 +103,7 @@ def test_the_code_minutes_come_from_admin_limits(client, mail, monkeypatch):
     assert limits.value("REPORTING_RESET_CODE_MINUTES") == 10 and limits.value("REPORTING_RESET_APPROVAL_HOURS") == 24
     monkeypatch.setenv("REPORTING_RESET_CODE_MINUTES", "3")
     limits._CACHE["value"] = None
-    assert client.post("/api/server/forgot-password", json={"username": "ali", "method": "email_code"}).json()["minutes"] == 3
+    assert forgot(client, {"username": "ali", "method": "email_code"}).json()["minutes"] == 3
     assert any("within 3 minutes" in item[2] for item in mail)
 
 
@@ -99,18 +112,18 @@ def test_every_request_is_emailed_to_the_administrators(client, mail, monkeypatc
     make_user(client, "boss", ["admin"], super_admin=True)
     make_user(client, "helper", ["admin"])
     make_user(client, "ali", ["runner"])
-    client.post("/api/server/forgot-password", json={"username": "ali", "method": "admin_approval"})
+    forgot(client, {"username": "ali", "method": "admin_approval"})
     notice = next(item for item in mail if item[1] == "Password reset asked for ali")
     assert notice[0] == ["alerts@example.com", "boss@example.com", "helper@example.com"]
     before = len(mail)
-    client.post("/api/server/forgot-password", json={"username": "nobody", "method": "admin_approval"})
+    forgot(client, {"username": "nobody", "method": "admin_approval"})
     assert len(mail) == before                                                         # unknown accounts: nothing
 
 
 def test_the_answer_is_the_same_for_every_account(client, mail):
     make_user(client, "boss", ["admin"], super_admin=True)
     make_user(client, "ali", ["runner"])
-    answers = [client.post("/api/server/forgot-password", json={"username": who, "method": "email_code"}).json()
+    answers = [forgot(client, {"username": who, "method": "email_code"}).json()
                for who in ("ali", "nobody", "boss")]
     assert answers[0] == answers[1] == answers[2]
 
@@ -119,8 +132,8 @@ def test_the_answer_is_the_same_for_every_account(client, mail):
 def test_a_super_admin_gets_no_email_code_and_no_approval(client, mail):
     make_user(client, "boss", ["admin"], super_admin=True)
     make_user(client, "chief", ["admin"], super_admin=True)
-    client.post("/api/server/forgot-password", json={"username": "boss", "method": "email_code"})
-    client.post("/api/server/forgot-password", json={"username": "boss", "method": "admin_approval"})
+    forgot(client, {"username": "boss", "method": "email_code"})
+    forgot(client, {"username": "boss", "method": "admin_approval"})
     assert not [item for item in mail if item[1].startswith("Your password code")]
     from backend.app.db import entities as ent
     assert ent.get_entities().find(ent.PASSWORD_RESETS) == []
@@ -225,3 +238,92 @@ def test_a_deleted_user_takes_codes_and_history_along(client, mail):
 def test_the_schema_reaches_version_13():
     from backend.app.db import sql
     assert sql.ENTITY_MIGRATIONS[12][0] == 13
+
+
+# ---------------------------------------------------------------- against bots and repeats
+def _forget_recent_asks():
+    from backend.app.security import shared_state
+    from backend.app.storage.store import get_store
+    data = get_store().read_json(shared_state.FAILURES_KEY) or {}
+    for key in [key for key in data if key.startswith("reset-user:")]:
+        shared_state.clear_failures(key)
+
+
+def test_the_form_token_is_needed_once_and_not_too_fast(client, mail, monkeypatch):
+    make_user(client, "ali", ["runner"])
+    ask = {"username": "ali", "method": "email_code"}
+    assert client.post("/api/server/forgot-password", json=ask).status_code == 400            # no token: a script
+    assert forgot(client, ask, form="1.abc.def").status_code == 400                           # made up
+    form = client.get("/api/server/password-help").json()["form"]
+    assert forgot(client, ask, form=form).status_code == 200
+    assert forgot(client, ask, form=form).status_code == 400                                  # used up
+    monkeypatch.setenv("REPORTING_FORGOT_PASSWORD_MIN_SECONDS", "30")
+    assert forgot(client, ask).status_code == 429                                             # posted at once
+    assert len([item for item in mail if item[1].startswith("Your password code")]) == 1
+
+
+def test_the_hidden_field_drops_a_bot_quietly(client, mail):
+    make_user(client, "ali", ["runner"])
+    person = forgot(client, {"username": "nobody", "method": "email_code"}).json()
+    bot = forgot(client, {"username": "ali", "method": "email_code", "website": "http://spam.example"})
+    assert bot.status_code == 200 and bot.json() == person                                     # same answer
+    assert mail == []
+    from backend.app.db import entities as ent
+    assert ent.get_entities().find(ent.PASSWORD_RESETS) == []
+
+
+def test_one_code_per_account_every_two_minutes_and_five_a_day(client, mail, monkeypatch):
+    monkeypatch.setenv("REPORTING_ALERT_EMAIL", "alerts@example.com")
+    make_user(client, "ali", ["runner"])
+    first = ask_code(client, mail)
+    again = forgot(client, {"username": "ali", "method": "email_code"})
+    assert again.status_code == 200 and again.json()["codeStep"] is True                     # same answer ...
+    codes = [item for item in mail if item[1].startswith("Your password code")]
+    assert len(codes) == 1                                                                     # ... but no second code
+    assert reset(client, first).status_code == 200                                             # the first still works
+    notices = [item for item in mail if item[1] == "Password reset asked for ali"]
+    assert len(notices) == 1                                                                   # one e-mail to the admins
+    for _ in range(4):
+        _forget_recent_asks_short()
+        ask_code(client, mail)
+    _forget_recent_asks_short()
+    forgot(client, {"username": "ali", "method": "email_code"})
+    assert len([item for item in mail if item[1].startswith("Your password code")]) == 5      # 5 a day at most
+
+
+def _forget_recent_asks_short():
+    """Make the account's earlier requests look 3 minutes old (past the 2-minute wait, inside the day)."""
+    from backend.app.security import shared_state
+    from backend.app.storage.store import get_store
+    store = get_store()
+    data = store.read_json(shared_state.FAILURES_KEY) or {}
+    for key, stamps in data.items():
+        if key.startswith("reset-user:"):
+            data[key] = [stamp - 180 for stamp in stamps]
+    data.pop("reset:testclient", None)                      # the 5-per-10-minutes limit of this computer
+    store.write_json(shared_state.FAILURES_KEY, data)
+
+
+def test_everyone_together_is_limited(client, mail, monkeypatch):
+    monkeypatch.setenv("REPORTING_PASSWORD_RESETS_PER_HOUR", "2")
+    for who in ("a1", "a2"):
+        assert forgot(client, {"username": who, "method": "admin_approval"}).status_code == 200
+    third = forgot(client, {"username": "a3", "method": "admin_approval"})
+    assert third.status_code == 429 and "right now" in third.json()["detail"]
+
+
+def test_a_short_counter_never_trims_a_long_one(client):
+    from backend.app.security import shared_state
+    shared_state.record_failure("day-counter", 86400)
+    _age("day-counter", 3600)                                                                   # an hour ago
+    shared_state.record_failure("ten-minutes", 600)                                             # a 10-minute counter
+    assert shared_state.recent_failures("day-counter", 86400) == 1                               # still counted
+
+
+def _age(key, seconds):
+    from backend.app.security import shared_state
+    from backend.app.storage.store import get_store
+    store = get_store()
+    data = store.read_json(shared_state.FAILURES_KEY) or {}
+    data[key] = [stamp - seconds for stamp in data[key]]
+    store.write_json(shared_state.FAILURES_KEY, data)

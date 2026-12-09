@@ -27,6 +27,10 @@ REPORTING_ACCOUNT_REQUESTS=on
 # and at most this many requests an hour from everyone together (besides 3 per computer in 10 minutes and 10 a day).
 REPORTING_ACCOUNT_REQUEST_MIN_SECONDS=4
 REPORTING_ACCOUNT_REQUESTS_PER_HOUR=30
+# The same for "Forgot password": seconds the form must be open, and requests an hour from everyone together
+# (besides 5 per computer in 10 minutes, 20 a day, and one per account every 2 minutes, 5 a day).
+REPORTING_FORGOT_PASSWORD_MIN_SECONDS=2
+REPORTING_PASSWORD_RESETS_PER_HOUR=60
 
 # ------------------------------------------------------------------ which paths are served
 # Comma-separated list of the areas this instance serves.
