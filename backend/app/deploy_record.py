@@ -27,6 +27,7 @@ import platform
 import socket
 import sys
 import threading
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -221,9 +222,9 @@ def note_start(audit: Any = None) -> dict[str, Any]:
     about = service()
     row = {"startId": model.new_id(), "server": about["server"], "startedAt": model.now(), "version": about["version"],
            "commit": about["commit"], "platform": about["platform"], "python": about["python"], "storage": about["storage"],
-           "settings": settings_snapshot()}
+           "settings": settings_snapshot(), "seq": time.time_ns()}
     db = ent.get_entities()
-    earlier = db.find(ent.DEPLOY_STARTS, {"server": row["server"]}, order=("startedAt", True), limit=1)
+    earlier = _newest_first(db.find(ent.DEPLOY_STARTS, {"server": row["server"]}))
     old = earlier[0] if earlier else None
     row["changes"] = _diff((old or {}).get("settings") if old else None, row, old)
     row["secretsChanged"] = sorted({item["name"] for item in row["changes"] if item["secret"]})
@@ -241,15 +242,21 @@ def note_start(audit: Any = None) -> dict[str, Any]:
     return stored
 
 
+def _newest_first(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Starts newest first. Two starts can share a startedAt (a fast restart, a test): seq, taken from the clock in
+    nanoseconds when the row is made, keeps them in the order they happened. Rows from before seq count as 0."""
+    return sorted(rows, key=lambda item: (str(item.get("startedAt") or ""), int(item.get("seq") or 0)), reverse=True)
+
+
 def _prune(db: Any, ent: Any) -> None:
-    rows = db.find(ent.DEPLOY_STARTS, order=("startedAt", True))
+    rows = _newest_first(db.find(ent.DEPLOY_STARTS))
     for item in rows[KEEP_STARTS:]:
         db.delete(ent.DEPLOY_STARTS, item["startId"])
 
 
 def history(limit: int = 50) -> list[dict[str, Any]]:
     from backend.app.db import entities as ent  # noqa: PLC0415
-    rows = ent.get_entities().find(ent.DEPLOY_STARTS, order=("startedAt", True), limit=limit)
+    rows = _newest_first(ent.get_entities().find(ent.DEPLOY_STARTS))[:limit]
     return [{key: item.get(key) for key in ("startId", "server", "startedAt", "version", "commit", "platform", "python", "storage",
                                              "changes", "secretsChanged")} for item in rows]
 
