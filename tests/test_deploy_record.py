@@ -153,3 +153,14 @@ def test_the_command_line_prints_the_same_fingerprint(monkeypatch, capsys):
 def test_the_schema_has_version_14():
     from backend.app.db import sql
     assert sql.ENTITY_MIGRATIONS[13][0] == 14
+
+
+def test_starts_in_the_same_instant_keep_their_order(client, monkeypatch):
+    from backend.app.db import model
+    monkeypatch.setenv("REPORTING_INSTANCE_NAME", "app-3")
+    same = model.now()
+    monkeypatch.setattr(model, "now", lambda: same)      # a fast machine: both starts get the same startedAt
+    first = deploy_record.note_start()
+    second = deploy_record.note_start()
+    mine = [item["startId"] for item in deploy_record.history() if item["server"] == "app-3"]
+    assert mine[:2] == [second["startId"], first["startId"]]
