@@ -130,6 +130,7 @@ export const api = {
   deleteLayout: (id) => request(`/api/designer/layouts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   mongoFind: (body) => request('/api/query/mongo/find', { method: 'POST', body }),
   mongoAggregate: (body) => request('/api/query/mongo/aggregate', { method: 'POST', body }),
+  mongoSet: (body) => request('/api/query/mongo/set', { method: 'POST', body }),
   mongoFields: (connectionId, collection) => request('/api/query/mongo/fields', { method: 'POST', body: { connectionId, collection } }),
   sqlSchema: (connectionId) => request('/api/query/sql/schema', { method: 'POST', body: { connectionId } }),
   sqlRun: (body) => request('/api/query/sql/run', { method: 'POST', body }),

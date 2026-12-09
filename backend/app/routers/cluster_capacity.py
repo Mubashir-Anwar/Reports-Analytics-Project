@@ -62,7 +62,10 @@ def view(people: int, workers_per_instance: int) -> dict[str, Any]:
                         "limit": _num(stats, "reports", "limit"), "turnedAway": _num(stats, "reports", "rejectedBusy")},
             "downloads": {"making": int(downloads.get("queued", 0)) + int(downloads.get("running", 0)) if isinstance(downloads, dict) else 0},
             "jobs": {"busy": _num(stats, "jobs", "busy"), "workers": _num(stats, "jobs", "workers")},
-            "memoryMb": stats.get("memoryMb"),
+            "memoryMb": stats.get("memoryMb") or (int((stats.get("load") or {}).get("memoryUsed") or 0) >> 20) or None,
+            "load": {"percent": (stats.get("load") or {}).get("memoryPercent"),
+                     "limitMb": int((stats.get("load") or {}).get("memoryLimit") or 0) >> 20,
+                     "heavy": _num(stats, "load", "heavyInside"), "busy": _num(stats, "load", "shed")},
             "sharesExportFolder": cluster.sees_folder_of(row["instanceId"]) if row["alive"] else None,
         })
     jobs_seen = next((row.get("stats", {}).get("jobs") for row in alive if (row.get("stats") or {}).get("jobs")), {}) or {}
@@ -90,6 +93,12 @@ def view(people: int, workers_per_instance: int) -> dict[str, Any]:
     if len(alive) > 1 and not os.getenv("REPORTING_SECRETS_KEY", "").strip():
         warnings.append("REPORTING_SECRETS_KEY is not set: runs with sensitive values (masked parameters) are made by the "
                         "instance that queued them, not by the workers.")
+    from backend.app import overload  # noqa: PLC0415
+    hot = [item["name"] or item["host"] for item in out_rows
+           if item["alive"] and (item["load"]["percent"] or 0) >= overload.shed_percent()]
+    if hot:
+        warnings.append(f"{', '.join(hot)}: memory above {overload.shed_percent()}% of the container limit, new heavy work is "
+                        "answered 'busy'. Add web instances or give them more memory (docs/ARCHITECTURE_LOAD_AND_TOKENS.md).")
     if totals["queued"] > max(10, totals["jobWorkers"] * 5):
         warnings.append(f"{totals['queued']} background runs are waiting: add a worker instance or raise REPORTING_JOB_WORKERS.")
     return {"instances": out_rows, "totals": totals, "scheduler": _holder_name(rows), "warnings": warnings,

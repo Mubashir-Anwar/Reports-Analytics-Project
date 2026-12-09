@@ -22,9 +22,9 @@ from backend.app.constants import OUTPUT_FORMATS, REPORT_ID_PATTERN, SESSION_COO
 from backend.app.definitions import clean_folder
 from backend.app.logs import LOG
 from backend.app.mrd import parse_report_definition_xml, render_report_definition_xml
-from backend.app.security import permissions, shared_state
+from backend.app.security import permissions, shared_state, tokens
 from backend.app.security.access import client_address, enabled_areas
-from backend.app.security.headers import is_https
+from backend.app.security.headers import is_https, set_session_cookies
 from backend.app.security.users import (
     check_user_password,
     derived_role,
@@ -155,8 +155,8 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
                                  "replacedOther": {"by": previous["agent"], "seconds": shared_state.grace_seconds()} if previous else None})
         # HTTPS directly or through a trusted proxy (X-Forwarded-Proto), or forced by the setting
         secure = is_https(request) or os.getenv("REPORTING_SECURE_COOKIES", "false").strip().lower() == "true"
-        response.set_cookie(SESSION_COOKIE, cookie, max_age=session_lifetime_seconds(),
-                            httponly=True, samesite="strict", secure=secure, path="/")
+        set_session_cookies(response, cookie, tokens.issue(session_user, version, nonce, session_lifetime_seconds()),
+                            tokens.access_lifetime_seconds(), session_lifetime_seconds(), secure)
         return response
 
     @app.post("/api/server/logout")
@@ -165,11 +165,22 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         if session is not None:
             shared_state.revoke_session(session["nonce"], session_lifetime_seconds())  # on every instance
             shared_state.release_session(session["username"], session["nonce"])
+            tokens.forget_family(str(session["nonce"] or ""))
             LOG.info("User %s signed out of /server", session["username"])
             ctx.audit_event(request, "auth.logout", session["username"], actor=session["username"], actor_type="user")
         response = JSONResponse({"status": "signed-out"})
         response.delete_cookie(SESSION_COOKIE, path="/")
+        response.delete_cookie(tokens.REFRESH_COOKIE, path="/")
         return response
+
+    @app.post("/api/server/refresh")
+    def server_refresh(request: Request) -> dict[str, Any]:
+        """Refresh the access token now (a browser never needs this: any request does it on its own). 401 when the
+        session is over."""
+        session = current_session(request)
+        if session is None:
+            raise HTTPException(status_code=401, detail="Sign in first")
+        return {"username": session["username"], "accessSeconds": tokens.access_lifetime_seconds()}
 
     @app.get("/api/server/me")
     def server_me(request: Request) -> dict[str, Any]:

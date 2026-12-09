@@ -379,7 +379,7 @@ export default function SqlBuilder({ tab, onChange, schema, dialect, notify, onO
       )}
       {error && <div className="q-error" role="alert">{error}</div>}
       {result && <div className="qs-status">✓ {result.rows.length}{result.more ? '+' : ''} rows · {result.columns.length} columns · {result.ms} ms</div>}
-      {(result || busy) && <Grid columns={result?.columns} rows={result?.rows} busy={busy} name="query-builder" empty="The query returned no rows" />}
+      {(result || busy) && <Grid notify={notify} columns={result?.columns} rows={result?.rows} busy={busy} name="query-builder" empty="The query returned no rows" />}
     </div>
   );
 }

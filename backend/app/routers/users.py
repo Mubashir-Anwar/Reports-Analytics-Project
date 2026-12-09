@@ -12,8 +12,12 @@ A row without a password gets a generated one, returned once in the answer (each
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
 import os
 import secrets
+import time
+from datetime import datetime
 from types import SimpleNamespace
 from typing import Any
 
@@ -58,6 +62,14 @@ def problem_of(error: HTTPException) -> dict[str, str]:
 
 # Old clients send role instead of rights.
 ROLE_RIGHTS = {"viewer": ["server", "runner"], "designer": ["designer", "query", "server", "runner"]}
+
+
+def _stamp(value: Any) -> float:
+    """An ISO time as Unix seconds (0 when missing or broken)."""
+    try:
+        return datetime.fromisoformat(str(value)).timestamp()
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def register(app: FastAPI, ctx: SimpleNamespace) -> None:
@@ -319,11 +331,66 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         view["taken"] = item.get("status") == "waiting" and find_user(str(item.get("username") or "")) is not None
         return view
 
+    # ---- against bots and repeats (docs/SECURITY_TESTING.md, "Request an account")
+    # 1. a form token: signed, made when the page opens the form, good for one request, at least MIN seconds old (a
+    #    person needs time to fill seven fields; a script posts at once) and at most TOKEN_HOURS old;
+    # 2. a honeypot field ("website") people never see: a bot that fills every field gets the normal answer and nothing
+    #    is stored or e-mailed;
+    # 3. limits: 3 per computer in 10 minutes and 10 a day, and PER_HOUR for everyone together (a bot on many addresses);
+    # 4. repeats: a second request with the same e-mail (sana+x@ and s.a.n.a@ count as the same) or the same username
+    #    while one waits, or after a rejection in the last day, is not stored again;
+    # 5. the administrators get at most one e-mail every 10 minutes about new requests.
+    # Every answer that is not a field error is the same text, so a bot learns nothing about what was kept.
+    token_hours = 2
+    sent_message = ("Request sent. An administrator will look at it; once approved you sign in with the username and "
+                    "password you chose here. If you sent one already it is still waiting: there is no need to send it again.")
+
+    def _form_secret() -> bytes:
+        return hmac.new(os.getenv("REPORTING_ADMIN_TOKEN", "").encode("utf-8") + os.getenv("REPORTING_SESSION_SECRET", "").encode("utf-8"),
+                        b"account-request-form-v1", hashlib.sha256).digest()
+
+    def min_seconds() -> int:
+        try:
+            return max(0, min(int(os.getenv("REPORTING_ACCOUNT_REQUEST_MIN_SECONDS", "4")), 120))
+        except ValueError:
+            return 4
+
+    def per_hour() -> int:
+        try:
+            return max(1, min(int(os.getenv("REPORTING_ACCOUNT_REQUESTS_PER_HOUR", "30")), 10000))
+        except ValueError:
+            return 30
+
+    def make_form_token() -> str:
+        body = f"{int(time.time())}.{secrets.token_hex(8)}"
+        return body + "." + hmac.new(_form_secret(), body.encode("ascii"), hashlib.sha256).hexdigest()[:32]
+
+    def check_form_token(token: Any) -> str:
+        """The token's nonce, or an HTTPException."""
+        parts = str(token or "").split(".")
+        if len(parts) != 3 or not parts[0].isdigit():
+            raise HTTPException(status_code=400, detail="This form is out of date: reload the page and fill it in again")
+        body = f"{parts[0]}.{parts[1]}"
+        expected = hmac.new(_form_secret(), body.encode("ascii", "ignore"), hashlib.sha256).hexdigest()[:32]
+        age = time.time() - int(parts[0])
+        if not secrets.compare_digest(parts[2], expected) or age > token_hours * 3600 or age < -60:
+            raise HTTPException(status_code=400, detail="This form is out of date: reload the page and fill it in again")
+        if age < min_seconds():
+            raise HTTPException(status_code=429, detail="That was very quick. Check the form and send it again")
+        return parts[1][:32]
+
+    def same_email(value: str) -> str:
+        """sana+test@x.com, S.A.N.A@x.com and sana@x.com are one person (one waiting request each)."""
+        local, _, domain = value.strip().casefold().partition("@")
+        return local.split("+", 1)[0].replace(".", "") + "@" + domain
+
     @app.get("/api/server/account-request-help")
     def account_request_help() -> dict[str, Any]:
-        """What the sign-in page's "Request an account" form may offer."""
-        return {"enabled": requests_enabled(),
-                "rights": [{"id": right, "label": RIGHT_LABELS[right]} for right in requestable] if requests_enabled() else []}
+        """What the sign-in page's "Request an account" form may offer, and its one-time form token."""
+        if not requests_enabled():
+            return {"enabled": False, "rights": []}
+        return {"enabled": True, "rights": [{"id": right, "label": RIGHT_LABELS[right]} for right in requestable],
+                "form": make_form_token()}
 
     @app.post("/api/server/account-requests")
     async def account_request_create(request: Request) -> dict[str, Any]:
@@ -334,9 +401,24 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         from backend.app.security.access import client_address  # noqa: PLC0415
         client = client_address(request)
         key = f"account-request:{client}"
-        if shared_state.recent_failures(key, 600) >= 3:
+        day_key, all_key = f"account-request-day:{client}", "account-request:all"
+        if shared_state.recent_failures(key, 600) >= 3 or shared_state.recent_failures(day_key, 86400) >= 10:
             raise HTTPException(status_code=429, detail="Too many requests from this computer; wait a few minutes and try again")
+        if shared_state.recent_failures(all_key, 3600) >= per_hour():
+            LOG.warning("Account requests: %d in the last hour from everyone, new ones refused for now", per_hour())
+            raise HTTPException(status_code=429, detail="Many account requests are coming in right now; try again in an hour or ask "
+                                                        "your administrator directly")
         payload = await json_body(request)
+        nonce = check_form_token(payload.get("form"))
+        form_key = f"account-form:{nonce}"
+        if shared_state.recent_failures(form_key, token_hours * 3600):
+            raise HTTPException(status_code=400, detail="This form was sent already: reload the page to send another request")
+        if str(payload.get("website") or "").strip():               # the hidden field: only a bot fills it
+            for counted in ((key, 600), (day_key, 86400), (all_key, 3600), (form_key, token_hours * 3600)):
+                shared_state.record_failure(*counted)
+            LOG.warning("Account request from %s dropped: the hidden field was filled (a bot)", client)
+            ctx.audit_event(request, "user.requestDropped", "?", {"reason": "bot"}, actor="?", actor_type="anonymous")
+            return {"message": sent_message}
         username = str(payload.get("username", "")).strip()
         if not USERNAME_PATTERN.fullmatch(username):
             raise HTTPException(status_code=422, detail={"field": "username", "message": "Username: 2-64 letters, numbers, dot, @, _ or -"})
@@ -353,13 +435,23 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         if not isinstance(wanted, list) or not wanted or any(right not in requestable for right in wanted):
             raise HTTPException(status_code=422, detail={"field": "rights", "message": "Choose at least one part you need"})
         password = valid_password(payload.get("password"))
-        shared_state.record_failure(key, 600)                       # every request counts for the computer
+        for counted in ((key, 600), (day_key, 86400), (all_key, 3600), (form_key, token_hours * 3600)):   # every request counts;
+            # the form token is used up only now, so a field error can be fixed and sent again with the same form
+            shared_state.record_failure(*counted)
         items = load_requests()
         if sum(1 for item in items if item.get("status") == "waiting") >= waiting_limit:
             raise HTTPException(status_code=429, detail="Many requests are waiting already; ask your administrator directly")
-        for item in items:                                          # a newer request for the same name replaces the older one
-            if item.get("status") == "waiting" and str(item.get("username", "")).casefold() == username.casefold():
-                item["status"] = "replaced"
+        person, recent = same_email(contact["email"]), time.time() - 86400
+        for item in items:                                          # the same details again: keep the first, store nothing
+            mine = same_email(str(item.get("email") or "")) == person or str(item.get("username", "")).casefold() == username.casefold()
+            if not mine:
+                continue
+            if item.get("status") == "waiting" or (item.get("status") == "rejected" and _stamp(item.get("decidedAt")) > recent):
+                LOG.info("Account request for %s not stored again: request %s (%s) has the same e-mail or username",
+                         username, item.get("requestId"), item.get("status"))
+                ctx.audit_event(request, "user.requestRepeated", username, {"first": item.get("requestId"), "status": item.get("status")},
+                                actor=username, actor_type="anonymous")
+                return {"message": sent_message}
         salt, digest = _hash_password(password)
         note = " ".join(str(payload.get("note") or "").split())[:500]
         items.append({"requestId": secrets.token_hex(8), "username": username, **contact, "note": note,
@@ -367,11 +459,14 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
                       "iterations": PASSWORD_ITERATIONS, "status": "waiting", "requestedAt": now_iso(), "clientIp": client[:64]})
         save_requests(items)
         ctx.audit_event(request, "user.requested", username, {"rights": sorted(set(wanted))}, actor=username, actor_type="anonymous")
-        recovery._send(recovery.admin_addresses(), f"Account requested: {username}",     # noqa: SLF001 - same background sending
-                       f"{contact.get('fullName')} asked for the account {username} ({', '.join(RIGHT_LABELS[r] for r in wanted)}).\n\n"
-                       "Approve or reject it in Admin → Users → Account requests.")
-        return {"message": "Request sent. An administrator will look at it; once approved you sign in with the username and "
-                           "password you chose here."}
+        if not shared_state.recent_failures("account-request:mail", 600):     # one e-mail per 10 minutes at most
+            shared_state.record_failure("account-request:mail", 600)
+            waiting = sum(1 for item in items if item.get("status") == "waiting")
+            recovery._send(recovery.admin_addresses(), f"Account requested: {username}",     # noqa: SLF001 - same background sending
+                           f"{contact.get('fullName')} asked for the account {username} ({', '.join(RIGHT_LABELS[r] for r in wanted)}).\n"
+                           f"{waiting} request{'s' if waiting != 1 else ''} waiting now.\n\n"
+                           "Approve or reject them in Admin → Users → Account requests.")
+        return {"message": sent_message}
 
     @app.get("/api/admin/account-requests")
     def account_requests_list(request: Request) -> dict[str, Any]:

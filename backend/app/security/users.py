@@ -158,8 +158,10 @@ def session_lifetime_seconds() -> int:
     return int(max(0.25, min(hours, 24 * 30)) * 3600)
 
 
-def make_session_cookie(username: str, version: int) -> str:
-    body = {"u": username, "v": version, "exp": int(time.time()) + session_lifetime_seconds(), "n": secrets.token_hex(8)}
+def make_session_cookie(username: str, version: int, nonce: str = "", seconds: int = 0) -> str:
+    """The ACCESS token (security/tokens.py): short-lived; `nonce` is the session id, kept when it is refreshed."""
+    from backend.app.security.tokens import access_lifetime_seconds  # noqa: PLC0415
+    body = {"u": username, "v": version, "exp": int(time.time()) + (seconds or access_lifetime_seconds()), "n": nonce or secrets.token_hex(8)}
     encoded = base64.urlsafe_b64encode(json.dumps(body, separators=(",", ":")).encode("utf-8")).decode("ascii").rstrip("=")
     signature = hmac.new(_session_secret(), encoded.encode("ascii"), hashlib.sha256).hexdigest()
     return f"{encoded}.{signature}"

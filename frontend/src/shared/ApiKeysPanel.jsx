@@ -158,7 +158,7 @@ export default function ApiKeysPanel({ mine = false, me = '', notify = () => {} 
   useEffect(() => {
     if (!admin) return;
     call('/api/admin/users').then((answer) => setUsers((answer.users || []).filter((user) => !user.disabled)
-      .map((user) => ({ username: user.username, fullName: user.fullName, rights: user.superAdmin ? ['admin', 'designer', 'query', 'views', 'ai', 'server', 'analytics', 'python', 'pipelines', 'runner'] : user.rights || [] }))
+      .map((user) => ({ username: user.username, fullName: user.fullName, rights: user.superAdmin ? ['admin', 'designer', 'query', 'views', 'edit', 'ai', 'server', 'analytics', 'python', 'pipelines', 'runner'] : user.rights || [] }))
       .sort((a, b) => a.username.localeCompare(b.username)))).catch(() => setUsers([]));
   }, [admin]);
   const say = (text, kind = 'ok') => { setMessage({ kind, text }); notify(text, kind === 'error' ? 'error' : undefined); };

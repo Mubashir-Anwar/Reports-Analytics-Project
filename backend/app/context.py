@@ -1,6 +1,7 @@
 """Shared service state and helpers (formerly the top of make_app())."""
 from __future__ import annotations
 
+import logging
 import os
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
@@ -76,6 +77,17 @@ def create_context() -> SimpleNamespace:
         cluster.add_stats("reports", ctx.run_gate.stats)          # what this instance reports in its heartbeat
         cluster.add_stats("downloads", DELIVERIES.stats)
         cluster.add_stats("jobs", ctx.job_runner.queue_stats)
+        from backend.app import overload  # noqa: PLC0415
+        cluster.add_stats("load", overload.stats)              # memory and heavy requests (load shedding)
+        try:
+            plan = overload.budget()
+            LOG.log(logging.INFO if plan["fits"] else logging.WARNING,
+                    "Memory plan: limit %d MB, budget %d MB, planned %d MB (%d CPUs; analytics %d queries + %d imports of %d MB; "
+                    "%d reports of %d MB); busy above %d%%", plan["limit"] >> 20, plan["budget"] >> 20, plan["planned"] >> 20,
+                    plan["cpus"], plan["analyticsQueriesAtOnce"], plan["analyticsImportsAtOnce"], plan["analyticsMemoryPerQuery"] >> 20,
+                    plan["reportsAtOnce"], plan["reportMemory"] >> 20, plan["shedPercent"])
+        except Exception:  # noqa: BLE001 - the plan is information only
+            LOG.exception("The memory plan could not be worked out")
         try:
             alone = not cluster.others_alive()
         except Exception:  # noqa: BLE001 - the system database may be down at start

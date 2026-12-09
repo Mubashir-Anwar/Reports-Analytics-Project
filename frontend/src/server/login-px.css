@@ -101,3 +101,6 @@
 .request-account .right-chip input { margin: 0; accent-color: var(--accent); }
 .request-account textarea { resize: vertical; }
 @media (max-width: 560px) { .request-account .two-col { grid-template-columns: 1fr; } }
+
+/* "Request an account": the field only bots fill (off screen, not display:none, which some bots skip) */
+.hp-field { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }

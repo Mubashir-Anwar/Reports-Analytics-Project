@@ -68,6 +68,8 @@ DOCS = [
     ("docs/ANALYTICS_BENCHMARK.md", "Analytics benchmark", "Measured speed by dataset size, many people at once, data freshness"),
     ("docs/LOOK_AND_SHORTCUTS.md", "Look and shortcuts", "The look of the pages and every keyboard shortcut"),
     ("docs/TABS_FULLSCREEN_BULK_USERS.md", "Tabs, full screen, bulk users", "Closing tabs, full-screen dashboards, many users at once"),
+    ("docs/ARCHITECTURE_LOAD_AND_TOKENS.md", "Tokens, data and server load",
+     "Access and refresh tokens, where data is kept, and how the server keeps standing under load (with a crash test)"),
 ]
 
 INK, MUTED, LINE, SOFT, ACCENT, CODE_BG = (colors.HexColor(c) for c in ("#0f1b2d", "#5b6577", "#d5dbe5", "#f1f4f9", "#4f46e5", "#f4f6fa"))

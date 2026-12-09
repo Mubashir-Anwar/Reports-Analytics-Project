@@ -66,6 +66,10 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         except Exception as exc:  # noqa: BLE001 - any storage failure means "not ready"
             return JSONResponse({"status": "not_ready", **({"storage": "unavailable", "detail": type(exc).__name__} if may_see_details(request) else {})},
                                 status_code=503)
+        from backend.app import overload  # noqa: PLC0415
+        if not overload.ready():            # nearly out of memory: send new people elsewhere until it recovers
+            return JSONResponse({"status": "busy", **({"memory": overload.memory()} if may_see_details(request) else {})},
+                                status_code=503)
         runner = ctx.job_runner
         if not may_see_details(request):
             return JSONResponse({"status": "ready"})

@@ -1,10 +1,13 @@
 """The Query workspace (/query): look inside a data adapter and try queries, read-only.
 
 MongoDB: the collections, their documents (filter / projection / sort, page by page), an aggregation run stage by
-stage (Studio 3T style: the output after any stage), and the fields found in a sample of documents.
+stage (the input and the output of any stage), and the fields found in a sample of documents.
 SQL: the schema (tables, views, columns, primary and foreign keys) and one read-only SELECT with its rows.
 
-The same safety as reports: nothing here writes ($out / $merge / JavaScript are refused; SQL must be one read-only
+The one write besides views: mongo_set_field changes one top-level field of one document (the "Edit data" right,
+checked by the router, and only if the field still holds the value that was read).
+
+The same safety as reports: queries never write ($out / $merge / JavaScript are refused; SQL must be one read-only
 statement and runs in a read-only transaction that is rolled back), every call has a time limit and a row limit.
 """
 from __future__ import annotations
@@ -45,6 +48,33 @@ def parse_shell(text: str, what: str, default: Any) -> Any:
         raise ValueError(f"{what[:1].upper()}{what[1:]}: {exc}") from None
     mq._validate_read_only_pipeline(value)
     return value
+
+
+def max_result_bytes() -> int:
+    """REPORTING_QUERY_MAX_MB (default 16): one answer of the Query workspace stops collecting documents above this.
+    500 documents of 16 MB each would otherwise be 8 GB in the server's memory for one click."""
+    import os  # noqa: PLC0415
+    try:
+        return max(1, min(int(os.getenv("REPORTING_QUERY_MAX_MB", "16")), 1024)) * 1024 * 1024
+    except ValueError:
+        return 16 * 1024 * 1024
+
+
+def collect(cursor: Any, limit: int) -> tuple[list[Any], bool]:
+    """Up to `limit` documents, stopping early at max_result_bytes(). Returns (documents, cut short by size)."""
+    from bson import encode  # noqa: PLC0415
+    budget, used, docs = max_result_bytes(), 0, []
+    for doc in cursor:
+        used += len(encode(doc)) if isinstance(doc, dict) else 64
+        if docs and used > budget:
+            close = getattr(cursor, "close", None)
+            if close:
+                close()
+            return docs, True
+        docs.append(doc)
+        if len(docs) >= limit:
+            break
+    return docs, False
 
 
 def _limit(value: Any, default: int, top: int) -> int:
@@ -91,7 +121,7 @@ def mongo_find(db: Any, collection: str, payload: dict[str, Any], max_time_ms: i
     cursor = db[collection].find(filter_, projection or None, max_time_ms=max_time_ms).skip(skip).limit(limit)
     if sort:
         cursor = cursor.sort(list(sort.items()))
-    docs = list(cursor)
+    docs, cut = collect(cursor, limit)
     ms = round((time.perf_counter() - started) * 1000)
     total = None
     if payload.get("count", True):
@@ -99,7 +129,9 @@ def mongo_find(db: Any, collection: str, payload: dict[str, Any], max_time_ms: i
             total = db[collection].count_documents(filter_, maxTimeMS=min(max_time_ms, 8000))
         except Exception:  # noqa: BLE001 - too slow to count: the page still shows
             total = None
-    return {"documents": to_json(docs), "total": total, "skip": skip, "limit": limit, "ms": ms}
+    return {"documents": to_json(docs), "total": total, "skip": skip, "limit": limit, "ms": ms,
+            **({"cut": f"Only the first {len(docs)} documents: together they pass {max_result_bytes() // 1048576} MB. "
+                       "Choose fewer fields (projection) or fewer documents"} if cut else {})}
 
 
 def mongo_pipeline(stages: Any) -> list[dict[str, Any]]:
@@ -129,9 +161,12 @@ def mongo_aggregate(db: Any, collection: str, payload: dict[str, Any], max_time_
     pipeline = mongo_pipeline(payload.get("stages", payload.get("pipeline", [])))
     limit = _limit(payload.get("limit"), 50, MAX_DOCS)
     started = time.perf_counter()
-    docs = list(db[collection].aggregate(pipeline + [{"$limit": limit + 1}], maxTimeMS=max_time_ms, allowDiskUse=False))
+    docs, cut = collect(db[collection].aggregate(pipeline + [{"$limit": limit + 1}], maxTimeMS=max_time_ms, allowDiskUse=False),
+                        limit + 1)
     ms = round((time.perf_counter() - started) * 1000)
-    return {"documents": to_json(docs[:limit]), "more": len(docs) > limit, "stageCount": len(pipeline), "ms": ms}
+    return {"documents": to_json(docs[:limit]), "more": len(docs) > limit or cut, "stageCount": len(pipeline), "ms": ms,
+            **({"cut": f"Only the first {len(docs)} documents: together they pass {max_result_bytes() // 1048576} MB. "
+                       "Add a $project stage or lower the limit"} if cut else {})}
 
 
 def _walk(value: Any, path: str, found: dict[str, dict[str, Any]], depth: int = 0) -> None:
@@ -250,3 +285,47 @@ def _cell(value: Any) -> Any:
     if hasattr(value, "isoformat"):
         return value.isoformat()
     return str(value)
+
+
+# ------------------------------------------------------------------ one edited cell (the "Edit data" right)
+FIELD_NAME = re.compile(r"^[^$.\x00][^.\x00]{0,199}$")
+MISSING = object()
+
+
+def _from_extended(value: Any) -> Any:
+    """Extended JSON as the grid has it ({"$oid": …}, {"$date": …}) → the BSON value."""
+    return json_util.loads(json.dumps(value))
+
+
+def edited_value(raw: Any, kind: str) -> Any:
+    """What was typed in a cell: text stays text; anything else is a Mongo Shell literal (5, true, null, ISODate("…"))."""
+    if kind == "string":
+        return str(raw if raw is not None else "")[:200_000]
+    if kind == "null":
+        return None
+    value = parse_shell(str(raw if raw is not None else ""), "value", MISSING)
+    if value is MISSING:
+        raise ValueError("Type a value (or null)")
+    return value
+
+
+def mongo_set_field(db: Any, collection: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """Set one top-level field of one document, found by _id, only if the field still holds the value that was read."""
+    field = str(payload.get("field") or "")
+    if not FIELD_NAME.match(field) or field == "_id":
+        raise ValueError("Only a top-level field other than _id can be changed here")
+    if "id" not in payload or payload.get("id") is None:
+        raise ValueError("This document has no _id: show the _id (projection) to change it")
+    doc_id = _from_extended(payload["id"])
+    value = edited_value(payload.get("value"), str(payload.get("kind") or "json"))
+    match: dict[str, Any] = {"_id": doc_id}
+    if payload.get("hadField", True):
+        match[field] = _from_extended(payload.get("old"))
+    else:
+        match[field] = {"$exists": False}
+    done = db[collection].update_one(match, {"$set": {field: value}})
+    if done.matched_count != 1:
+        if db[collection].count_documents({"_id": doc_id}, limit=1) == 0:
+            raise ValueError("That document is not there any more")
+        raise ValueError(f"{field} was changed by someone else since it was read: Find again, then change it")
+    return {"changed": done.modified_count == 1, "field": field, "value": to_json(value)}

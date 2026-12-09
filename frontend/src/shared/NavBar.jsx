@@ -2,6 +2,7 @@
 // the page's own buttons, theme and the account menu.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import '../../../ui/brand/navbar.css';
+import { api } from '../api.js';
 import { useBrand } from './brand.js';
 import { signOut, useMe } from './session.js';
 import AccountDialog from './AccountDialog.jsx';
@@ -81,6 +82,47 @@ export function DayNight() {
   );
 }
 
+const PART_RIGHTS = ['designer', 'server', 'query', 'analytics', 'admin'];   // the five parts; other rights are extras
+const REQUESTS_EVERY = 120000;   // ms: how often an admin's menu asks for new account requests
+
+function ago(when) {
+  const t = Date.parse(when || '');
+  if (!t) return '';
+  const minutes = Math.round((Date.now() - t) / 60000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  return hours < 24 ? `${hours} h ago` : `${Math.round(hours / 24)} d ago`;
+}
+
+/** Account requests waiting for an administrator (the sign-in page's "Request an account"): asked when the page
+ * opens, every two minutes and each time the menu opens. Nothing for an account without the admin right. */
+function useWaitingRequests(isAdmin, open) {
+  const [data, setData] = useState({ waiting: [], labels: {} });
+  const load = useCallback(() => {
+    if (!isAdmin || document.hidden) return;
+    api.accountRequests().then((answer) => setData({
+      waiting: (answer.requests || []).filter((item) => item.status === 'waiting'),
+      labels: Object.fromEntries((answer.rights || []).map((item) => [item.id, item.label])),
+    })).catch(() => { /* the menu works without it */ });
+  }, [isAdmin]);
+  useEffect(() => {
+    if (!isAdmin) return undefined;
+    load();
+    const timer = setInterval(load, REQUESTS_EVERY);
+    return () => clearInterval(timer);
+  }, [isAdmin, load]);
+  useEffect(() => { if (open) load(); }, [open, load]);
+  return data;
+}
+
+/** Opens Admin → Users & rights → Requests (the tab remembers its section in this browser). */
+function openRequests() {
+  try { localStorage.setItem('admin-users-section', 'requests'); } catch { /* private mode */ }
+  if (location.pathname === '/admin' && location.hash === '#users') location.reload();
+  else location.assign('/admin#users');
+}
+
 const initials = (name = '') => name.split(/[\s._-]+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || '?';
 
 function UserMenu({ me }) {
@@ -103,8 +145,10 @@ function UserMenu({ me }) {
     try { must = sessionStorage.getItem('must-change-password') === '1'; sessionStorage.removeItem('must-change-password'); } catch { /* private mode */ }
     if (must) setAccount('forced');
   }, []);
+  const requests = useWaitingRequests(Boolean(me?.rights?.includes('admin')), open);
   if (!me) return null;
   const isAdmin = me.rights?.includes('admin');
+  const parts = (me.rights || []).filter((right) => PART_RIGHTS.includes(right)).length;
   // a super admin with few or no recovery codes left: a lost password would need the server command
   const codesLow = me.superAdmin && typeof me.recoveryCodesLeft === 'number' && me.recoveryCodesLeft <= 3;
   return (
@@ -113,13 +157,29 @@ function UserMenu({ me }) {
         <span className="fx-avatar" aria-hidden="true">{initials(me.username)}</span>
         <span className="fx-user-name">{me.username}</span><span className="fx-caret" aria-hidden="true">▾</span>
         {codesLow && <span className="fx-dot" title="Recovery codes: few or none left" />}
+        {requests.waiting.length > 0 && <span className="fx-req-count" title={`${requests.waiting.length} account request${requests.waiting.length === 1 ? '' : 's'} waiting`}>{requests.waiting.length}</span>}
       </button>
       {open && (
         <div className="fx-menu" role="menu">
           <div className="fx-menu-head">
             <span className="fx-avatar" aria-hidden="true">{initials(me.username)}</span>
-            <div><b>{me.username}</b><small>{(me.rights || []).length} of 5 parts</small><br /><span className="fx-badge">{me.superAdmin ? 'Super admin' : isAdmin ? 'Admin' : me.role === 'designer' ? 'Designer' : 'User'}</span></div>
+            <div><b>{me.username}</b><small>{parts} of 5 parts</small><br /><span className="fx-badge">{me.superAdmin ? 'Super admin' : isAdmin ? 'Admin' : me.role === 'designer' ? 'Designer' : 'User'}</span></div>
           </div>
+          {requests.waiting.length > 0 && (
+            <div className="fx-reqs" role="group" aria-label="Account requests waiting">
+              <p className="fx-reqs-head"><b>Account requests</b><span>{requests.waiting.length} waiting</span></p>
+              {requests.waiting.slice(0, 3).map((item) => (
+                <div key={item.requestId} className="fx-req">
+                  <b>{item.fullName || item.username}</b> <small>@{item.username}{item.taken ? ' · name already taken' : ''}</small>
+                  <small>{[item.email, item.phone].filter(Boolean).join(' · ')}</small>
+                  <small>Wants: {(item.rights || []).map((right) => requests.labels[right] || right).join(', ') || 'no parts'} · {ago(item.requestedAt)}</small>
+                  {item.note && <small className="fx-req-note">“{item.note}”</small>}
+                </div>
+              ))}
+              {requests.waiting.length > 3 && <small className="fx-req-more">and {requests.waiting.length - 3} more</small>}
+              <button type="button" role="menuitem" className="fx-reqs-open" title="Admin → Users &amp; rights → Requests" onClick={() => { setOpen(false); openRequests(); }}>Review and approve →</button>
+            </div>
+          )}
           {codesLow && <button type="button" role="menuitem" className="fx-warn" onClick={() => { setOpen(false); setAccount('open'); }}><Icon name="key" />{me.recoveryCodesLeft === 0 ? 'Make your recovery codes' : `Only ${me.recoveryCodesLeft} recovery code${me.recoveryCodesLeft === 1 ? '' : 's'} left`}</button>}
           <button type="button" role="menuitem" onClick={() => { setOpen(false); setAccount('open'); }}><Icon name="key" />My account and password</button>
           <button type="button" role="menuitem" onClick={() => { setOpen(false); setMyKeys(true); }}><Icon name="api" />My API keys</button>
