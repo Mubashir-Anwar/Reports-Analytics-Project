@@ -43,13 +43,18 @@ class Settings:
             allow_disk_use=os.getenv("REPORT_ALLOW_DISK_USE", "false").lower() == "true",
             audit_to_mongodb=os.getenv("AUDIT_TO_MONGODB", "false").lower() == "true",
             audit_required=os.getenv("AUDIT_REQUIRED", "false").lower() == "true",
-            max_concurrent=_int("REPORT_MAX_CONCURRENT", max(2, min(8, os.cpu_count() or 2)), 1, 256),
+            max_concurrent=_int("REPORT_MAX_CONCURRENT", max(2, min(8, _cpus())), 1, 256),
             max_per_caller=_int("REPORT_MAX_PER_CALLER", 2, 1, 64),
             queue_wait_seconds=_int("REPORT_QUEUE_WAIT_SECONDS", 15, 0, 300),
             export_max_rows=_int("REPORT_EXPORT_MAX_ROWS", 1_000_000, 1000, 50_000_000),
             export_max_time_ms=_int("REPORT_EXPORT_MAX_TIME_MS", 600_000, 10_000, 86_400_000),
         )
 
+
+
+def _cpus() -> int:
+    from backend.app.overload import effective_cpus  # noqa: PLC0415
+    return effective_cpus()
 
 def _int(name: str, default: int, low: int, high: int) -> int:
     """A whole-number setting kept between low and high; a wrong value falls back to the default (and is logged)."""

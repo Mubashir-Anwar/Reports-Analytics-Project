@@ -8,7 +8,8 @@ const RIGHT_HELP = {
   admin: 'Users, API keys, data sources, logs',
   designer: 'Build, preview and publish reports',
   query: 'Query workspace: browse data sources and try MongoDB / SQL queries (read-only)',
-  views: 'Create views: Query may add a view (a saved query) to a database. The only write Query makes; needs Query too',
+  views: 'Create views: Query may add a view (a saved query) to a database. Needs Query too',
+  edit: 'Edit data: Query may change a field of a MongoDB document from the result grid (recorded in the audit trail). Needs Query too',
   ai: 'Ask AI: the assistant answers with what this person may see (their reports, data sources and rights)',
   server: 'Report Server: folders, run, schedules (folder permissions apply)',
   analytics: 'Dashboards and models',
@@ -16,7 +17,7 @@ const RIGHT_HELP = {
   python: 'Python scripts in Analytics: clean and model data with pandas, scikit-learn, scipy (needs Analytics too)',
   runner: 'Running reports by URL (/generate, /reports, collections)',
 };
-const DEFAULT_RIGHTS = [{ id: 'admin', label: 'Admin' }, { id: 'designer', label: 'Designer' }, { id: 'query', label: 'Query' }, { id: 'views', label: 'Create views' }, { id: 'ai', label: 'Ask AI' }, { id: 'server', label: 'Report Server' },
+const DEFAULT_RIGHTS = [{ id: 'admin', label: 'Admin' }, { id: 'designer', label: 'Designer' }, { id: 'query', label: 'Query' }, { id: 'views', label: 'Create views' }, { id: 'edit', label: 'Edit data' }, { id: 'ai', label: 'Ask AI' }, { id: 'server', label: 'Report Server' },
   { id: 'analytics', label: 'Analytics' }, { id: 'python', label: 'Python scripts' }, { id: 'pipelines', label: 'Pipelines (ETL)' }, { id: 'runner', label: 'Run reports by URL' }];
 const LEVEL_LABEL = { none: 'None', run: 'Run', manage: 'Manage' };
 const EMPTY_FORM = { username: '', fullName: '', email: '', phone: '', password: '', rights: ['runner'], superAdmin: false };

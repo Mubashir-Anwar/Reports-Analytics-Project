@@ -58,7 +58,14 @@ def query_timeout_seconds() -> int:
 
 
 def memory_limit() -> str:
+    """DuckDB memory per query (above it, it spills to disk). Not set by an administrator: 1GB, lowered in a small
+    container so two queries and the imports fit in the memory budget next to the reports (overload.py)."""
     from backend.app import limits  # noqa: PLC0415
+    if "ANALYTICS_MEMORY_LIMIT" not in limits.saved() and not os.getenv("ANALYTICS_MEMORY_LIMIT", "").strip():
+        from backend.app import overload  # noqa: PLC0415
+        room = overload.budget_bytes() - int(limits.value("REPORT_MAX_CONCURRENT")) * overload.report_memory_bytes()
+        megabytes = max(128, min(1024, room // (2 + refresh_workers()) >> 20))
+        return "1GB" if megabytes >= 1024 else f"{megabytes}MB"
     raw = str(limits.value("ANALYTICS_MEMORY_LIMIT")).strip().upper().replace(" ", "")
     if raw and re.fullmatch(r"\d{1,6}(KB|MB|GB|TB)", raw):
         return raw
@@ -72,8 +79,18 @@ def threads() -> int:
 
 
 def queries_at_once() -> int:
-    """Dashboard queries running at the same time in one instance (default: the CPUs / ANALYTICS_THREADS, at least 2)."""
-    return _int("ANALYTICS_QUERIES_AT_ONCE", max(2, (os.cpu_count() or 2) // threads()), 1, 256)
+    """Dashboard queries running at the same time in one instance.
+
+    Default: the CPUs this container may use / ANALYTICS_THREADS (at least 2), then lowered until that many queries of
+    ANALYTICS_MEMORY_LIMIT fit in the memory budget next to the imports and reports (overload.py). Before, a pod on a
+    32-CPU node allowed 16 queries of 1 GB in an 8 GB pod: a busy dashboard could get the pod killed."""
+    if os.getenv("ANALYTICS_QUERIES_AT_ONCE", "").strip():
+        return _int("ANALYTICS_QUERIES_AT_ONCE", 2, 1, 256)
+    from backend.app import limits, overload  # noqa: PLC0415
+    by_cpu = max(2, overload.effective_cpus() // threads())
+    fitting = overload.analytics_queries_fitting(overload.to_bytes(memory_limit()), refresh_workers(),
+                                                 int(limits.value("REPORT_MAX_CONCURRENT")))
+    return max(1, min(by_cpu, fitting))
 
 
 def refresh_workers() -> int:

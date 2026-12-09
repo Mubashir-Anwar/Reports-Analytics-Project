@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { request } from '../api.js';
 
-const RIGHTS = [['admin', 'Admin'], ['designer', 'Designer'], ['query', 'Query'], ['views', 'Create views'], ['ai', 'Ask AI'],
+const RIGHTS = [['admin', 'Admin'], ['designer', 'Designer'], ['query', 'Query'], ['views', 'Create views'], ['edit', 'Edit data'], ['ai', 'Ask AI'],
   ['server', 'Report Server'], ['analytics', 'Analytics'], ['python', 'Python'], ['pipelines', 'Pipelines'], ['runner', 'Run reports']];
 const RIGHT_NAME = Object.fromEntries(RIGHTS);
 const STYLE_HELP = {

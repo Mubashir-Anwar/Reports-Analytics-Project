@@ -117,6 +117,14 @@ start. Open your address, sign in with the setup admin the last command printed,
 - **Memory:** each web and worker pod asks for 2 GiB and may use up to 8 GiB (Analytics queries on big datasets).
   Raise or lower `resources` in the two files to match your datasets.
 
+### Memory, and why a pod is not killed under load
+
+Give every web and worker container a memory limit (`resources.limits.memory`); keep `requests.memory` close to it.
+The service reads the pod's CPU quota and memory limit from its cgroup, plans analytics queries, imports and reports
+to fit in 70% of the limit, answers new heavy work "busy" (503 + Retry-After) above 85%, and takes itself out of the
+Service through `/ready` above 95% until it recovers. Details, settings and a measured crash test:
+docs/ARCHITECTURE_LOAD_AND_TOKENS.md.
+
 ## Upgrades
 
 1. Build and push the new image with a new tag, and set it in `kustomization.yaml`.

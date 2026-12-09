@@ -11,9 +11,11 @@
     POST /api/query/model/datasets      {}                                               -> the datasets and relationships one may see
     POST /api/query/sql/view            {connectionId, schema, name, sql}                -> CREATE VIEW in that database
     POST /api/query/mongo/view          {connectionId, collection, name, stages}         -> db.createView in that database
+    POST /api/query/mongo/set           {connectionId, collection, id, field, old, hadField, value, kind} -> one field changed
 
-Creating a view is the one action here that writes to a database: it needs the Query and the "Create views" rights
-(services/views.py says what is checked), and it is recorded in the audit trail.
+Two actions here write to a database, and both are recorded in the audit trail: creating a view needs the Query and
+the "Create views" rights (services/views.py says what is checked); changing one field of one MongoDB document (a cell
+of the result grid) needs the Query and the "Edit data" rights, and happens only if the field still holds what was read.
 
 The Analytics model (connectionId "analytics-model") is one more SQL source: its tables are the Analytics datasets
 the user may see, so one query can join data from several data adapters (analytics/report_source.py).
@@ -205,3 +207,18 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         ctx.audit_event(request, "query.view.created", f"{connection_id}:{made['name']}",
                         {"connectionId": connection_id, "viewOn": collection, "stages": made["stages"]})
         return {**made, "connectionId": connection_id}
+
+    # ------------------------------------------------------------------ one edited cell (writes to the database)
+    @app.post("/api/query/mongo/set")
+    async def query_mongo_set(request: Request) -> dict[str, Any]:
+        require_admin(request, "query")
+        session = getattr(request.state, "session", None)
+        if session is not None and not ({"edit", "admin"} & set(session.get("rights") or ())):
+            raise HTTPException(status_code=403, detail="Changing data needs the Edit data right (ask an administrator)")
+        db, collection, payload = await mongo(request)
+        connection_id = str(payload.get("connectionId") or "").strip()
+        done = await call(lambda: explorer.mongo_set_field(db, collection, payload))
+        ctx.audit_event(request, "query.data.changed", f"{connection_id}:{collection}",
+                        {"connectionId": connection_id, "collection": collection, "id": payload.get("id"), "field": done["field"],
+                         "old": str(payload.get("old"))[:500], "new": str(done["value"])[:500]})
+        return done

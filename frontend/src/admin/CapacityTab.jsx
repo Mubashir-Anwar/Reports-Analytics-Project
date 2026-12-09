@@ -57,7 +57,7 @@ export default function CapacityTab({ notify }) {
         <div className="card-head"><div><p className="eyebrow">Instances</p><h2>From their heartbeats</h2></div></div>
         <div className="table-wrap">
           <table className="data">
-            <thead><tr><th>Instance</th><th>Role</th><th>Last seen</th><th>Reports</th><th>Background</th><th>Downloads</th><th>Memory</th><th>Export folder</th><th>Version</th></tr></thead>
+            <thead><tr><th>Instance</th><th>Role</th><th>Last seen</th><th>Reports</th><th>Background</th><th>Downloads</th><th>Memory</th><th>Turned away (busy)</th><th>Export folder</th><th>Version</th></tr></thead>
             <tbody>
               {data.instances.map((item) => (
                 <tr key={item.instanceId} className={item.alive ? '' : 'cap-gone'}>
@@ -67,7 +67,16 @@ export default function CapacityTab({ notify }) {
                   <td>{item.role === 'worker' ? '—' : `${item.reports.running} / ${item.reports.limit}`}{item.reports.waiting > 0 && <small className="muted"> · {item.reports.waiting} waiting</small>}</td>
                   <td>{item.role === 'web' ? '—' : `${item.jobs.busy} / ${item.jobs.workers}`}</td>
                   <td>{item.downloads.making}</td>
-                  <td>{item.memoryMb ? `${item.memoryMb} MB` : '—'}</td>
+                  <td>
+                    {item.memoryMb ? `${item.memoryMb} MB` : '—'}
+                    {item.load?.percent != null && item.load.limitMb > 0 && (
+                      <><br /><small className="muted">{item.load.percent}% of {item.load.limitMb.toLocaleString()} MB</small>
+                        <Meter used={Math.round(item.load.percent)} total={100} label={`Memory % of ${item.load.limitMb} MB`} /></>
+                    )}
+                  </td>
+                  <td title="New heavy requests answered 503 busy since this instance started (memory or too many at once)">
+                    {item.load ? item.load.busy : '—'}{item.load?.heavy > 0 && <small className="muted"> · {item.load.heavy} heavy now</small>}
+                  </td>
                   <td>{item.sharesExportFolder === null ? '—' : item.sharesExportFolder ? <span className="status-chip ok">shared</span> : <span className="status-chip warn">not shared</span>}</td>
                   <td>{item.version}</td>
                 </tr>

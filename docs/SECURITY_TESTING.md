@@ -113,3 +113,20 @@ python tools/flan_scan.py --i-own-these-hosts reports.example.com 203.0.113.10
 - Behind a Cloudflare Tunnel, the origin's public address should show no open port at all.
 
 Not run here: this PC has no Docker. Run it from the deploy machine, or from a machine outside its network.
+
+## "Request an account": bots and repeats
+
+The sign-in page lets anyone ask for an account, so a script could send it thousands of times. What stops that:
+
+| Protection | What it does |
+|---|---|
+| Form token | The page gets a signed token when it opens the form. A request without one, with a made-up one, or with one older than 2 hours is refused. Each token works for one request only. |
+| Not too fast | A form sent less than `REPORTING_ACCOUNT_REQUEST_MIN_SECONDS` (4) after it opened is refused; people need time to fill seven fields. |
+| Hidden field | A field people never see. A bot that fills every field gets the normal answer, but nothing is stored or e-mailed (audit: `user.requestDropped`). |
+| Per computer | 3 requests in 10 minutes and 10 a day. |
+| Everyone together | `REPORTING_ACCOUNT_REQUESTS_PER_HOUR` (30) an hour, for a bot that uses many addresses; 200 waiting at most. |
+| Same details | A request with the same e-mail (`sana+x@` and `s.a.n.a@` count as `sana@`) or the same username while one waits, or within a day of a rejection, is not stored again (audit: `user.requestRepeated`). |
+| E-mail to admins | At most one every 10 minutes, with the number waiting. |
+
+Every answer that is not a field error is the same text, so a bot cannot tell what was kept. Tests: `tests/test_account_requests.py`.
+

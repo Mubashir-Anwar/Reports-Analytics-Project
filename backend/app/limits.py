@@ -35,7 +35,8 @@ class Limit:
 
 
 def _cpu_default() -> int:
-    return max(2, min(8, os.cpu_count() or 2))
+    from backend.app.overload import effective_cpus  # noqa: PLC0415 - the container's CPUs, not the whole machine's
+    return max(2, min(8, effective_cpus()))
 
 
 LIMITS: tuple[Limit, ...] = (

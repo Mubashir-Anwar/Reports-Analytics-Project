@@ -284,3 +284,16 @@ a:hover > .fx-logo-px rect[style], .fx-logo-px:hover rect[style] { animation: fx
 @keyframes fx-mark-wave { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .fx-logo-px rect[style] { animation: none !important; } }
 .fx-brand .fx-logo.fx-logo-px, .brand-preview .fx-logo.fx-logo-px { background: none; padding: 0; border-radius: 0; box-shadow: 0 0 0 1px rgb(255 255 255 / .22); border-radius: 7px; }
+
+/* account requests waiting for an admin: a count on the avatar, the details in the menu (NavBar.jsx UserMenu) */
+.fx-req-count { position: absolute; top: -3px; right: -4px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 999px; display: grid; place-items: center;
+  background: #dc2626; color: #fff; font-size: 10.5px; font-weight: 700; line-height: 1; box-shadow: 0 0 0 2px var(--fx-bg, #0e1422); }
+.fx-menu .fx-reqs { margin: 2px 4px 6px; padding: 8px 10px; border: 1px solid color-mix(in srgb, #f59e0b 45%, var(--fx-menu-line)); border-radius: 10px;
+  background: color-mix(in srgb, #f59e0b 9%, transparent); display: grid; gap: 6px; }
+.fx-menu .fx-reqs-head { margin: 0; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 13px; }
+.fx-menu .fx-reqs-head span { color: #b45309; font-size: 12px; font-weight: 700; }
+.fx-menu .fx-req { display: grid; gap: 1px; padding-top: 6px; border-top: 1px dashed var(--fx-menu-line); font-size: 13px; overflow-wrap: anywhere; }
+.fx-menu .fx-req small { color: var(--fx-menu-muted); font-size: 11.5px; }
+.fx-menu .fx-req .fx-req-note { font-style: italic; }
+.fx-menu .fx-req-more { color: var(--fx-menu-muted); font-size: 11.5px; }
+.fx-menu .fx-reqs .fx-reqs-open { justify-content: center; padding: 6px 8px; border-radius: 8px; color: #b45309; font-weight: 700; font-size: 12.5px; }

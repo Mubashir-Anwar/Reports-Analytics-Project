@@ -215,7 +215,7 @@ function Home({ adapters, onOpen, onPick, onConnect }) {
           <p>Pick a data source below. MongoDB: browse documents or build an aggregation step by step. SQL: write a query, use the builder, or see the tables as a diagram.</p>
           <ul className="q-hero-facts">
             <li><b>{adapters.length}</b> data source{adapters.length === 1 ? '' : 's'}</li>
-            <li><b>0</b> writes · nothing is changed</li>
+            <li><b>0</b> writes · only Edit data may change a cell</li>
             <li><b>Ctrl+Enter</b> runs</li>
           </ul>
         </div>
@@ -241,7 +241,8 @@ function Home({ adapters, onOpen, onPick, onConnect }) {
 }
 
 export default function QueryApp() {
-  useShortcuts('Query', [['Ctrl + Enter', 'Run the query (the selected part, or all of it)'], ['Alt + W', 'Close this tab (asks first when it has changes)'],
+  useShortcuts('Query', [['Ctrl + Enter', 'Run: SQL (the selected part, or all of it), MongoDB Find, the output of a stage, or the whole pipeline'], ['Ctrl + Shift + Enter', 'Aggregate: run the input of a stage'], ['Ctrl + Alt + Enter', 'Aggregate: run the whole pipeline from any stage'],
+    ['Ctrl + C', 'Copy the picked cell (Ctrl + Shift + C: its row as JSON)'], ['Arrows', 'Move between cells'], ['F2 / Enter', 'Change the picked cell (MongoDB, Edit data right)'], ['Alt + W', 'Close this tab (asks first when it has changes)'],
     ['Alt + Shift + W', 'Close all tabs (asks first when some have changes)'], ['Middle click on a tab', 'Close it']]);
   const [adapters, setAdapters] = useState([]);
   const [loadError, setLoadError] = useState('');

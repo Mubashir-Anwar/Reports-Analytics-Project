@@ -23,6 +23,10 @@ REPORTING_DESIGNER_TOKEN=
 # Account requests from the sign-in page (an admin approves or rejects them in Admin → Users → Requests).
 # off = the page has no "Request an account" button and the request routes answer 404.
 REPORTING_ACCOUNT_REQUESTS=on
+# Against bots: the form must be open this many seconds before it is sent (people need time to fill it; 0 = no wait),
+# and at most this many requests an hour from everyone together (besides 3 per computer in 10 minutes and 10 a day).
+REPORTING_ACCOUNT_REQUEST_MIN_SECONDS=4
+REPORTING_ACCOUNT_REQUESTS_PER_HOUR=30
 
 # ------------------------------------------------------------------ which paths are served
 # Comma-separated list of the areas this instance serves.
@@ -164,8 +168,23 @@ ANALYTICS_QUERY_CACHE_SECONDS=300
 ANALYTICS_QUERY_CACHE_ENTRIES=200
 # Queries that run together in one instance; the rest wait their turn (up to ANALYTICS_QUERY_TIMEOUT_SECONDS, then
 # "the server is busy"). Also how many finished connections are kept for reuse. Empty = CPUs ÷ ANALYTICS_THREADS, at
-# least 2. See docs/ANALYTICS_BENCHMARK.md.
+# least 2, then lowered until they fit in the memory budget below. See docs/ANALYTICS_BENCHMARK.md.
 ANALYTICS_QUERIES_AT_ONCE=
+
+# ------------------------------------------------------------------ server load: memory budget and load shedding
+# (backend/app/overload.py, docs/ARCHITECTURE_LOAD_AND_TOKENS.md). The memory limit is read from the container
+# (cgroup); set it here only where there is none. Planned work (analytics queries + imports + reports at once) must fit
+# in BUDGET_PERCENT of it. Above SHED_MEMORY_PERCENT new heavy requests (query, analytics, reports, exports, imports, AI)
+# get 503 + Retry-After while pages still answer; above UNREADY_MEMORY_PERCENT /ready says 503 (no new traffic).
+REPORTING_MEMORY_LIMIT_MB=
+REPORTING_MEMORY_BUDGET_PERCENT=70
+REPORTING_REPORT_MEMORY_MB=64
+REPORTING_SHED_MEMORY_PERCENT=85
+REPORTING_UNREADY_MEMORY_PERCENT=95
+REPORTING_MAX_HEAVY_REQUESTS=64
+REPORTING_LOAD_SHEDDING=true
+# Largest answer of the Query workspace (MongoDB find / aggregate), in MB; above it the first documents are shown.
+REPORTING_QUERY_MAX_MB=16
 # A dataset without a refresh schedule is shown as out of date after this many hours (0 = never). A scheduled dataset
 # is out of date when its last refresh failed or it missed two of its intervals plus 10 minutes.
 ANALYTICS_STALE_HOURS=0
@@ -192,8 +211,11 @@ REPORTING_PUBLIC_URL=
 # true behind HTTPS: cookies only over HTTPS, and the HSTS header.
 REPORTING_SECURE_COOKIES=false
 REPORTING_HSTS=false
-# Hours until a sign-in ends; one sign-in per person at a time, and the grace seconds for the older one.
+# Hours until a sign-in ends (the refresh token's life); one sign-in per person at a time, and the grace seconds for
+# the older one. Minutes one access token lives (1-60): after it, the next request swaps the refresh token for a new
+# pair on its own (docs/ARCHITECTURE_LOAD_AND_TOKENS.md).
 REPORTING_SESSION_HOURS=8
+REPORTING_ACCESS_MINUTES=15
 REPORTING_SINGLE_SESSION=true
 REPORTING_SINGLE_SESSION_GRACE=10
 # Largest request (upload) in MB; nginx's client_max_body_size must allow it too.

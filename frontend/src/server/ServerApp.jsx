@@ -175,7 +175,7 @@ function ResetPassword({ token, onDone }) {
     Admin → Users → Account requests; then you sign in with what you chose here. */
 function RequestAccount({ onBack, onDone }) {
   const [help, setHelp] = useState(null);
-  const [form, setForm] = useState({ fullName: '', username: '', email: '', phone: '', note: '', rights: [] });
+  const [form, setForm] = useState({ fullName: '', username: '', email: '', phone: '', note: '', rights: [], website: '' });
   const [pw, setPw] = useState({ next: '', again: '' });
   const [answer, setAnswer] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -188,9 +188,14 @@ function RequestAccount({ onBack, onDone }) {
     if (!form.rights.length) { setAnswer({ kind: 'error', text: 'Tick at least one part you need.' }); return; }
     setBusy(true);
     try {
-      const sent = await plainCall('/api/server/account-requests', { ...form, username: form.username.trim(), password: pw.next });
+      const sent = await plainCall('/api/server/account-requests', { ...form, username: form.username.trim(), password: pw.next, form: help.form });
       onDone(sent.message);
-    } catch (failure) { setAnswer({ kind: 'error', text: failure.message }); }
+    } catch (failure) {
+      setAnswer({ kind: 'error', text: failure.message });
+      if (/out of date|sent already/.test(failure.message || '')) {          // a fresh form token for the next try
+        plainCall('/api/server/account-request-help').then(setHelp).catch(() => {});
+      }
+    }
     finally { setBusy(false); }
   };
   if (help && !help.enabled) {
@@ -223,6 +228,8 @@ function RequestAccount({ onBack, onDone }) {
       </fieldset>
       <label className="field"><span>Why do you need it? <small className="muted">(optional)</small></span>
         <textarea name="note" rows={2} maxLength={500} value={form.note} onChange={set('note')} placeholder="e.g. Finance team: monthly branch reports" /></label>
+      {/* people never see this field; a bot that fills every field gives itself away */}
+      <label className="hp-field" aria-hidden="true">Website<input name="website" tabIndex={-1} autoComplete="off" value={form.website} onChange={set('website')} /></label>
       <div className="two-col"><NewPasswordFields pw={pw} setPw={setPw} /></div>
       <Notice message={answer} />
       <div className="row">

@@ -12,7 +12,8 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from backend.app.constants import SERVICE_VERSION
+from backend.app import overload
+from backend.app.constants import SERVICE_VERSION, SESSION_COOKIE
 from backend.app.context import create_context
 from backend.app.logs import HTTP_LOG
 from backend.app.offload import ThreadedRoute
@@ -49,9 +50,19 @@ from backend.app.routers import (
 )
 from backend.app.security import audit_trail
 from backend.app.security.access import client_address, enabled_areas, management_ip_allowed, path_area
-from backend.app.security.headers import add_security_headers, too_large
+from backend.app.security.headers import add_security_headers, is_https, set_session_cookies, too_large
+from backend.app.security.tokens import REFRESH_COOKIE, needs_refresh
 from backend.app.services import versions
 from backend.app.services.request_log import RequestLog
+
+
+def use_cookie(request: Request, name: str, value: str) -> None:
+    """Let the rest of this request see a new cookie value (the refreshed access token)."""
+    jar = dict(request.cookies)
+    jar[name] = value
+    header = "; ".join(f"{key}={item}" for key, item in jar.items()).encode("latin-1")
+    request.scope["headers"] = [(k, v) for k, v in request.scope["headers"] if k != b"cookie"] + [(b"cookie", header)]
+    request.__dict__.pop("_cookies", None)
 
 
 def make_app() -> FastAPI:
@@ -91,6 +102,13 @@ def make_app() -> FastAPI:
         """Per-path deployment policy (areas switched off, management IP allowlist) and one log line per request."""
         started = time.monotonic()
         path = request.url.path
+        # the access token is over but a refresh token came: rotate it before anything reads the session
+        refreshed = None
+        if (REFRESH_COOKIE in request.cookies and not path.startswith("/assets/")
+                and needs_refresh(request.cookies.get(SESSION_COOKIE, ""))):
+            refreshed = await run_in_threadpool(ctx.refresh_session, request)
+            if refreshed and refreshed.get("access"):
+                use_cookie(request, SESSION_COOKIE, refreshed["access"])
         area = path_area(path)
         client = client_address(request)
         current_areas = enabled_areas()
@@ -118,6 +136,14 @@ def make_app() -> FastAPI:
         audited_body = b""
         if blocked is None and request.method in ("POST", "PUT", "DELETE") and path.startswith("/api/"):
             audited_body = await request.body()      # kept for the audit target (folder path, report id); never stored whole
+        shed = overload.admit(path, request.method) if blocked is None else None
+        if shed is not None:                 # memory or heavy requests over the line: answer now, start nothing
+            HTTP_LOG.warning("Busy: %s %s refused (%s)", request.method, path, shed["detail"])
+            blocked = JSONResponse({"detail": shed["detail"], "busy": True}, status_code=shed["status"],
+                                   headers={"Retry-After": str(shed["retryAfter"])})
+            admitted = False
+        else:
+            admitted = blocked is None
         if blocked is not None:
             response = blocked
         else:
@@ -126,8 +152,17 @@ def make_app() -> FastAPI:
             except Exception:
                 HTTP_LOG.exception("Unhandled error on %s %s", request.method, path)
                 raise
+            finally:
+                if admitted:
+                    overload.leave(path, request.method)
             if response.status_code < 400 and request.method in ("POST", "PUT", "DELETE"):
                 await run_in_threadpool(_audit_change, request, audited_body)
+        if refreshed:
+            if refreshed.get("access"):
+                set_session_cookies(response, refreshed["access"], refreshed.get("refresh"), refreshed["accessSeconds"],
+                                    refreshed["refreshSeconds"], is_https(request) or os.getenv("REPORTING_SECURE_COOKIES", "false").strip().lower() == "true")
+            else:
+                response.delete_cookie(REFRESH_COOKIE, path="/")
         add_security_headers(request, response)
         duration = int((time.monotonic() - started) * 1000)
         if not path.startswith("/assets/") or response.status_code >= 400:

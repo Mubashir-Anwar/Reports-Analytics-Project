@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import os
+from typing import Any
 
 from fastapi import Request
 from fastapi.responses import JSONResponse, Response
@@ -66,3 +67,15 @@ def add_security_headers(request: Request, response: Response) -> Response:
     if os.getenv("REPORTING_HSTS", "false").strip().lower() == "true" and is_https(request):
         headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
     return response
+
+
+def set_session_cookies(response: Any, access: str, refresh: str | None, access_seconds: int, refresh_seconds: int,
+                        secure: bool) -> None:
+    """The access token (rs_session) and, when there is a new one, the refresh token (rs_refresh): httpOnly,
+    SameSite=Strict, Secure on HTTPS (security/tokens.py)."""
+    from backend.app.constants import SESSION_COOKIE  # noqa: PLC0415
+    from backend.app.security.tokens import REFRESH_COOKIE  # noqa: PLC0415
+    response.set_cookie(SESSION_COOKIE, access, max_age=access_seconds, httponly=True, samesite="strict", secure=secure, path="/")
+    if refresh:
+        response.set_cookie(REFRESH_COOKIE, refresh, max_age=refresh_seconds, httponly=True, samesite="strict", secure=secure,
+                            path="/")

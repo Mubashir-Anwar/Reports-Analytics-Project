@@ -36,7 +36,7 @@ from backend.app.security.users import (
 )
 
 __all__ = ['_verify_signed_link', 'require_report_access', 'report_in_scope', 'unknown_report', 'require_admin', 'json_body', 'require_json_request',
-           'current_session', 'require_session', 'require_right', 'session_view']
+           'current_session', 'refresh_session', 'require_session', 'require_right', 'session_view']
 
 
 def _verify_signed_link(ctx: SimpleNamespace, request: Request, report_file: str, secret: str) -> None:
@@ -268,6 +268,38 @@ def current_session(ctx: SimpleNamespace, request: Request) -> dict[str, Any] | 
     rights, super_admin = user_rights(user), is_super_admin(user)
     return {"username": user["username"], "role": derived_role(rights, super_admin), "rights": rights, "superAdmin": super_admin,
             "nonce": body.get("n"), "temporary": is_temporary(user), "expiresAt": (user.get("expiresAt") or "") if is_temporary(user) else ""}
+
+
+def refresh_session(ctx: SimpleNamespace, request: Request) -> dict[str, Any] | None:
+    """The access token is over (or gone) but the browser sent a refresh token: rotate it (security/tokens.py).
+
+    Returns None when there is nothing to do, {"access", "refresh" (or None), "accessSeconds", "refreshSeconds"} on
+    success, or {"clear": True} when the refresh token is not good any more (the browser should drop it)."""
+    from backend.app.security import tokens  # noqa: PLC0415
+    from backend.app.security.users import make_session_cookie  # noqa: PLC0415
+    raw = request.cookies.get(tokens.REFRESH_COOKIE, "")
+    if not raw or not tokens.needs_refresh(request.cookies.get(SESSION_COOKIE, "")):
+        return None
+    found = tokens.rotate(raw)
+    if not found.get("ok"):
+        if found.get("reason") == "reused":           # a copied cookie: end that whole session everywhere
+            from backend.app.security import shared_state  # noqa: PLC0415
+            from backend.app.security.users import session_lifetime_seconds  # noqa: PLC0415
+            shared_state.revoke_session(str(found.get("n") or ""), session_lifetime_seconds())
+            LOG.warning("A used refresh token came back for %s: that session is ended everywhere", found.get("u"))
+            ctx.audit_event(request, "auth.refresh_reused", str(found.get("u") or "?"), {"session": "ended"},
+                            actor=str(found.get("u") or "?"), actor_type="user")
+        return {"clear": True}
+    family = str(found["n"])
+    user = find_user(str(found["u"]))
+    if (user is None or user.get("disabled") or is_expired(user) or int(user.get("sessionVersion", 0)) != int(found["v"])
+            or is_revoked(family) or replaced_and_over(family)):
+        tokens.forget_family(family)
+        return {"clear": True}
+    left = max(1, int(float(found["exp"]) - time.time()))
+    access_seconds = min(tokens.access_lifetime_seconds(), left)
+    return {"access": make_session_cookie(user["username"], int(found["v"]), family, access_seconds), "refresh": found.get("refresh"),
+            "accessSeconds": access_seconds, "refreshSeconds": left}
 
 
 def require_right(ctx: SimpleNamespace, request: Request, right: str) -> dict[str, Any]:
