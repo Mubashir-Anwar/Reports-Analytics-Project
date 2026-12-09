@@ -338,7 +338,7 @@ def _dynamic_report(payload: dict[str, Any], source_path: Path | None = None) ->
 
     columns = payload.get("columns") or ([] if is_sql or no_data else _infer_pipeline_columns(pipeline))
     if is_sql and not columns:
-        raise ValueError("Read the fields of the SQL query first (Setup → Read fields), or type the column names")
+        raise ValueError("Read the fields of the SQL query first (Setup → 4 Fields → Read fields), or type the column names")
     if not isinstance(columns, list) or (not columns and not no_data) or not all(isinstance(column, str) for column in columns):
         raise ValueError("No output columns found in a $project, $group or $count stage; list the fields under Output columns")
     columns = list(dict.fromkeys(column.strip() for column in columns if column.strip()))  # the same field twice is one column
