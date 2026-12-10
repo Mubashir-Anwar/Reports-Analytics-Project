@@ -19,3 +19,4 @@
 - [ ] New settings are in docs/SETTINGS.md; visible changes are in docs/USER_GUIDE.md
 - [ ] `ui/app/` rebuilt after a frontend change
 - [ ] No passwords, keys or real data in the code, tests or screenshots
+- [ ] I may give this work, and it may be released under the AGPL-3.0 and the commercial license (CONTRIBUTING.md)

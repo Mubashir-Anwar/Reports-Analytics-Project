@@ -1,8 +1,12 @@
-name: Release checks
+name: Release
 
-# Before a release: every check of ci.yml (lint, all tests on PostgreSQL, MySQL, MongoDB, SQL Server and Oracle,
-# the browser tests and the Docker image), then the regression scenarios once more on their own so their result is
-# its own line on the run page, and the performance baselines against tools/perf_targets.json. Starts on a version tag (v0.4.0) or by hand (Actions → Release checks → Run).
+# A version tag (v0.4.0) makes a release:
+#   1. every check of ci.yml (lint, all tests on PostgreSQL, MySQL, MongoDB, SQL Server and Oracle, the browser tests,
+#      the Docker image and Kubernetes);
+#   2. the regression scenarios once more on their own, so their result is its own line on the run page;
+#   3. the performance baselines against tools/perf_targets.json;
+#   4. only when all of them pass: the Docker image goes to ghcr.io and a GitHub release is made.
+# Started by hand (Actions → Release → Run workflow) it does 1 to 3 and publishes nothing. How to: docs/CI_CD.md.
 on:
   push:
     tags: ["v*"]
@@ -12,12 +16,22 @@ permissions:
   contents: read
 
 jobs:
+  version:
+    name: The tag is the version of the code
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 tools/release_version.py "$GITHUB_REF"
+
   checks:
+    needs: version
     uses: ./.github/workflows/ci.yml
 
   regression:
     name: Regression scenarios (access, scheduler, upgrade, recovery, monitoring)
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     services:
       mongodb:
         image: mongo:8.0
@@ -58,6 +72,7 @@ jobs:
   performance:
     name: Performance baselines (big exports, runs at once)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -80,3 +95,45 @@ jobs:
           name: performance-baseline
           path: perf-results/
           if-no-files-found: ignore
+
+  publish:
+    name: Publish the Docker image and the release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [version, checks, regression, performance]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write         # the GitHub release
+      packages: write         # the image on ghcr.io
+    steps:
+      - uses: actions/checkout@v5
+      - name: Names
+        id: names
+        run: |
+          echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/analysis" >> "$GITHUB_OUTPUT"
+          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push (with a list of what is inside and how it was built)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          provenance: mode=max
+          sbom: true
+          build-args: |
+            REVISION=${{ github.sha }}
+          tags: |
+            ${{ steps.names.outputs.image }}:${{ steps.names.outputs.version }}
+            ${{ steps.names.outputs.image }}:latest
+      - name: GitHub release (notes from the merged pull requests, the Kubernetes and Compose files attached)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tar czf "analysis-deploy-${{ steps.names.outputs.version }}.tar.gz" deploy LICENSE COMMERCIAL_LICENSE.md THIRD_PARTY_LICENSES.md DEPLOYMENT.md docs/KUBERNETES.md
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --title "Analysis ${{ steps.names.outputs.version }}" \
+            --notes "Docker image: \`${{ steps.names.outputs.image }}:${{ steps.names.outputs.version }}\`" "analysis-deploy-${{ steps.names.outputs.version }}.tar.gz"

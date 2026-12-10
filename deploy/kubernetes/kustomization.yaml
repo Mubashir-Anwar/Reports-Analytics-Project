@@ -28,9 +28,9 @@ resources:
   - network-policies.yaml
   - ingress.yaml
 
-# The image built from the Dockerfile and pushed to your registry. Change it here or with
+# The image a release publishes (.github/workflows/release.yml). Your own registry instead: change newName here or with
 #   cd deploy/kubernetes && kustomize edit set image analysis=registry.example.com/analysis:0.3.0
 images:
   - name: analysis
-    newName: analysis
-    newTag: latest
+    newName: ghcr.io/mubashir-anwar/analysis
+    newTag: "0.3.0"

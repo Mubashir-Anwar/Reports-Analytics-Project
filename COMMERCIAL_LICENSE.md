@@ -30,6 +30,17 @@ Using Analysis unchanged inside your own company, on your own servers, is allowe
 
 Prices and terms are set in each written agreement. Nothing on this page is an offer or a contract by itself.
 
+## Other people's software inside
+
+Analysis is built with open-source packages that keep their own licenses, under either license above:
+[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+
+## The link to the source
+
+Every page has a **Source code** link at the bottom, so people who use Analysis over a network can get its source, as the
+AGPL asks. If you run a changed version under the AGPL, set `REPORTING_SOURCE_URL` to the source of *your* version. Under a
+commercial agreement, `REPORTING_SOURCE_URL=off` removes the link.
+
 ## Contributions
 
 To keep both licenses possible, contributions are accepted only when the contributor agrees that the maintainer may release them under the AGPL-3.0 and under commercial licenses.

@@ -58,14 +58,16 @@ def _where(store) -> str:
     return getattr(store, "url", None) or str(store.root)
 
 
-def _add(kind: str, subject: str, lifetime_seconds: float, data: dict | None = None, ident: str = "") -> str:
+def _add(kind: str, subject: str, lifetime_seconds: float, data: dict | None = None, ident: str = "") -> dict:
+    """Add one row; returns it."""
     db, entity = _db()
     ident = ident or f"{kind}:{secrets.token_hex(16)}"
     now = _now()
-    db.put(entity, {"id": ident, "kind": kind, "subject": _subject(subject), "at": _ms(now), "until": _ms(now + lifetime_seconds),
-                    **({"data": data} if data else {})})
+    row = {"id": ident, "kind": kind, "subject": _subject(subject), "at": _ms(now), "until": _ms(now + lifetime_seconds),
+           **({"data": data} if data else {})}
+    db.put(entity, row)
     _sweep()
-    return ident
+    return row
 
 
 def _rows(kind: str, subject: str | None = None) -> list[dict]:
@@ -193,7 +195,7 @@ def record_failure(client: str, window_seconds: float = 600, *, of: str = "") ->
     clear_failures). Returns the row's id for forget_failure().
 
     Count FIRST and look at the number after, when the limit must also hold for tries made at the same moment."""
-    return _add("event", client, window_seconds, {"of": of} if of else None)
+    return _add("event", client, window_seconds, {"of": of} if of else None)["id"]
 
 
 def forget_failure(ident: str) -> None:
@@ -250,17 +252,16 @@ def claim_session(username: str, nonce: str, agent: str, lifetime_seconds: float
     """Make `nonce` the user's one session. Returns the session it replaces ({agent, at}) or None.
 
     Each sign-in adds its own row and then looks at the others, so of two sign-ins at the same moment (on two
-    instances) exactly one stays."""
+    instances) exactly one stays: the newest (by time, then id). It is compared with the row this call wrote, not with
+    the one it reads back: a newer sign-in may have taken that away already, and must not be ended for it."""
     if not single_session() or not username or not nonce:
         return None
     subject = f"session:{username.casefold()}"
-    mine = _add("active", subject, lifetime_seconds, {"nonce": nonce, "agent": agent[:120]},
-                ident=f"active:{hashlib.sha256(nonce.encode()).hexdigest()}")
-    rows = _rows("active", subject)
-    me = next((row for row in rows if row["id"] == mine), None)
+    me = _add("active", subject, lifetime_seconds, {"nonce": nonce, "agent": agent[:120]},
+              ident=f"active:{hashlib.sha256(nonce.encode()).hexdigest()}")
     previous = None
-    for row in sorted((row for row in rows if row["id"] != mine), key=lambda row: (row["at"], row["id"])):
-        if me is not None and (row["at"], row["id"]) > (me["at"], me["id"]):
+    for row in sorted((row for row in _rows("active", subject) if row["id"] != me["id"]), key=lambda row: (row["at"], row["id"])):
+        if (row["at"], row["id"]) > (me["at"], me["id"]):
             _replace(me, str((row.get("data") or {}).get("agent") or ""))        # a newer sign-in came in between
             break
         _replace(row, agent)

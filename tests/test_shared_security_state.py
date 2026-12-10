@@ -244,6 +244,24 @@ def test_of_sign_ins_at_the_same_moment_one_session_stays(storage, monkeypatch):
     assert shared_state.replaced(f"n{left[0]}")["agent"] == "Chrome"
 
 
+def test_a_sign_in_overtaken_before_it_looks_does_not_end_the_newer_one(storage, monkeypatch):
+    """The order the test above meets only now and then: the first sign-in has added its row, and a second one starts and
+    ends (taking that row away) before the first looks who else is there. The second one must stay."""
+    monkeypatch.setenv("REPORTING_SINGLE_SESSION_GRACE", "0")
+    real_rows, real_now, later = shared_state._rows, shared_state._now, []
+    monkeypatch.setattr(shared_state, "_now", lambda: real_now() + len(later))   # the second one is a second newer
+
+    def rows(kind, subject=None):
+        if kind == "active" and not later:
+            later.append(True)
+            assert shared_state.claim_session("ali", "second", "Chrome", 3600)["agent"] == "Firefox"
+        return real_rows(kind, subject)
+    monkeypatch.setattr(shared_state, "_rows", rows)
+    assert shared_state.claim_session("ali", "first", "Firefox", 3600) is None   # it replaced nobody
+    assert later and shared_state.replaced("first")["agent"] == "Chrome"
+    assert shared_state.replaced("second") is None
+
+
 def test_no_refresh_token_is_lost_and_one_is_rotated_once(storage):
     issued = together(lambda i: tokens.issue(f"user{i}", 0, f"family{i}", 3600))
     assert len({tokens.rotate(item)["n"] for item in issued}) == THREADS        # every sign-in kept its token

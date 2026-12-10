@@ -5,6 +5,9 @@
 #   docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
 #   docker compose -f deploy/docker-compose.yml exec worker python -m backend.app.setup     # the first sign-in (24 hours)
 #
+# The published image instead of building it here: put ANALYSIS_IMAGE=ghcr.io/mubashir-anwar/analysis:<version> in
+# deploy/.env, then "docker compose … pull" and "up -d --no-build".
+#
 # More people? Add instances; nothing else changes (Admin → Capacity plans how many):
 #   docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --scale web=14 --scale worker=4
 #
@@ -20,7 +23,7 @@ name: reporting
 
 x-app: &app
   build: ..
-  image: analysis:latest
+  image: ${ANALYSIS_IMAGE:-analysis:latest}
   restart: unless-stopped
   init: true
   security_opt: ["no-new-privileges:true"]
@@ -43,6 +46,7 @@ x-app-env: &app-env
   REPORTING_SECURE_COOKIES: "true"
   REPORTING_HSTS: "true"
   REPORTING_PUBLIC_URL: ${REPORTING_PUBLIC_URL:-}
+  REPORTING_SOURCE_URL: ${REPORTING_SOURCE_URL:-}
   REPORTING_TIMEZONE: ${REPORTING_TIMEZONE:-UTC}
   REPORTING_EXPORT_DIR: /data/exports
   REPORTING_JOB_WORKERS: ${REPORTING_JOB_WORKERS:-2}
@@ -109,7 +113,7 @@ services:
   # - an unprivileged user (nobody), no capabilities, and caps on memory, CPU and processes;
   # - only one volume: the job folder it shares with web and worker (backend/app/analytics/pyrunner.py).
   python-runner:
-    image: analysis:latest
+    image: ${ANALYSIS_IMAGE:-analysis:latest}
     build: ..
     restart: unless-stopped
     init: true

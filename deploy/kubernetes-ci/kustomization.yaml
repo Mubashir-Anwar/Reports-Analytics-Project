@@ -1,0 +1,32 @@
+# deploy/kubernetes on one small test machine (CI starts it on every change: .github/workflows/ci.yml, "Kubernetes").
+# Not for real use: small sizes, and folders only one node can mount (the test cluster has no ReadWriteMany storage).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../kubernetes
+
+images:
+  - name: ghcr.io/mubashir-anwar/analysis      # the image just built here, not the published one
+    newName: analysis
+    newTag: ci
+
+patches:
+  - target: { kind: PersistentVolumeClaim }
+    patch: |-
+      - op: replace
+        path: /spec/accessModes
+        value: [ReadWriteOnce]
+      - op: replace
+        path: /spec/resources/requests/storage
+        value: 1Gi
+  - target: { kind: Deployment }
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests
+        value: { cpu: 100m, memory: 256Mi }
+  - target: { kind: StatefulSet }
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests
+        value: { cpu: 100m, memory: 256Mi }
