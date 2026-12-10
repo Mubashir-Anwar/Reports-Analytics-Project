@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { downloadText } from '../mrd.js';
 import { asField, fieldTypes, onlyType, startDrag, valueType } from './queryHelper.js';
 import { JsonView, TreeView } from './DocViews.jsx';
+import CopyMenu from './CopyMenu.jsx';
 
 /** One Extended JSON value as short text: {"$oid": …} → ObjectId("…"), {"$date": …} → the date. */
 export function cellText(value) {
@@ -90,7 +91,7 @@ function copyByHand(text) {
   return ok;
 }
 
-const copy = (text, notify, what) => {
+export const copy = (text, notify, what) => {
   const done = () => notify?.(`Copied ${what}`);
   const byHand = () => (copyByHand(text) ? done() : notify?.('The browser did not allow copying'));
   if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done, byHand);
@@ -123,29 +124,40 @@ function CellEditor({ value, missing, onSave, onCancel }) {
   );
 }
 
-/** Right-click on a cell: copy it, its row or its column, filter by it, change it. */
-function CellMenu({ at, items, onClose }) {
-  const box = useRef(null);
-  useEffect(() => {
-    const close = (e) => { if (!box.current?.contains(e.target)) onClose(); };
-    const key = (e) => { if (e.key === 'Escape') onClose(); };
-    document.addEventListener('mousedown', close);
-    document.addEventListener('keydown', key);
-    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', key); };
-  }, [onClose]);
+const bytes = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
+
+/** The line under a result: the total, what is shown, columns, size, time, the picked cell, and the page buttons. */
+function Foot({ foot, count, columns, size, picked }) {
+  const { total: known, skip = 0, ms, word = 'rows', more, page, pages, onFirst, onPrev, onNext, busy } = foot || {};
+  const total = known === undefined && more === false ? skip + count : known;   // all of it is here: that is the total
+  const items = [
+    total !== undefined && ['Total', total === null ? 'too many to count' : `${total.toLocaleString()} ${word}`],
+    ['Showing', count ? `${(skip + 1).toLocaleString()}–${(skip + count).toLocaleString()}${more ? '+' : ''}${total === undefined ? ` ${word}` : ''}` : `0 ${word}`],
+    page && ['Page', pages ? `${page} of ${pages}` : page],
+    columns > 0 && ['Fields', columns],
+    count > 0 && ['Size', bytes(size)],
+    ms !== undefined && ['Time', `${ms.toLocaleString()} ms`],
+  ].filter(Boolean);
   return (
-    <div className="qg-menu" role="menu" ref={box} style={{ left: at.x, top: at.y }}>
-      {items.filter(Boolean).map(([label, keys, run]) => (
-        <button key={label} type="button" role="menuitem" onClick={() => { onClose(); run(); }}>{label}{keys && <kbd>{keys}</kbd>}</button>
-      ))}
-    </div>
+    <footer className="qg-foot" aria-label="Details of this result">
+      <dl>{items.map(([name, value]) => <div key={name} className={name === 'Total' ? 'main' : ''}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+      {picked && <span className="qg-foot-pick" title={picked}>{picked}</span>}
+      <span className="grow" />
+      {onNext !== undefined && (
+        <span className="qg-foot-pages">
+          <button type="button" className="icon-btn" title="First page" disabled={busy || !onFirst} onClick={onFirst || undefined}>«</button>
+          <button type="button" className="icon-btn" title="Previous page" disabled={busy || !onPrev} onClick={onPrev || undefined}>‹</button>
+          <button type="button" className="icon-btn" title="Next page" disabled={busy || !onNext} onClick={onNext || undefined}>›</button>
+        </span>
+      )}
+    </footer>
   );
 }
 
 /** columns + rows (SQL) or documents (Mongo: the top-level fields become columns). A cell is picked with a click:
  * Ctrl+C copies it, the arrows move, right-click shows more. With onEdit (MongoDB documents, the Edit data right)
  * F2 or "Change value" changes it in the database. */
-export default function Grid({ columns, rows, documents, name = 'result', busy, empty = 'No rows', extra, onFilter, onEdit, notify }) {
+export default function Grid({ columns, rows, documents, name = 'result', busy, empty = 'No rows', extra, onFilter, onEdit, notify, foot }) {
   const [view, setView] = useState(readView);
   const choose = (next) => { setView(next); try { localStorage.setItem(VIEW_KEY, next); } catch { /* private mode */ } };
   const [order, setOrder] = useState([]);           // the user's column order (names)
@@ -189,6 +201,7 @@ export default function Grid({ columns, rows, documents, name = 'result', busy, 
   const [editing, setEditing] = useState(null);     // the cell being changed
   const [menu, setMenu] = useState(null);           // the right-click menu: { x, y, r, c }
   const scroller = useRef(null);
+  const size = useMemo(() => { try { return new Blob([JSON.stringify(documents || rows || [])]).size; } catch { return 0; } }, [documents, rows]);
   useEffect(() => { setSel(null); setEditing(null); }, [documents, rows]);
   const cellOf = (r, c) => ({ value: shownRows[r]?.[c], field: arranged[c]?.name, doc: documents?.[r] });
   const editable = (r, c) => Boolean(onEdit && documents && arranged[c] && arranged[c].name !== '_id' && documents[r]?._id !== undefined);
@@ -221,10 +234,14 @@ export default function Grid({ columns, rows, documents, name = 'result', busy, 
       e.preventDefault(); setEditing(sel);
     } else if (e.key === 'Escape') setSel(null);
   };
+  const copyAll = () => copy(`[\n${docs.map((doc) => shellJson(doc)).join(',\n')}\n]`, notify, `${count} ${count === 1 ? 'row' : 'rows'}`);
   const menuItems = menu && [
+    menu.text && ['Copy selected text', '', () => copy(menu.text, notify, 'the selected text')],
     ['Copy value', 'Ctrl+C', () => copyCell(menu.r, menu.c)],
     ['Copy row as JSON', 'Ctrl+Shift+C', () => copyRow(menu.r)],
     ['Copy column values', '', () => copyColumn(menu.c)],
+    ['Copy column name', '', () => copy(arranged[menu.c].name, notify, arranged[menu.c].name)],
+    ['Copy everything shown', '', copyAll],
     onFilter && ['Filter by this value', 'Double-click', () => onFilter(asField(arranged[menu.c].name, shownRows[menu.r][menu.c]))],
     editable(menu.r, menu.c) && ['Change value', 'F2', () => setEditing({ r: menu.r, c: menu.c })],
   ];
@@ -239,15 +256,16 @@ export default function Grid({ columns, rows, documents, name = 'result', busy, 
         <span className="grow" />
         {view === 'table' && table.columns.length > 0 && <ColumnsMenu columns={table.columns} hidden={hidden} onToggle={toggle} onShowAll={() => setHidden(new Set())} onReset={() => setOrder([])} />}
         {extra}
+        <button type="button" className="btn sm" disabled={!count} onClick={copyAll} title="Copy every document shown">⧉ Copy</button>
         <button type="button" className="btn sm" disabled={!count} onClick={exportCsv}>⬇ CSV</button>
         <button type="button" className="btn sm" disabled={!count} onClick={exportJson}>⬇ JSON</button>
       </div>
       {!count ? <div className="qg-empty">{busy ? 'Running…' : empty}</div>
-        : view === 'tree' ? <TreeView documents={docs} onFilter={onFilter} />
-        : view === 'json' ? <JsonView documents={docs} onFilter={onFilter} />
+        : view === 'tree' ? <TreeView documents={docs} onFilter={onFilter} notify={notify} />
+        : view === 'json' ? <JsonView documents={docs} onFilter={onFilter} notify={notify} />
         : (
           <div className="qg-scroll" ref={scroller} tabIndex={0} onKeyDown={onKey} aria-label="Result: click a cell, Ctrl+C copies it">
-            {menu && <CellMenu at={menu} items={menuItems} onClose={() => setMenu(null)} />}
+            {menu && <CopyMenu at={menu} items={menuItems} onClose={() => setMenu(null)} />}
             <table>
               <thead>
                 <tr>
@@ -282,7 +300,7 @@ export default function Grid({ columns, rows, documents, name = 'result', busy, 
                       }
                       return <td key={arranged[i].name} data-cell={`${r}:${i}`} className={`k-${kind} ${picked ? 'picked' : ''}`} draggable={!picked} onDragStart={(e) => startDrag(e, what)}
                         onClick={() => setSel({ r, c: i })}
-                        onContextMenu={(e) => { e.preventDefault(); setSel({ r, c: i }); const box = scroller.current.getBoundingClientRect(); setMenu({ x: e.clientX - box.left + scroller.current.scrollLeft, y: e.clientY - box.top + scroller.current.scrollTop, r, c: i }); }}
+                        onContextMenu={(e) => { e.preventDefault(); const text = window.getSelection()?.toString() || ''; setSel({ r, c: i }); setMenu({ x: e.clientX, y: e.clientY, r, c: i, text }); }}
                         onDoubleClick={onFilter ? () => onFilter(what) : undefined}
                         title={kind === 'obj' || kind === 'arr' ? JSON.stringify(value, null, 2).slice(0, 2000) : `Click, then Ctrl+C copies · right-click for more${onFilter ? ' · double-click filters by it' : ''}${editable(r, i) ? ' · F2 changes it' : ''}`}>{kind === 'null' ? 'null' : cellText(value)}</td>;
                     })}
@@ -293,6 +311,7 @@ export default function Grid({ columns, rows, documents, name = 'result', busy, 
             </table>
           </div>
         )}
+      {(count > 0 || foot) && <Foot foot={foot} count={count} columns={table.columns.length} size={size} picked={view === 'table' && sel && arranged[sel.c] ? `${arranged[sel.c].name}: ${cellText(shownRows[sel.r]?.[sel.c])}` : ''} />}
     </div>
   );
 }

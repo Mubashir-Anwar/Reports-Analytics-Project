@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import CodeArea from '../CodeArea.jsx';
-import Grid from './Grid.jsx';
+import Grid, { copy } from './Grid.jsx';
 import UseQuery from './UseQuery.jsx';
 import { CreateViewButton } from './CreateView.jsx';
 import { SaveQueryButton } from '../shared/SavedQueries.jsx';
@@ -82,7 +82,7 @@ export default function SqlView({ tab, onChange, notify, schema, dialect }) {
         </div>
         <span className="grow" />
         {DIALECT_TIPS[dialect || tab.dialect] && <span className="qs-tip" title={DIALECT_TIPS[dialect || tab.dialect]}>{DIALECT_TIPS[dialect || tab.dialect]}</span>}
-        <button type="button" className="btn sm" disabled={!sql.trim()} onClick={() => { navigator.clipboard?.writeText(sql); notify('Copied the SQL'); }}>Copy</button>
+        <button type="button" className="btn sm" disabled={!sql.trim()} onClick={() => copy(sql, notify, 'the SQL')}>Copy</button>
         <SaveQueryButton disabled={!sql.trim()} saved={tab.saved} notify={notify} onSaved={(item) => onChange({ saved: item, title: item.name })}
           query={() => ({ kind: 'sql', connectionId: tab.connectionId, text: sql })} />
         <CreateViewButton kind="sql" dialect={dialect || tab.dialect} connectionId={tab.connectionId} sql={sql} disabled={!sql.trim()} notify={notify} />
@@ -103,7 +103,7 @@ export default function SqlView({ tab, onChange, notify, schema, dialect }) {
       {result && <div className="qs-status">✓ {result.rows.length}{result.more ? '+' : ''} rows · {result.columns.length} columns · {result.ms} ms{result.more ? ` · stopped at ${tab.limit || 200}` : ''}</div>}
       {result?.sources && <ModelSources sources={result.sources} />}
       <div className={`q-work ${helperOpen ? 'with-helper' : ''}`}>
-        <Grid notify={notify} onFilter={addFilter} columns={result?.columns} rows={result?.rows} busy={busy} name="query" empty={result ? 'The query returned no rows' : 'Write a SELECT and press Run (Ctrl+Enter)'}
+        <Grid notify={notify} onFilter={addFilter} columns={result?.columns} rows={result?.rows} busy={busy} foot={result ? { word: 'rows', ms: result.ms, more: result.more } : undefined} name="query" empty={result ? 'The query returned no rows' : 'Write a SELECT and press Run (Ctrl+Enter)'}
           extra={!helperOpen && <HelperButton onOpen={() => onChange({ helperOpen: true })} onDropField={addFilter} />} />
         {helperOpen && (
           <QueryHelper kind="sql" helper={helper} columns={result?.columns || []} types={types} onChange={(h) => onChange({ helper: h })} preview={helperSql}

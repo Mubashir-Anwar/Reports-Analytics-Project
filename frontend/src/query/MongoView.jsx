@@ -4,14 +4,17 @@
 // the whole pipeline), Ctrl+Shift+Enter a stage's input, Ctrl+Alt+Enter the whole pipeline from any stage.
 // Read-only, except one cell of a document changed in the grid by someone with the Edit data right (asks the server,
 // which changes it only if nobody changed it since it was read).
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api.js';
-import Grid, { shellJson } from './Grid.jsx';
+import Grid, { copy, shellJson } from './Grid.jsx';
 import UseQuery from './UseQuery.jsx';
 import { CreateViewButton } from './CreateView.jsx';
 import { SaveQueryButton } from '../shared/SavedQueries.jsx';
 import { useMe } from '../shared/session.js';
 import QueryHelper from './QueryHelper.jsx';
+import AggHelper from './AggHelper.jsx';
+import CodeArea from '../CodeArea.jsx';
+import { readPipeline } from './pipelineText.js';
 import { FIELD_MIME, addToText, buildMongo, emptyHelper, fieldTypes, newFilter, readDrag } from './queryHelper.js';
 
 export const STAGES = {
@@ -34,9 +37,11 @@ export const STAGES = {
   $sample: '{ size: 20 }',
 };
 /** The type names of the Fields sample → the types of the query helper. */
-const FIELD_TYPE = { string: 'str', str: 'str', int: 'num', long: 'num', double: 'num', decimal: 'num', number: 'num', bool: 'bool', boolean: 'bool', date: 'date', objectId: 'oid', ObjectId: 'oid' };
+const FIELD_TYPE = { array: 'arr', object: 'obj', string: 'str', str: 'str', int: 'num', long: 'num', double: 'num', decimal: 'num', number: 'num', bool: 'bool', boolean: 'bool', date: 'date', objectId: 'oid', ObjectId: 'oid' };
 let nextId = 1;
 export const newStage = (op = '$match', body) => ({ id: `s${Date.now().toString(36)}${nextId++}`, op, body: body ?? STAGES[op] ?? '{}', on: true });
+/** The operators to choose from, with the stage's own one when it was typed in the Code tab. */
+const opsWith = (op) => (op in STAGES ? Object.keys(STAGES) : [op, ...Object.keys(STAGES)]);
 const stageText = (s) => `{ ${s.op}: ${s.body.trim() || '{}'} }`;
 
 /** Props for a text box that takes a dragged field or value. */
@@ -104,6 +109,12 @@ function Documents({ tab, onChange, notify }) {
   const addFilter = (what) => onChange({ helperOpen: true, helper: { ...helper, filters: [...helper.filters, newFilter(what)] } });
   const apply = () => { const next = { ...q, ...built }; onChange({ find: next }); run(0, next); };
   const grid = <Grid documents={result?.documents || []} busy={busy} name={tab.collection} empty="No documents match" onFilter={addFilter} notify={notify} onEdit={mayEdit ? edit : undefined}
+    foot={result ? {
+      total: result.total ?? null, skip, ms: result.ms, word: 'documents', busy,
+      page: Math.floor(skip / result.limit) + 1, pages: result.total != null ? Math.max(1, Math.ceil(result.total / result.limit)) : 0,
+      onFirst: skip > 0 ? () => run(0) : null, onPrev: skip > 0 ? () => run(Math.max(0, skip - result.limit)) : null,
+      onNext: shown >= result.limit && (result.total == null || skip + shown < result.total) ? () => run(skip + result.limit) : null,
+    } : undefined}
     extra={!helperOpen && <HelperButton onOpen={() => onChange({ helperOpen: true })} onDropField={addFilter} />} />;
   return (
     <div className="qm-docs">
@@ -125,14 +136,7 @@ function Documents({ tab, onChange, notify }) {
         </span>
       </div>
       {error && <div className="q-error" role="alert">{error}</div>}
-      {result && (
-        <div className="qm-pager">
-          <span>{shown ? `${skip + 1}–${skip + shown}` : '0'} of {result.total ?? 'many'} · {result.ms} ms</span>
-          {result.cut && <span className="qa-stale" title={result.cut}>size limit</span>}
-          <button type="button" className="btn sm" disabled={busy || skip === 0} onClick={() => run(Math.max(0, skip - q.limit))}>‹ Previous</button>
-          <button type="button" className="btn sm" disabled={busy || shown < q.limit || (result.total != null && skip + shown >= result.total)} onClick={() => run(skip + q.limit)}>Next ›</button>
-        </div>
-      )}
+      {result?.cut && <div className="qm-pager"><span className="qa-stale" title={result.cut}>size limit: {result.cut}</span></div>}
       <div className={`q-work ${helperOpen ? 'with-helper' : ''}`}>
         {grid}
         {helperOpen && (
@@ -205,11 +209,47 @@ function StagePane({ side, title, keys, state, stale, onRun, folded, onFold, nam
       </header>
       {!folded && (
         state?.error ? <div className="q-error" role="alert">{state.error}</div>
-          : state?.data || state?.busy ? <Grid documents={state?.data?.documents || []} busy={state?.busy} name={name} notify={notify}
+          : state?.data || state?.busy ? <Grid documents={state?.data?.documents || []} busy={state?.busy} name={name} notify={notify} foot={state?.data ? { word: 'documents', ms: state.data.ms, more: state.data.more } : undefined}
             empty={side === 'in' ? 'Nothing goes into this stage' : 'Nothing comes out of this stage'} />
             : <div className="qa-hint"><i aria-hidden="true">i</i><p>To see the {side === 'in' ? 'input of' : 'output of'} this stage, press <b>▶ Run</b> above (<kbd>{keys}</kbd>).</p></div>
       )}
     </section>
+  );
+}
+
+/** The Code tab: the pipeline as Mongo Shell text. It is typed or pasted here, and the stages follow as soon as it reads well. */
+function PipelineCode({ code, collection, stages, notify, busy, onStages, onRun }) {
+  const [text, setText] = useState(code);
+  const [problem, setProblem] = useState('');
+  const line = Number(/^Line (\d+):/.exec(problem)?.[1]) || undefined;
+  const on = stages.filter((s) => s.on);
+  const off = stages.length - on.length;
+  const type = (next) => {
+    setText(next);
+    try {
+      const read = readPipeline(next);
+      // a stage that kept its place and operator stays the same stage; those switched off are not in the text, and stay
+      const all = read.stages.map((s, i) => (on[i]?.op === s.op ? { ...on[i], body: s.body } : newStage(s.op, s.body)));
+      stages.forEach((s, i) => { if (!s.on) all.splice(Math.min(i, all.length), 0, s); });
+      onStages(all.length ? all : [newStage('$match', '{}')]);
+      setProblem(read.collection && read.collection !== collection ? `The text names the collection “${read.collection}”, but this tab reads “${collection}”: it runs on ${collection}.` : '');
+    } catch (error) { setProblem(error.message); }
+  };
+  const paste = async () => {
+    try { type(await navigator.clipboard.readText()); } catch { notify('The browser did not allow reading the clipboard: click in the box and press Ctrl+V'); }
+  };
+  return (
+    <div className="qm-code qa-code">
+      <CodeArea language="mongo" rows={14} value={text} onChange={(e) => type(e.target.value)} markLine={line} placeholder={'[\n  { $match: { } }\n]'} />
+      <div className="qm-code-actions">
+        <span className={`qa-code-state ${problem ? 'bad' : ''}`} role="status">{problem || `✓ ${on.length} stage${on.length === 1 ? '' : 's'}${off ? ` · ${off} switched off, not shown here` : ''}`}</span>
+        <span className="grow" />
+        <button type="button" className="btn sm" onClick={paste} title="Replace the text with what you copied">Paste</button>
+        <button type="button" className="btn sm" disabled={line !== undefined} onClick={() => setText(code)} title="Write the stages again, neatly">Tidy up</button>
+        <button type="button" className="btn sm" onClick={() => copy(text, notify, 'the code')}>⧉ Copy</button>
+        <button type="button" className="btn sm primary" disabled={busy || line !== undefined} onClick={onRun} title="Run the whole pipeline (Ctrl+Enter)">▶ Run</button>
+      </div>
+    </div>
   );
 }
 
@@ -223,14 +263,14 @@ function Aggregate({ tab, onChange, notify }) {
   const limit = tab.aggLimit || 50;
   const setStages = (next) => onChange({ stages: next });
   const update = (id, patch) => setStages(stages.map((s) => (s.id === id ? { ...s, ...patch } : s)));
-  const enabled = (n) => stages.slice(0, n + 1).filter((s) => s.on).map(stageText);   // n = -1: the collection as it is
-  const sigOf = (n) => JSON.stringify([enabled(n), limit, tab.collection]);
+  const enabled = (n, from = stages) => from.slice(0, n + 1).filter((s) => s.on).map(stageText);   // n = -1: the collection as it is
+  const sigOf = (n, from) => JSON.stringify([enabled(n, from), limit, tab.collection]);
 
-  const run = async (key, n) => {
-    const sig = sigOf(n);
+  const run = async (key, n, from) => {
+    const sig = sigOf(n, from);
     setRuns((all) => ({ ...all, [key]: { ...all[key], busy: true, error: '' } }));
     try {
-      const data = await api.mongoAggregate({ connectionId: tab.connectionId, collection: tab.collection, stages: enabled(n), limit });
+      const data = await api.mongoAggregate({ connectionId: tab.connectionId, collection: tab.collection, stages: enabled(n, from), limit });
       setRuns((all) => ({ ...all, [key]: { busy: false, data, sig } }));
     } catch (e) { setRuns((all) => ({ ...all, [key]: { busy: false, error: e.message, sig } })); }
   };
@@ -261,6 +301,32 @@ function Aggregate({ tab, onChange, notify }) {
   const stage = typeof view === 'number' ? stages[view] : null;
   const all = runs.all;
 
+  // ---- the helper: the fields of the collection (from a sample), or exactly those that reach a stage once they were read
+  const helperOpen = tab.aggHelper ?? true;
+  const [sample, setSample] = useState(null);                 // { path: { type: count } }, null while it is read
+  useEffect(() => {
+    if (!helperOpen) return undefined;
+    let stop = false;
+    setSample(null);
+    api.mongoFields(tab.connectionId, tab.collection).then(
+      (r) => { if (!stop) setSample(Object.fromEntries(r.fields.map((f) => [f.path, Object.fromEntries(Object.entries(f.types).map(([t, n]) => [FIELD_TYPE[t] || t, n]))]))); },
+      () => { if (!stop) setSample({}); });
+    return () => { stop = true; };
+  }, [helperOpen, tab.connectionId, tab.collection]);
+  const reach = stage && view > 0 ? (runs[`${stage.id}:in`]?.data || runs[`${stages[view - 1].id}:out`]?.data)?.documents : null;
+  const helperTypes = useMemo(() => (reach?.length ? fieldTypes(reach) : sample || {}), [reach, sample]);
+  const addStages = (list) => {
+    const fresh = list.map(({ op, body }) => newStage(op, body));
+    const empty = stages.length === 1 && stages[0].op === '$match' && /^\{\s*\}$/.test(stages[0].body.trim());
+    const next = empty ? fresh : [...stages, ...fresh];
+    onChange({ stages: next, aggView: 'pipeline' });
+    run('all', next.length - 1, next);
+  };
+  const helper = helperOpen && view !== 'code' ? (
+    <AggHelper stage={stage} types={helperTypes} loading={sample === null} connectionId={tab.connectionId} onBody={(body) => { update(stage.id, { body }); notify(`${stage.op} is written`); }}
+      onAdd={addStages} onClose={() => onChange({ aggHelper: false })} onReadInput={stage && view > 0 ? () => runStage(view, 'in') : undefined} />
+  ) : null;
+
   return (
     <div className="qa">
       <div className="qa-bar">
@@ -275,6 +341,7 @@ function Aggregate({ tab, onChange, notify }) {
         </div>
         <span className="grow" />
         <div className="qm-stages-actions">
+          {view !== 'code' && <button type="button" className={`btn sm ${helperOpen ? 'on' : ''}`} aria-pressed={helperOpen} onClick={() => onChange({ aggHelper: !helperOpen })}>🧩 Helper</button>}
           <SaveQueryButton saved={tab.saved} notify={notify} onSaved={(item) => onChange({ saved: item, title: item.name })}
             query={() => ({ kind: 'mongo', connectionId: tab.connectionId, collection: tab.collection, text: code, stages: stages.map(({ op, body, on }) => ({ op, body, on })) })} />
           <CreateViewButton kind="mongo" connectionId={tab.connectionId} collection={tab.collection} notify={notify}
@@ -284,16 +351,13 @@ function Aggregate({ tab, onChange, notify }) {
       </div>
 
       {view === 'code' && (
-        <div className="qm-code qa-code">
-          <pre>{code}</pre>
-          <div className="qm-code-actions">
-            <button type="button" className="btn sm" onClick={() => { navigator.clipboard?.writeText(code); notify('Copied the Mongo Shell code'); }}>Copy</button>
-          </div>
-        </div>
+        <PipelineCode code={code} collection={tab.collection} stages={stages} notify={notify} busy={all?.busy}
+          onStages={setStages} onRun={() => { show('pipeline'); runAll(); }} />
       )}
 
       {view === 'pipeline' && (
-        <div className="qm-agg">
+        <div className={`qm-agg ${helper ? 'with-helper' : ''}`}>
+          {helper}
           <div className="qm-stages">
             <div className="qm-stages-head">
               <b>Pipeline</b>
@@ -304,8 +368,8 @@ function Aggregate({ tab, onChange, notify }) {
                 <li key={s.id} className={`qm-stage ${s.on ? '' : 'off'}`} style={{ '--i': i }}>
                   <div className="qm-stage-head">
                     <span className="qm-stage-n">{i + 1}</span>
-                    <select value={s.op} onChange={(e) => update(s.id, { op: e.target.value, body: STAGES[e.target.value] })}>
-                      {Object.keys(STAGES).map((op) => <option key={op}>{op}</option>)}
+                    <select value={s.op} onChange={(e) => update(s.id, { op: e.target.value, body: STAGES[e.target.value] ?? s.body })}>
+                      {opsWith(s.op).map((op) => <option key={op}>{op}</option>)}
                     </select>
                     <span className="grow" />
                     <label className="qm-switch" title="Use this stage"><input type="checkbox" checked={s.on} onChange={(e) => update(s.id, { on: e.target.checked })} /><i /></label>
@@ -331,7 +395,7 @@ function Aggregate({ tab, onChange, notify }) {
               <button type="button" className="btn primary" disabled={all?.busy} onClick={runAll} title="Run the whole pipeline (Ctrl+Enter)">▶ Run all</button>
             </div>
             {all?.error && <div className="q-error" role="alert">{all.error}</div>}
-            {all?.data || all?.busy ? <Grid documents={all?.data?.documents || []} busy={all?.busy} name={`${tab.collection}-aggregate`} notify={notify} empty="Nothing comes out of the pipeline" />
+            {all?.data || all?.busy ? <Grid documents={all?.data?.documents || []} busy={all?.busy} name={`${tab.collection}-aggregate`} notify={notify} foot={all?.data ? { word: 'documents', ms: all.data.ms, more: all.data.more } : undefined} empty="Nothing comes out of the pipeline" />
               : <div className="qa-hint"><i aria-hidden="true">i</i><p>Press <b>▶ Run all</b> (<kbd>Ctrl+Enter</kbd>) to see what the pipeline gives. Open a stage (⤢) to see what goes into it and what comes out.</p></div>}
           </div>
         </div>
@@ -342,8 +406,8 @@ function Aggregate({ tab, onChange, notify }) {
           <div className="qa-stage-head">
             <b>Stage {view + 1}</b>
             <label className="qa-op">Operator
-              <select value={stage.op} onChange={(e) => update(stage.id, { op: e.target.value, body: STAGES[e.target.value] })}>
-                {Object.keys(STAGES).map((op) => <option key={op}>{op}</option>)}
+              <select value={stage.op} onChange={(e) => update(stage.id, { op: e.target.value, body: STAGES[e.target.value] ?? stage.body })}>
+                {opsWith(stage.op).map((op) => <option key={op}>{op}</option>)}
               </select>
             </label>
             <span className="grow" />
@@ -353,7 +417,7 @@ function Aggregate({ tab, onChange, notify }) {
             <button type="button" className="btn sm" title="Add a stage after this one" onClick={() => add(view)}>＋ Stage after</button>
             <button type="button" className="icon-btn danger" title="Remove this stage" onClick={() => remove(view)}>✕</button>
           </div>
-          <div className="qa-editor"><StageText stage={stage} big onChange={(body) => update(stage.id, { body })} /></div>
+          <div className={`qa-editor ${helper ? 'with-helper' : ''}`}><StageText stage={stage} big onChange={(body) => update(stage.id, { body })} />{helper}</div>
           <div className="qa-data-head">
             <b>Stage data</b>
             <span className="muted small">Input: what the stages before this one give{view === 0 ? ' (here: the collection itself)' : ''}. Output: after this stage.</span>

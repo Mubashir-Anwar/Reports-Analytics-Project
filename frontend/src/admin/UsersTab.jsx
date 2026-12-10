@@ -299,7 +299,7 @@ function AccessReportCard({ notify }) {
 }
 
 const PAGE = 20;
-const SECTIONS = [['accounts', '👤', 'Accounts'], ['bulk', '⇪', 'Add many'], ['teams', '👥', 'Teams'], ['requests', '🔑', 'Requests'], ['access', '🛡', 'Who can open what']];
+const SECTIONS = [['accounts', 'Accounts'], ['bulk', 'Add many'], ['teams', 'Teams'], ['requests', 'Requests'], ['access', 'Who can open what']];
 
 export default function UsersTab({ notify }) {
   const [section, setSection] = useState(() => { try { return localStorage.getItem('admin-users-section') || 'accounts'; } catch { return 'accounts'; } });
@@ -317,6 +317,7 @@ export default function UsersTab({ notify }) {
   useEffect(() => { if (wantsAdmin && showForm) { newUser.current?.scrollIntoView({ block: 'start' }); newUser.current?.querySelector('input')?.focus(); } }, [wantsAdmin, showForm]);
   const [formMessage, setFormMessage] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [managed, setManaged] = useState('');      // username whose rights and account are open
   const [contact, setContact] = useState('');      // username whose name / e-mail / phone is being edited
 
   const load = useCallback(() => {
@@ -371,9 +372,9 @@ export default function UsersTab({ notify }) {
   return (
     <div className="ut">
       <div className="ut-tabs" role="tablist" aria-label="Users and rights">
-        {SECTIONS.map(([id, icon, label]) => (
+        {SECTIONS.map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={section === id} className={section === id ? 'on' : ''} onClick={() => setSection(id)}>
-            <span aria-hidden="true">{icon}</span>{label}{id === 'accounts' && <em>{data.total ?? data.users.length}</em>}
+            {label}{id === 'accounts' && <em>{data.total ?? data.users.length}</em>}
           </button>
         ))}
       </div>
@@ -385,8 +386,8 @@ export default function UsersTab({ notify }) {
     <div className={showForm ? 'grid-2' : 'ut-one'}>
       <section className="card">
         <div className="card-head">
-          <div><p className="eyebrow">Accounts</p><h2>Users and rights</h2>
-            <p className="muted">Each account sees only the parts it has a right for. A super admin has every right and is the only one who may manage administrators; there can be several. Changing rights signs that user out.</p></div>
+          <div><h2>Accounts</h2>
+            <p className="muted">A person sees only the parts they have a right for. Changing rights signs them out.</p></div>
           <div className="row">
             <button className="btn" onClick={load}>Refresh</button>
             <button className="btn" onClick={() => setSection('bulk')} title="A table or a CSV: many accounts, each with its own rights">⇪ Add many</button>
@@ -409,11 +410,17 @@ export default function UsersTab({ notify }) {
         <div className="stack">
           {!loading && !data.users.length && <div className="empty">{filtered ? 'Nobody matches. Try another name or filter.' : 'No users yet. Create the first one with ＋ New user.'}</div>}
           {data.users.map((user) => (
-            <div key={user.username} className="item user-item">
-              <div>
-                <strong>{user.fullName ? `${user.fullName} · ` : ''}{user.username}{user.superAdmin ? <span className="chip accent"> super admin</span> : null}{user.disabled ? ' (disabled)' : ''}{user.temporary ? <span className="chip warn"> setup admin · {user.expired ? 'time is over' : `ends ${formatWhen(user.expiresAt)}`}</span> : null}</strong>
-                <small>{user.email || <span className="field-bad">no e-mail</span>}{user.phone ? ` · ${user.phone}` : ''} · last sign-in: {formatWhen(user.lastLoginAt)} · created {formatWhen(user.createdAt)}{user.mustChangePassword ? ' · must choose a new password' : ''}</small>
+            <div key={user.username} className={`item user-item ${managed === user.username ? 'open' : ''} ${user.disabled ? 'off' : ''}`}>
+              <span className="ut-face" aria-hidden="true">{(user.fullName || user.username).split(/[\s._-]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase()}</span>
+              <div className="ut-who">
+                <strong>{user.fullName || user.username}{user.fullName && <span className="ut-login">{user.username}</span>}{user.superAdmin ? <span className="chip accent"> super admin</span> : null}{user.disabled ? ' (disabled)' : ''}{user.temporary ? <span className="chip warn"> setup admin · {user.expired ? 'time is over' : `ends ${formatWhen(user.expiresAt)}`}</span> : null}</strong>
+                <small>{user.email || <span className="field-bad">no e-mail</span>}{user.phone ? ` · ${user.phone}` : ''} · {user.lastLoginAt ? `last sign-in ${formatWhen(user.lastLoginAt)}` : 'never signed in'}{user.mustChangePassword ? ' · must choose a new password' : ''}</small>
               </div>
+              <span className="ut-rights" title={allRights.filter((r) => user.superAdmin || user.rights.includes(r.id)).map((r) => r.label).join(', ')}>
+                {user.superAdmin ? 'May do everything' : user.rights.length ? <>{allRights.filter((r) => user.rights.includes(r.id)).slice(0, 2).map((r) => r.label).join(', ')}{user.rights.length > 2 && ` +${user.rights.length - 2}`}</> : 'No rights yet'}
+              </span>
+              <button type="button" className="btn sm ut-manage" aria-expanded={managed === user.username} onClick={() => { setManaged(managed === user.username ? '' : user.username); setContact(''); }}>{managed === user.username ? 'Close' : 'Manage'}</button>
+              {managed === user.username && <div className="ut-open">
               {contact === user.username && (
                 <ContactEditor user={user} onClose={() => setContact('')}
                   onSave={async (change) => { if (await update(user, change, `Details of ${user.username} saved.`)) setContact(''); }} />
@@ -431,7 +438,9 @@ export default function UsersTab({ notify }) {
                 {canEdit(user) && <button className="btn sm quiet" onClick={() => resetPassword(user)}>Set password</button>}
                 {canEdit(user) && <button className="btn sm" onClick={() => update(user, { disabled: !user.disabled }, `${user.username} ${user.disabled ? 'enabled' : 'disabled'}.`)}>{user.disabled ? 'Enable' : 'Disable'}</button>}
                 {canEdit(user) && <button className="btn sm danger" onClick={() => remove(user)}>Delete</button>}
+                <small className="muted">Created {formatWhen(user.createdAt)}</small>
               </div>
+              </div>}
             </div>
           ))}
         </div>

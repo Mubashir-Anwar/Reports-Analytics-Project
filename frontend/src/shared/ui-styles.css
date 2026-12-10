@@ -131,9 +131,6 @@
   transform: translateY(-2px) !important; box-shadow: var(--shadow) !important; border-color: var(--line-strong) !important;
   transition: transform .2s var(--ease), box-shadow .2s var(--ease), border-color .2s !important; }
 /* home hero: calm card, a thin accent rule instead of the offset shadow */
-:root[data-style="studio"] .hm-hero { border: 1px solid var(--line); box-shadow: var(--shadow); background-image: none; position: relative; }
-:root[data-style="studio"] .hm-hero::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--accent); }
-:root[data-style="studio"] .hm-art i { border-radius: 6px 6px 2px 2px; }
 :root[data-style="studio"] .hm-ico { border-radius: 12px; }
 /* sign-in page */
 :root[data-style="studio"] .pxl-brand { border-right: 1px solid var(--line); background: var(--soft); }
@@ -188,18 +185,7 @@
   transform: translateY(-4px) !important; box-shadow: 0 6px 0 0 var(--px-shadow) !important; border-color: var(--bold-ink) !important;
   transition: transform .18s var(--spring), box-shadow .18s var(--ease) !important; }
 /* home: a sunny hero block, and every part card wears its own flat colour */
-:root[data-style="bold"] .hm-hero { --text: #111111; --muted: #3d3d3d; --panel: #ffffff; --soft: #fff3c4; color: #111111; border: 2px solid var(--bold-ink); border-radius: 28px; box-shadow: 0 8px 0 0 var(--px-shadow); background: var(--bold-sun); background-image: none; }
-:root[data-style="bold"] .hm-hero h1 { font-size: clamp(28px, 5vw, 48px); font-weight: 900; letter-spacing: -.045em; }
-:root[data-style="bold"] .hm-art i { border-radius: 14px 14px 4px 4px; opacity: 1 !important; border: 2px solid var(--bold-ink); }
-:root[data-style="bold"] .hm-art i:nth-child(1) { background: var(--tint-g); } :root[data-style="bold"] .hm-art i:nth-child(2) { background: var(--tint-v); }
-:root[data-style="bold"] .hm-art i:nth-child(3) { background: var(--tint-b); } :root[data-style="bold"] .hm-art i:nth-child(4) { background: var(--accent); }
-:root[data-style="bold"] .hm-art i:nth-child(5) { background: var(--panel); }
-:root[data-style="bold"] .hm-part { background: var(--t, var(--panel)); }
-:root[data-style="bold"] .hm-part h2 { font-size: 22px; }
-:root[data-style="bold"] .hm-part p { color: var(--text); opacity: .82; }
 :root[data-style="bold"] .hm-ico { border-radius: 16px; background: var(--panel); border: 2px solid var(--bold-ink); color: var(--text); }
-:root[data-style="bold"] .hm-fact, :root[data-style="bold"] .hm-open { color: var(--text); }
-:root[data-style="bold"] .hm-num { border: 2px solid var(--bold-ink); color: var(--text); }
 /* sign-in page */
 :root[data-style="bold"] .pxl-brand { background: var(--tint-a); border-right: 2px solid var(--bold-ink); }
 :root[data-style="bold"] .pxl-hero h2 { font-weight: 900; letter-spacing: -.055em; }
@@ -450,8 +436,6 @@
 :root[data-style="unikrew"] .fx-menu { box-shadow: var(--shadow-lg); }
 :root[data-style="unikrew"][data-bar="accent"] .fx-nav { --fx-bg: var(--accent); --fx-bg-2: var(--accent); background: var(--accent); }
 /* home: an amber rule on the open part, the week bars in amber */
-:root[data-style="unikrew"] .hm-part::before { background: var(--uk-amber); opacity: 1; }
-:root[data-style="unikrew"] .hm-bar-fill { background: var(--uk-amber); }
 :root[data-style="unikrew"] .hm-ico, :root[data-style="unikrew"] .hm-dot { border-radius: 12px; }
 /* sign-in page: the brand side becomes the navy night with an amber accent */
 :root[data-style="unikrew"] .pxl-brand { background: var(--uk-night); color: #ffffff; border-right: 0; }

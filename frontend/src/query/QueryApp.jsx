@@ -7,6 +7,7 @@ import Resizer, { useStoredWidth } from '../shared/Resizer.jsx';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import NavBar from '../shared/NavBar.jsx';
 import { api } from '../api.js';
+import { copy as copyText } from './Grid.jsx';
 import MongoView from './MongoView.jsx';
 import SqlView from './SqlView.jsx';
 import { ModelJoinDialog } from '../shared/ModelJoin.jsx';
@@ -258,7 +259,7 @@ export default function QueryApp() {
   const saved = useSavedQueries();
   const [editing, setEditing] = useState(null);     // a saved query being renamed / shared
   const [hintsOpen, setHintsOpen] = useState(false);
-  const copy = (text, what) => { navigator.clipboard?.writeText(text); setToast(`Copied ${what}`); };
+  const copy = (text, what) => copyText(text, setToast, what);
 
   /** Right-click on the tree: what can be done with that collection, table or data source. */
   const showMenu = (event, target) => {

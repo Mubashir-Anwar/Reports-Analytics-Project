@@ -20,15 +20,15 @@ export default function CapacityCard() {
   const used = Math.round((now.running / Math.max(1, now.limit)) * 100);
   return (
     <section className="card capacity">
-      <div className="card-head"><div><p className="eyebrow">Capacity · this server process</p><h2>{now.running} of {now.limit} report places in use</h2></div></div>
+      <div className="card-head"><div><h2>Reports running now</h2><p className="muted">{now.running} of {now.limit} places in use on this server</p></div></div>
       <div className="cap-meter" role="meter" aria-valuemin={0} aria-valuemax={now.limit} aria-valuenow={now.running} aria-label="Report places in use">
         <span style={{ width: `${used}%` }} className={used >= 90 ? 'hot' : used >= 60 ? 'warm' : ''} />
       </div>
       <ul className="cap-list">
-        <li><b>{now.waiting}</b> waiting for a place (up to {limits.queueWaitSeconds} s, then “busy, try again”)</li>
-        <li><b>{n(now.served)}</b> made since start · peak {now.peak} at once</li>
-        <li><b>{n(now.rejectedBusy)}</b> turned away because all places were taken · <b>{n(now.rejectedPerCaller)}</b> because one caller already had {limits.maxPerCaller}</li>
-        <li><b>{background.running}</b> background runs working, <b>{background.queued}</b> queued ({background.workers} workers)</li>
+        <li><b>{now.waiting}</b><span>waiting<small>up to {limits.queueWaitSeconds} s, then “busy”</small></span></li>
+        <li><b>{n(now.served)}</b><span>made since start<small>at most {now.peak} at once</small></span></li>
+        <li><b>{n(now.rejectedBusy + now.rejectedPerCaller)}</b><span>turned away<small>{n(now.rejectedPerCaller)} because one caller already had {limits.maxPerCaller}</small></span></li>
+        <li><b>{background.running}</b><span>in the background<small>{background.queued} queued, {background.workers} workers</small></span></li>
       </ul>
       <details>
         <summary>Limits (change them in <a href="#limits">Admin → Limits</a>, no restart needed)</summary>
