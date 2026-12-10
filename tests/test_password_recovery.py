@@ -241,12 +241,18 @@ def test_the_schema_reaches_version_13():
 
 
 # ---------------------------------------------------------------- against bots and repeats
+def _counted():
+    """(entities, the rows of counted events)."""
+    from backend.app.db import entities as ent
+    db = ent.get_entities()
+    return db, ent.SECURITY_STATE, db.find(ent.SECURITY_STATE, {"kind": "event"})
+
+
 def _forget_recent_asks():
-    from backend.app.security import shared_state
-    from backend.app.storage.store import get_store
-    data = get_store().read_json(shared_state.FAILURES_KEY) or {}
-    for key in [key for key in data if key.startswith("reset-user:")]:
-        shared_state.clear_failures(key)
+    db, entity, rows = _counted()
+    for row in rows:
+        if row["subject"].startswith("reset-user:"):
+            db.delete(entity, row["id"])
 
 
 def test_the_form_token_is_needed_once_and_not_too_fast(client, mail, monkeypatch):
@@ -293,15 +299,12 @@ def test_one_code_per_account_every_two_minutes_and_five_a_day(client, mail, mon
 
 def _forget_recent_asks_short():
     """Make the account's earlier requests look 3 minutes old (past the 2-minute wait, inside the day)."""
-    from backend.app.security import shared_state
-    from backend.app.storage.store import get_store
-    store = get_store()
-    data = store.read_json(shared_state.FAILURES_KEY) or {}
-    for key, stamps in data.items():
-        if key.startswith("reset-user:"):
-            data[key] = [stamp - 180 for stamp in stamps]
-    data.pop("reset:testclient", None)                      # the 5-per-10-minutes limit of this computer
-    store.write_json(shared_state.FAILURES_KEY, data)
+    db, entity, rows = _counted()
+    for row in rows:
+        if row["subject"].startswith("reset-user:"):
+            db.put(entity, {**row, "at": row["at"] - 180_000})
+        elif row["subject"] == "reset:testclient":          # the 5-per-10-minutes limit of this computer
+            db.delete(entity, row["id"])
 
 
 def test_everyone_together_is_limited(client, mail, monkeypatch):
@@ -321,9 +324,7 @@ def test_a_short_counter_never_trims_a_long_one(client):
 
 
 def _age(key, seconds):
-    from backend.app.security import shared_state
-    from backend.app.storage.store import get_store
-    store = get_store()
-    data = store.read_json(shared_state.FAILURES_KEY) or {}
-    data[key] = [stamp - seconds for stamp in data[key]]
-    store.write_json(shared_state.FAILURES_KEY, data)
+    db, entity, rows = _counted()
+    for row in rows:
+        if row["subject"] == key:
+            db.put(entity, {**row, "at": row["at"] - seconds * 1000, "until": row["until"] - seconds * 1000})

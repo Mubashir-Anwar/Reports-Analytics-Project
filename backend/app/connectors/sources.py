@@ -101,16 +101,40 @@ def _sql_path(path: Path) -> str:
     return str(path).replace("\\", "/").replace("'", "''")
 
 
+# An .xlsx is a ZIP: a small one may unpack to gigabytes and take the whole server's memory with it
+MAX_UNPACKED_BYTES = 600 * 1024 * 1024
+MAX_EXCEL_CELLS = 10_000_000
+
+
+def _refuse_zip_bomb(data: bytes) -> None:
+    import zipfile
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            unpacked = sum(item.file_size for item in archive.infolist())
+    except (zipfile.BadZipFile, ValueError, OSError):
+        return                                   # not a ZIP: the reader says so
+    if unpacked > MAX_UNPACKED_BYTES:
+        raise ConnectorQueryError(f"The Excel file is too big: {unpacked // 1024 // 1024:,} MB when unpacked "
+                                  f"(at most {MAX_UNPACKED_BYTES // 1024 // 1024:,} MB). Save it as CSV or split it")
+
+
 def _excel_tables(data: bytes) -> list[tuple[str, list[str], list[list[Any]]]]:
     from openpyxl import load_workbook
+    _refuse_zip_bomb(data)
+    cells = 0
     try:
         book = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
     except Exception as exc:  # noqa: BLE001 - zip / xml errors of a broken file
         raise ConnectorQueryError(f"The Excel file cannot be read: {exc}") from None
     out = []
     for sheet in book.worksheets:
-        rows = [list(row) for row in sheet.iter_rows(values_only=True)]
-        rows = [row for row in rows if any(v not in (None, "") for v in row)]
+        rows = []
+        for row in sheet.iter_rows(values_only=True):
+            cells += len(row)
+            if cells > MAX_EXCEL_CELLS:
+                raise ConnectorQueryError(f"The Excel file has more than {MAX_EXCEL_CELLS:,} cells. Save it as CSV or split it")
+            if any(v not in (None, "") for v in row):
+                rows.append(list(row))
         if not rows:
             continue
         header, body = rows[0], rows[1:]

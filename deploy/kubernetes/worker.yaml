@@ -85,6 +85,7 @@ spec:
               cpu: "1"
               memory: 2Gi
             limits:
+              cpu: "4"                        # also tells the service how many CPUs to plan for, not the whole node's
               memory: 8Gi
           securityContext:
             allowPrivilegeEscalation: false

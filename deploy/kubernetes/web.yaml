@@ -122,6 +122,7 @@ spec:
               cpu: "1"
               memory: 2Gi
             limits:
+              cpu: "4"                        # also tells the service how many CPUs to plan for, not the whole node's
               memory: 8Gi
           securityContext:
             allowPrivilegeEscalation: false
@@ -152,8 +153,8 @@ spec:
     matchLabels:
       app.kubernetes.io/name: analysis-web
 ---
-# Adds web pods when they are busy (needs the metrics server). Each pod opens up to 10 database connections:
-# keep maxReplicas × 10 + the workers' under max_connections in postgres.yaml.
+# Adds web pods when they are busy (needs the metrics server). Each pod opens up to 20 database connections
+# (15 for rows + REPORTING_DOCUMENT_CONNECTIONS, 4): keep (maxReplicas + 1 during an upgrade + workers) × 20 under max_connections in postgres.yaml.
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:

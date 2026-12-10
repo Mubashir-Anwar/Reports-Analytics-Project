@@ -39,7 +39,7 @@ def _post(url: str, body: dict[str, Any], timeout: float, api_key: str = "") -> 
     except urllib.error.HTTPError as error:
         detail = error.read(400).decode("utf-8", "replace").strip()
         raise ModelError(f"The model server answered {error.code}{': ' + detail if detail else ''}") from None
-    except (urllib.error.URLError, TimeoutError, OSError) as error:
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as error:
         reason = getattr(error, "reason", error)
         raise ModelError(f"The model server at {url.split('/api/')[0].split('/v1/')[0]} cannot be reached ({reason})") from None
     if len(raw) > MAX_ANSWER_BYTES:

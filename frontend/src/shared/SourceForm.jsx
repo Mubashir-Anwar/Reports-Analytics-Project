@@ -171,6 +171,9 @@ export default function SourceForm({ type, id, editing, onChange, notify = () =>
             {f.auth === 'basic' && text('user', 'User name', { autoComplete: 'off' })}
             {f.auth !== 'none' && <label className="aw-field">{{ bearer: 'Token', header: 'Key', basic: 'Password' }[f.auth]}<PasswordInput autoComplete="new-password" value={f.password} onChange={(e) => set({ password: e.target.value })} /></label>}
           </div>
+          {f.auth !== 'none' && /^http:\/\//i.test(f.base.trim()) && (
+            <p className="sf-note sf-warn" role="alert"><b>http:// is not safe for a key.</b> Anyone on the way can read it, so this is refused. Use the https:// address of the API. (On a trusted network an administrator can set <code>REPORTING_API_SOURCE_ALLOW_HTTP_AUTH=true</code>.)</p>
+          )}
           <div className="sf-api" role="group" aria-label="Tables">
             <div className="sf-api-head"><span>Table name</span><span>Path</span><span>Where the records are</span><span /></div>
             {f.apiTables.map((t, i) => (

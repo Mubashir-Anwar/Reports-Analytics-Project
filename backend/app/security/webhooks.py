@@ -58,7 +58,7 @@ def deliver(url: str, secret: str, event: str, payload: dict[str, Any], *, deliv
         "X-Reporting-Timestamp": stamp, "X-Reporting-Signature": signature(secret, stamp, body),
         **({"X-Reporting-Delivery": delivery_id} if delivery_id else {})})
     try:
-        with outbound.open_url(request, TIMEOUT_SECONDS) as answer:
+        with outbound.open_url(request, TIMEOUT_SECONDS, allow_private=outbound.private_allowed()) as answer:
             return 200 <= answer.status < 300, f"HTTP {answer.status}"
     except ValueError as exc:
         return False, str(exc)

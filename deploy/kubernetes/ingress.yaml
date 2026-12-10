@@ -14,6 +14,13 @@ metadata:
     nginx.ingress.kubernetes.io/proxy-send-timeout: "300"
     nginx.ingress.kubernetes.io/ssl-redirect: "true"
     nginx.ingress.kubernetes.io/load-balance: ewma           # the least busy pod gets the next request
+    # Rate limits in front of every web pod, per visitor address (over it: 503). Each ingress-nginx controller pod counts on
+    # its own: the real ceiling is these numbers x the controller's replicas. The guard inside the service counts per web
+    # pod (docs/KUBERNETES.md, "Traffic limits"). The address must be the visitor's: set externalTrafficPolicy: Local on
+    # the controller's Service, or use-forwarded-headers when a trusted load balancer is in front.
+    nginx.ingress.kubernetes.io/limit-rps: "50"
+    nginx.ingress.kubernetes.io/limit-burst-multiplier: "5"
+    nginx.ingress.kubernetes.io/limit-connections: "100"
 spec:
   ingressClassName: nginx
   tls:

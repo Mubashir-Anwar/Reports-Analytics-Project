@@ -77,8 +77,10 @@ Why this design:
 * **Done in the middleware**, so pages and API calls need no change and a user never sees the sign-in page while the
   session lasts. Two requests sent at the same moment with the same old cookie both work (30-second grace), so a page
   that loads 12 visuals at once never signs its user out.
-* **Shared state**: refresh tokens live in the system database (`meta/refresh-tokens.json`), so a sign-out on one
-  instance ends the session on all of them.
+* **Shared state**: refresh tokens live in the system database (table `refresh_tokens`), so a sign-out on one
+  instance ends the session on all of them. Refresh tokens, ended sessions, counted tries and used forms are one row
+  each (`refresh_tokens`, `security_state`): two instances writing at the same moment never lose each other's change,
+  and "used once" is decided by the primary key of the database.
 
 ### Other ways in (unchanged)
 

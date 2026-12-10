@@ -309,19 +309,27 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
     from backend.app.security.users import _hash_password  # noqa: PLC0415
     from backend.app.storage.store import get_store  # noqa: PLC0415
 
-    requests_key = "people/account-requests.json"
+    requests_key, requests_folder = "people/account-requests.json", "people/account-requests"
     requestable = [right for right in USER_RIGHTS if right != "admin"]
     waiting_limit = 200
 
     def requests_enabled() -> bool:
         return os.getenv("REPORTING_ACCOUNT_REQUESTS", "on").strip().lower() not in ("off", "false", "0", "no")
 
+    # one document per request: two instances storing at the same moment never overwrite each other's. Requests of
+    # earlier versions are in one document (requests_key); they are read from there until they are decided.
     def load_requests() -> list[dict[str, Any]]:
         raw = get_store().read_json(requests_key) or {}
-        return [item for item in raw.get("requests", []) if isinstance(item, dict)]
+        found = {str(item.get("requestId")): item for item in raw.get("requests", []) if isinstance(item, dict)}
+        found.update({str(item.get("requestId")): item for _key, item in get_store().read_many(requests_folder) if isinstance(item, dict)})
+        return sorted(found.values(), key=lambda item: str(item.get("requestedAt") or ""))
 
-    def save_requests(items: list[dict[str, Any]]) -> None:
-        get_store().write_json(requests_key, {"requests": items[-1000:]}, private=True)
+    def save_request(item: dict[str, Any]) -> None:
+        get_store().write_json(f"{requests_folder}/{item['requestId']}.json", item, private=True)
+        older = {str(row.get("requestId")) for row in (get_store().read_json(requests_key) or {}).get("requests", []) if isinstance(row, dict)}
+        decided = [row for row in load_requests() if row.get("status") != "waiting" and str(row["requestId"]) not in older]
+        for old in decided[:-1000]:                     # only the newest thousand decided ones are kept
+            get_store().delete(f"{requests_folder}/{old['requestId']}.json")
 
     def request_view(item: dict[str, Any]) -> dict[str, Any]:
         view = {key: item.get(key) for key in ("requestId", "username", "fullName", "email", "phone", "note", "rights", "status",
@@ -378,8 +386,8 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         payload = await json_body(request)
         form_key = form_guard.check_token(payload.get("form"), "account-request", min_seconds())
         if form_guard.is_bot(payload):                               # the hidden field: only a bot fills it
-            form_guard.count((key, 600), (day_key, 86400), (all_key, 3600))
             form_guard.use_up(form_key)
+            form_guard.count((key, 600), (day_key, 86400), (all_key, 3600))
             LOG.warning("Account request from %s dropped: the hidden field was filled (a bot)", client)
             ctx.audit_event(request, "user.requestDropped", "?", {"reason": "bot"}, actor="?", actor_type="anonymous")
             return {"message": sent_message}
@@ -399,8 +407,8 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         if not isinstance(wanted, list) or not wanted or any(right not in requestable for right in wanted):
             raise HTTPException(status_code=422, detail={"field": "rights", "message": "Choose at least one part you need"})
         password = valid_password(payload.get("password"))
-        form_guard.count((key, 600), (day_key, 86400), (all_key, 3600))     # every request counts;
         form_guard.use_up(form_key)     # only now, so a field error can be fixed and sent again with the same form
+        form_guard.count((key, 600), (day_key, 86400), (all_key, 3600))     # every request counts
         items = load_requests()
         if sum(1 for item in items if item.get("status") == "waiting") >= waiting_limit:
             raise HTTPException(status_code=429, detail="Many requests are waiting already; ask your administrator directly")
@@ -417,10 +425,11 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
                 return {"message": sent_message}
         salt, digest = _hash_password(password)
         note = " ".join(str(payload.get("note") or "").split())[:500]
-        items.append({"requestId": secrets.token_hex(8), "username": username, **contact, "note": note,
+        stored = {"requestId": secrets.token_hex(8), "username": username, **contact, "note": note,
                       "rights": sorted(set(wanted), key=requestable.index), "salt": salt, "hash": digest,
-                      "iterations": PASSWORD_ITERATIONS, "status": "waiting", "requestedAt": now_iso(), "clientIp": client[:64]})
-        save_requests(items)
+                      "iterations": PASSWORD_ITERATIONS, "status": "waiting", "requestedAt": now_iso(), "clientIp": client[:64]}
+        save_request(stored)
+        items.append(stored)
         ctx.audit_event(request, "user.requested", username, {"rights": sorted(set(wanted))}, actor=username, actor_type="anonymous")
         if form_guard.once_per("account-request:mail", 600):                  # one e-mail per 10 minutes at most
             waiting = sum(1 for item in items if item.get("status") == "waiting")
@@ -451,22 +460,31 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
             if item is None or item.get("status") != "waiting":
                 raise HTTPException(status_code=409, detail="This request is not waiting any more")
             decided = {"decidedBy": getattr(request.state, "actor", ""), "decidedAt": now_iso()}
+            claim = f"account-request:{request_id}"
+            if not shared_state.claim_once(claim, 86400):          # another administrator decides it this very moment
+                raise HTTPException(status_code=409, detail="This request is not waiting any more")
             if decision == "reject":
+                for key in ("salt", "hash", "iterations"):
+                    item.pop(key, None)
                 item.update(status="rejected", reason=" ".join(str(payload.get("reason") or "").split())[:300], **decided)
-                save_requests(items)
+                save_request(item)
                 ctx.audit_event(request, "user.requestRejected", item["username"])
                 return {"status": "rejected"}
             rights = payload.get("rights", item.get("rights") or [])
-            account = prepare_user(request, {key: item.get(key) for key in ("fullName", "email", "phone")} |
-                                   {"rights": rights, "superAdmin": False, "password": generated_password(), "requireEmail": False},
-                                   str(item["username"]))
-            account.update(salt=item["salt"], hash=item["hash"], iterations=item.get("iterations", PASSWORD_ITERATIONS),
-                           mustChangePassword=False, createdBy=decided["decidedBy"])
-            save_user(account, by=decided["decidedBy"])
+            try:
+                account = prepare_user(request, {key: item.get(key) for key in ("fullName", "email", "phone")} |
+                                       {"rights": rights, "superAdmin": False, "password": generated_password(), "requireEmail": False},
+                                       str(item["username"]))
+                account.update(salt=item["salt"], hash=item["hash"], iterations=item.get("iterations", PASSWORD_ITERATIONS),
+                               mustChangePassword=False, createdBy=decided["decidedBy"])
+                save_user(account, by=decided["decidedBy"])
+            except Exception:                                        # the name is taken, …: it can be decided again
+                shared_state.give_back(claim)
+                raise
             item.update(status="approved", **decided)
             for key in ("salt", "hash", "iterations"):            # the account has it now; the request keeps no copy
                 item.pop(key, None)
-            save_requests(items)
+            save_request(item)
         LOG.info("Account %s approved by %s (rights %s)", account["username"], decided["decidedBy"], ",".join(account["rights"]))
         ctx.audit_event(request, "user.created", account["username"], {"rights": account["rights"], "fromRequest": request_id})
         return {"status": "approved", "user": user_view(account)}

@@ -49,7 +49,7 @@ spec:
       containers:
         - name: postgres
           image: postgres:16
-          args: ["-c", "max_connections=300"]   # 10 per instance: Admin → Capacity says how many you need
+          args: ["-c", "max_connections=400"]   # up to 20 per instance: Admin → Capacity says how many you need
           env:
             - name: POSTGRES_DB
               value: reporting

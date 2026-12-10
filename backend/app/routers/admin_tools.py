@@ -114,11 +114,20 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
             "exportDirectory": str(export_directory()),
         }
 
+    def traffic_view() -> dict[str, Any]:
+        """This process's numbers, and how many web processes there are: each counts on its own (traffic.py)."""
+        from backend.app import cluster  # noqa: PLC0415
+        try:
+            web = sum(1 for item in cluster.instances(include_gone=False) if item.get("role") != "worker")
+        except Exception:  # noqa: BLE001 - the number is only shown
+            web = 1
+        return {**traffic.GUARD.view(), "webProcesses": max(1, web), "instance": cluster.INSTANCE_ID}
+
     @app.get("/api/admin/traffic")
     def get_traffic(request: Request) -> dict[str, Any]:
         """Who is calling this server process, how often, and which addresses are blocked."""
         require_admin(request)
-        return traffic.GUARD.view()
+        return traffic_view()
 
     @app.post("/api/admin/traffic/blocks")
     async def block_address(request: Request) -> dict[str, Any]:
@@ -136,7 +145,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from None
         ctx.audit_event(request, "traffic.blocked", item["address"], {"minutes": minutes, "reason": item["reason"]})
-        return traffic.GUARD.view()
+        return traffic_view()
 
     @app.delete("/api/admin/traffic/blocks")
     async def unblock_address(request: Request) -> dict[str, Any]:
@@ -147,7 +156,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         if not await run_in_threadpool(traffic.remove_block, address):
             raise HTTPException(status_code=404, detail="This address is not blocked")
         ctx.audit_event(request, "traffic.unblocked", address, {})
-        return traffic.GUARD.view()
+        return traffic_view()
 
     @app.get("/api/admin/limits")
     def get_limits(request: Request) -> dict[str, Any]:

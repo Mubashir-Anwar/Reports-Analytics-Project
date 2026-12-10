@@ -56,7 +56,7 @@ def check_token(token: Any, purpose: str, min_seconds: int) -> str:
     if not secrets.compare_digest(parts[2], expected) or age > TOKEN_HOURS * 3600 or age < -60:
         raise HTTPException(status_code=400, detail=OUT_OF_DATE)
     used = f"form:{purpose}:{parts[1][:32]}"
-    if shared_state.recent_failures(used, TOKEN_HOURS * 3600):
+    if shared_state.claimed_at(used) is not None:            # the early answer; use_up() is what decides
         raise HTTPException(status_code=400, detail=SENT_ALREADY)
     if age < min_seconds:
         raise HTTPException(status_code=429, detail=TOO_QUICK)
@@ -64,8 +64,10 @@ def check_token(token: Any, purpose: str, min_seconds: int) -> str:
 
 
 def use_up(used: str) -> None:
-    """The token cannot be sent again (call it once the form passed its field checks)."""
-    shared_state.record_failure(used, TOKEN_HOURS * 3600)
+    """Take the token: HTTPException 400 when it was sent already, also by a request at this very moment on another
+    instance. Call it once the form passed its field checks, and before anything is stored, counted or e-mailed."""
+    if not shared_state.claim_once(used, TOKEN_HOURS * 3600 + 120):
+        raise HTTPException(status_code=400, detail=SENT_ALREADY)
 
 
 def is_bot(payload: dict[str, Any]) -> bool:
@@ -85,7 +87,7 @@ def over(key: str, window: float, limit: int) -> bool:
 
 def once_per(key: str, window: float) -> bool:
     """True the first time in each window (then counted), False until the window has passed."""
-    if shared_state.recent_failures(key, window):
+    if shared_state.recent_failures(key, window) or not shared_state.claim_once(f"{key}:{int(time.time() // window)}", window * 2):
         return False
     shared_state.record_failure(key, window)
     return True

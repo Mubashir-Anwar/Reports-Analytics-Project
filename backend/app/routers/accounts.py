@@ -346,9 +346,9 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         key = f"code:{reset['resetId']}"
         window = code_minutes() * 60
         clean = "".join(ch for ch in code if ch.isdigit())[:6]
-        if shared_state.recent_failures(key, window) >= CODE_TRIES or \
+        shared_state.record_failure(key, window)       # counted first: codes guessed at the same moment count too
+        if shared_state.recent_failures(key, window) > CODE_TRIES or \
                 not secrets.compare_digest(str(reset.get("tokenHash") or ""), _code_digest(reset["resetId"], clean)):
-            shared_state.record_failure(key, window)
             shared_state.record_failure(f"code-ip:{client}")
             if shared_state.recent_failures(key, window) >= CODE_TRIES:
                 db.put(ent.PASSWORD_RESETS, {**reset, "status": "expired"})     # 5 wrong codes: ask again
@@ -376,7 +376,14 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         if user is None or user.get("disabled") or is_super_admin(user):
             raise HTTPException(status_code=400, detail="This does not work any more. Ask for a new one")
         how = "with a code e-mailed to you" if reset["method"] == "email_code" else "with a link an administrator approved"
-        new_password_for(user, password, how)
+        claim = f"reset-used:{reset['resetId']}"
+        if not shared_state.claim_once(claim, 7 * 86400):          # the same link or code sent twice at once
+            raise HTTPException(status_code=400, detail="This does not work any more. Ask for a new one")
+        try:
+            new_password_for(user, password, how)
+        except HTTPException:                                       # the password breaks the rules: try another one
+            shared_state.give_back(claim)
+            raise
         db.put(ent.PASSWORD_RESETS, {**reset, "status": "used", "usedAt": model.now()})
         shared_state.clear_failures(f"code:{reset['resetId']}")
         ctx.audit_event(request, "auth.password_reset_used", user["username"], {"method": reset["method"]},
@@ -401,9 +408,16 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
             shared_state.record_failure(account, 3600)
             LOG.warning("A wrong recovery code for %r from %s", who[:64], client)
             raise HTTPException(status_code=400, detail="The username or the recovery code is not right")
+        claim = f"recovery-code:{found['codeId']}"
+        if not shared_state.claim_once(claim, 7 * 86400):          # the same code sent twice at once
+            raise HTTPException(status_code=400, detail="The username or the recovery code is not right")
         left = recovery.codes_state(user["userId"])["left"] - 1
-        new_password_for(user, str(body.get("password") or ""), "with a recovery code",
-                         f"Recovery codes left: {left}. Make new ones in My account → Recovery codes when few are left.")
+        try:
+            new_password_for(user, str(body.get("password") or ""), "with a recovery code",
+                             f"Recovery codes left: {left}. Make new ones in My account → Recovery codes when few are left.")
+        except HTTPException:
+            shared_state.give_back(claim)
+            raise
         recovery.spend_code(found)
         shared_state.clear_failures(account)
         ctx.audit_event(request, "auth.recovery_code_used", user["username"], {"codesLeft": left},

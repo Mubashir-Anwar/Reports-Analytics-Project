@@ -390,7 +390,7 @@ def _send_http(target: dict[str, Any], secret: dict[str, str], name: str, source
     request = urllib.request.Request(url, data=body, method=target.get("method") or "POST", headers=headers)
     try:
         from backend.app.security import outbound  # noqa: PLC0415
-        with outbound.open_url(request, HTTP_TIMEOUT) as answer:
+        with outbound.open_url(request, HTTP_TIMEOUT, allow_private=outbound.private_allowed()) as answer:
             return f"{target.get('method', 'POST')} {urlparse(url).hostname}: HTTP {answer.status}"
     except urllib.error.HTTPError as exc:
         raise ValueError(f"{urlparse(url).hostname} answered HTTP {exc.code}") from None

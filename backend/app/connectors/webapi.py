@@ -8,8 +8,11 @@ The connection is kept (encrypted with the other passwords) as  webapi://<host>/
      "tables": [{"name": "orders", "path": "/orders?status=open", "rows": "data.items"}]}
 
 * Only GET is sent, to addresses under `base`; the credential never goes to another host and redirects are not followed.
-* Internal addresses are refused (REPORTING_API_SOURCE_ALLOW_PRIVATE=true allows sites on the own network);
-  the cloud metadata service always is.
+* A credential is only sent over https. REPORTING_API_SOURCE_ALLOW_HTTP_AUTH=true allows plain http for a trusted
+  network; an API without a sign-in may use http.
+* Internal addresses are refused (REPORTING_API_SOURCE_ALLOW_PRIVATE=true allows sites on the own network; the webhook
+  setting does not count here); the cloud metadata service always is. The check is made at the connection itself, for
+  every page (security/outbound.py).
 * `rows` says where the list of records is; empty = found by itself (the answer, or data / items / results / rows…).
 * More pages: a "next" link (in the JSON or the Link header) on the same host is followed, at most MAX_PAGES.
 * The answer is kept for FRESH_SECONDS, so a busy report does not hammer the other API. The copy is kept under a hash
@@ -25,6 +28,7 @@ import os
 import re
 import threading
 import time
+from http.client import HTTPException
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, quote, urljoin, urlsplit
@@ -41,8 +45,9 @@ TIMEOUT_SECONDS = 20
 TOTAL_SECONDS = 60
 LIST_NAMES = ("data", "items", "results", "rows", "records", "value", "values", "list", "content")
 HEADER_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9-]{0,60}$")
-_LOCKS: dict[str, Any] = {}
-_LOCKS_GUARD = threading.Lock()
+# headers that steer the call itself, not a sign-in
+NOT_HEADERS = {"host", "connection", "content-length", "transfer-encoding", "te", "trailer", "upgrade", "expect", "keep-alive"}
+_LOCKS = [threading.RLock() for _ in range(128)]       # a connection always gets the same one; the list never grows
 _SWEPT = float("-inf")
 
 
@@ -62,8 +67,11 @@ def decode(url: str) -> dict[str, Any]:
     if not isinstance(config, dict):
         raise ConnectorQueryError("The Web API connection cannot be read; enter it again")
     base = str(config.get("base") or "").strip()
-    parts = urlsplit(base)
-    if parts.scheme not in ("https", "http") or not parts.hostname:
+    try:
+        parts = urlsplit(base)
+    except ValueError:
+        raise ConnectorQueryError("The address of the API is not valid") from None
+    if parts.scheme not in ("https", "http") or not parts.hostname or re.search(r"[\s\x00-\x1f]", base):
         raise ConnectorQueryError("The address of the API starts with https:// (or http://)")
     if parts.username or parts.password:
         raise ConnectorQueryError("Put the user name and password in the sign-in fields, not in the address")
@@ -73,6 +81,11 @@ def decode(url: str) -> dict[str, Any]:
         raise ConnectorQueryError("The sign-in of the API must be none, bearer, header or basic")
     if kind == "header" and not HEADER_NAME.fullmatch(str(auth.get("name") or "")):
         raise ConnectorQueryError("Give the name of the header, such as X-API-Key")
+    if kind == "header" and str(auth.get("name")).lower() in NOT_HEADERS:
+        raise ConnectorQueryError(f"{auth.get('name')} cannot be the header of the key")
+    if kind != "none" and parts.scheme != "https" and not http_auth_allowed():
+        raise ConnectorQueryError("This API has a sign-in, so its address must start with https://: over http anyone on the way can "
+                                  "read the key. (Only for a trusted network: REPORTING_API_SOURCE_ALLOW_HTTP_AUTH=true)")
     if any(c in str(auth.get(k) or "") for k in ("value", "user") for c in "\r\n"):
         raise ConnectorQueryError("The key may not have line breaks")
     tables = config.get("tables")
@@ -84,7 +97,10 @@ def decode(url: str) -> dict[str, Any]:
         if not isinstance(item, dict):
             raise ConnectorQueryError("Every table needs a name and an address")
         path = str(item.get("path") or "").strip()
-        address = join(base, path)
+        try:
+            address = join(base, path)
+        except ValueError:
+            raise ConnectorQueryError(f"{path} is not an address") from None
         if _site(address) != _site(base):
             raise ConnectorQueryError(f"{path} is on another host than the API")
         clean.append({"name": _plain_name(str(item.get("name") or path.split("?")[0].rstrip("/").rsplit("/", 1)[-1]), taken),
@@ -93,12 +109,20 @@ def decode(url: str) -> dict[str, Any]:
             "auth": {"kind": kind, "name": str(auth.get("name") or ""), "user": str(auth.get("user") or ""), "value": str(auth.get("value") or "")}}
 
 
+def http_auth_allowed() -> bool:
+    return os.getenv("REPORTING_API_SOURCE_ALLOW_HTTP_AUTH", "").strip().lower() == "true"
+
+
+def private_allowed() -> bool:
+    return os.getenv("REPORTING_API_SOURCE_ALLOW_PRIVATE", "").strip().lower() == "true"
+
+
 def _site(address: str) -> tuple[str, str | None, int | None]:
-    parts = urlsplit(address)
     try:
+        parts = urlsplit(address)
         return parts.scheme, parts.hostname, parts.port or (443 if parts.scheme == "https" else 80)
     except ValueError:
-        raise ConnectorQueryError("The port in the address is not a number") from None
+        raise ConnectorQueryError("The address (or its port) is not valid") from None
 
 
 def join(base: str, path: str) -> str:
@@ -126,25 +150,41 @@ def _headers(auth: dict[str, str]) -> dict[str, str]:
 
 
 def _check(address: str) -> None:
+    """The address rules with their reasons, before the call; the connection itself checks again what it connects to."""
     from backend.app.security import outbound
-    parts = urlsplit(address)
+    _scheme, host, port = _site(address)
     try:
-        outbound.refuse_metadata(parts.hostname, outbound._port(parts))
-        if os.getenv("REPORTING_API_SOURCE_ALLOW_PRIVATE", "").strip().lower() != "true" and not outbound.private_allowed():
-            outbound.check_url(f"{parts.scheme}://{parts.netloc}/")
+        if private_allowed():
+            outbound.refuse_metadata(host, port)
+        else:
+            outbound.check_host(host, port, allow_private=False, what="The API host", setting="REPORTING_API_SOURCE_ALLOW_PRIVATE")
     except ValueError as exc:
-        text = str(exc).replace("The webhook host", "The API host").replace("REPORTING_WEBHOOK_ALLOW_PRIVATE", "REPORTING_API_SOURCE_ALLOW_PRIVATE")
-        raise ConnectorQueryError(text) from None
+        raise ConnectorQueryError(str(exc)) from None
 
 
-def _get(address: str, headers: dict[str, str]) -> tuple[Any, str]:
+def _read(response: Any, stop_at: float) -> bytes:
+    """The body, at most MAX_BYTES + 1 of it. A server that sends a little at a time is cut off at stop_at."""
+    parts, size = [], 0
+    while size <= MAX_BYTES:
+        if time.monotonic() > stop_at:
+            raise TimeoutError(f"the answer takes longer than {TOTAL_SECONDS} s")
+        piece = response.read1(min(262_144, MAX_BYTES + 1 - size))
+        if not piece:
+            break
+        parts.append(piece)
+        size += len(piece)
+    return b"".join(parts)
+
+
+def _get(address: str, headers: dict[str, str], stop_at: float) -> tuple[Any, str]:
     """(the JSON, the Link header) of one GET."""
     from backend.app.security import outbound
     _check(address)
     host = urlsplit(address).hostname
     try:
-        with outbound.open_url(Request(quote(address, safe=":/?&=%#+,;@!$'()*[]~"), headers=headers), TIMEOUT_SECONDS) as response:
-            data = response.read(MAX_BYTES + 1)
+        with outbound.open_url(Request(quote(address, safe=":/?&=%#+,;@!$'()*[]~"), headers=headers), TIMEOUT_SECONDS,
+                               allow_private=private_allowed()) as response:
+            data = _read(response, stop_at)
             link = response.headers.get("Link", "") or ""
     except HTTPError as exc:
         reason = {401: "it wants a sign-in (401): check the key", 403: "the key may not read this (403)", 404: "there is nothing at this address (404)",
@@ -152,13 +192,13 @@ def _get(address: str, headers: dict[str, str]) -> tuple[Any, str]:
         if 300 <= exc.code < 400:
             reason = f"it answers with a redirect ({exc.code}); give the final address"
         raise ConnectorQueryError(f"The API at {host} refused {urlsplit(address).path}: {reason}") from None
-    except (URLError, TimeoutError, OSError, ValueError) as exc:
+    except (URLError, TimeoutError, OSError, ValueError, HTTPException) as exc:
         raise ConnectorQueryError(f"The API at {host} cannot be reached: {str(getattr(exc, 'reason', exc))[:160]}") from None
     if len(data) > MAX_BYTES:
         raise ConnectorQueryError(f"The answer of {host} is larger than {MAX_BYTES // 1024 // 1024} MB: ask for fewer records in the address")
     try:
         return json.loads(data.decode("utf-8-sig")), link
-    except ValueError:
+    except (ValueError, RecursionError):
         raise ConnectorQueryError(f"{host} did not answer with JSON at {urlsplit(address).path}") from None
 
 
@@ -227,11 +267,14 @@ def read_table(config: dict[str, Any], table: dict[str, str], stop_at: float) ->
     address, seen, headers = table["url"], set(), _headers(config["auth"])
     for _page in range(MAX_PAGES):
         seen.add(address)
-        answer, link = _get(address, headers)
+        answer, link = _get(address, headers, stop_at)
         rows.extend(_flat(item) for item in find_rows(answer, table["rows"]))
         if len(rows) > MAX_ROWS:
             raise ConnectorQueryError(f"{table['name']}: more than {MAX_ROWS:,} records; ask for fewer in the address")
-        address = next_page(answer, link, address)
+        try:
+            address = next_page(answer, link, address)
+        except ValueError:                       # the API gave something that is not an address
+            return rows
         if not address or address in seen or _site(address) != config["host"]:
             return rows
         if time.monotonic() > stop_at:
@@ -241,8 +284,7 @@ def read_table(config: dict[str, Any], table: dict[str, str], stop_at: float) ->
 
 def lock_of(url: str) -> Any:
     """One at a time per connection: reading the API again and copying its tables."""
-    with _LOCKS_GUARD:
-        return _LOCKS.setdefault(source_id(url), threading.RLock())
+    return _LOCKS[int(hashlib.sha256(url.encode()).hexdigest()[:8], 16) % len(_LOCKS)]
 
 
 def refresh(url: str, *, force: bool = False) -> dict[str, Any]:

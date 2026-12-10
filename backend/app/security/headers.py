@@ -46,6 +46,40 @@ def too_large(request: Request) -> JSONResponse | None:
     return None
 
 
+class BodyLimit:
+    """ASGI middleware: the limit of too_large() for a body that does not say its size ("Transfer-Encoding: chunked").
+    Such a body is read here, counted, and handed on when it ends within the limit; one that does not is answered with 413
+    and no more of it is asked for. (A body with a Content-Length cannot be longer than that: the HTTP server sees to it.)"""
+
+    def __init__(self, app: Any):
+        self.app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] != "http" or any(name == b"content-length" for name, _value in scope["headers"]):
+            await self.app(scope, receive, send)
+            return
+        messages, size, limit = [], 0, 0
+        while True:
+            message = await receive()
+            messages.append(message)
+            size += len(message.get("body") or b"")
+            if size > 65_536:                        # nearly every body is smaller: the setting is not even looked up
+                limit = limit or max_body_bytes()
+                if size > limit:
+                    answer = JSONResponse({"detail": f"The request is larger than {limit // (1024 * 1024)} MB"}, status_code=413,
+                                          headers={"Connection": "close"})
+                    await answer(scope, receive, send)
+                    return
+            if message["type"] != "http.request" or not message.get("more_body"):
+                break
+        waiting = iter(messages)
+
+        async def again() -> Any:
+            message = next(waiting, None)
+            return message if message is not None else await receive()
+        await self.app(scope, again, send)
+
+
 def is_https(request: Request) -> bool:
     if request.url.scheme == "https":
         return True

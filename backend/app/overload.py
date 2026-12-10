@@ -33,7 +33,8 @@ CGROUP = Path("/sys/fs/cgroup")
 SAMPLE_SECONDS = 1.0
 # work that reads a data source, runs DuckDB or Python, renders a file or asks the AI (POST), and file downloads (GET)
 HEAVY_POST = re.compile(r"^/api/.+/(run|preview|query|query-batch|find|aggregate|refresh|import|export|join|datasets|chat|data|jobs"
-                        r"|fields|schema|view|sources|trigger)$")
+                        r"|fields|schema|view|sources|trigger|render|import-design|read-fields|files|sheet|webapi|inspect"
+                        r"|install|check|set)$|^/mcp$")
 HEAVY_GET = re.compile(r"^/generate/|^/api/server/export$|/file$")
 _UNITS = {"KB": 1024, "MB": 1024 ** 2, "GB": 1024 ** 3, "TB": 1024 ** 4}
 _lock = threading.Lock()

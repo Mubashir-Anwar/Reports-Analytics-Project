@@ -28,9 +28,10 @@ def test_sign_in_gives_a_short_access_token_and_a_refresh_token(client, tmp_path
     assert "Max-Age=900" in access and "HttpOnly" in access and "SameSite=strict" in access
     assert "Max-Age=28800" in refresh and "HttpOnly" in refresh
     raw = cookie(response, "rs_refresh")
-    stored = (tmp_path / "meta" / "refresh-tokens.json").read_text(encoding="utf-8")
-    assert raw not in stored                                         # only the SHA-256 is kept
-    assert len(json.loads(stored)) == 1
+    from backend.app.db import entities as ent
+    rows = ent.get_entities().find(ent.REFRESH_TOKENS)
+    assert len(rows) == 1 and raw not in json.dumps(rows)            # only the SHA-256 is kept
+    assert not [p for p in tmp_path.rglob("*.json") if raw in p.read_text(encoding="utf-8")]
 
 
 def test_an_expired_access_token_is_refreshed_on_the_next_request(client):

@@ -439,6 +439,21 @@ DELIVERY_TICKETS = Entity("delivery_tickets", {
     "instanceId": ("str", 80, False), "file": ("str", 120, False), "doneAt": ("int", None, False),
 }, key=("id",), indexes=(("owner",), ("status",)), table_name="delivery_tickets")
 
+SECURITY_STATE = Entity("security_state", {
+    # sign-in and form safety that every instance must see (security/shared_state.py), one row per fact, so two instances
+    # writing at the same moment never lose each other's. kind: event (one counted try), claim (used once), revoked,
+    # replaced, active (a session). "until": from then on the row means nothing and is deleted
+    "id": ("str", 80, True), "orgId": ("str", 64, True), "kind": ("str", 16, True), "subject": ("str", 128, True),
+    "at": ("int", None, True), "until": ("int", None, True),      # milliseconds since 1970
+    "data": ("json", None, False),
+}, key=("id",), indexes=(("kind", "subject"), ("until",)), table_name="security_state")
+
+REFRESH_TOKENS = Entity("refresh_tokens", {
+    # browser sign-in (security/tokens.py): one row per refresh token; only the SHA-256 of the token is kept
+    "id": ("str", 64, True), "orgId": ("str", 64, True), "username": ("str", 64, True), "version": ("int", None, True),
+    "family": ("str", 64, True), "at": ("int", None, True), "until": ("int", None, True), "usedAt": ("int", None, False),
+}, key=("id",), indexes=(("family",), ("until",)), table_name="refresh_tokens")
+
 V2_STEP2 = (USERS_V2, USER_RIGHTS, USER_GROUPS, USER_GROUP_MEMBERS, FOLDER_ACCESS, PASSWORD_RESETS,
             API_KEYS_V2, API_KEY_FOLDERS, API_KEY_NETWORKS)
 
@@ -448,7 +463,7 @@ ENTITIES = (USERS, API_KEYS, FOLDER_PERMISSIONS, REPORT_VERSIONS, REPORT_HISTORY
             *V2_STEP1, *V2_STEP2, SECRETS, SCHEDULES, SCHEDULE_TARGETS, RUN_FILES, RUN_DELIVERIES,
             AUTOMATIONS, AUTOMATION_DELIVERIES, FLOWS, FLOW_RUNS, RATE_HITS, API_KEY_SCOPES, RATE_DAYS,
             RECOVERY_CODES, PASSWORD_HISTORY, DEPLOY_STARTS, USER_SETTINGS,
-            SERVICE_INSTANCES, WORK_QUEUE, WORK_RUNNING, LEASES, DELIVERY_TICKETS)
+            SERVICE_INSTANCES, WORK_QUEUE, WORK_RUNNING, LEASES, DELIVERY_TICKETS, SECURITY_STATE, REFRESH_TOKENS)
 
 
 # ------------------------------------------------------------------ record <-> stored values
@@ -518,6 +533,10 @@ class EntityBackend:
     def insert(self, entity: Entity, record: dict[str, Any]) -> bool:
         """Add the row only when no row has its key; True when this call added it. Atomic in the database: of two
         instances inserting the same key at the same moment exactly one gets True (leases in cluster.py)."""
+        raise NotImplementedError
+
+    def delete_below(self, entity: Entity, name: str, value: int) -> int:
+        """Delete every row whose number field `name` is under `value` (expired rows)."""
         raise NotImplementedError
 
     def replace_all(self, entity: Entity, records: list[dict[str, Any]]) -> None:
@@ -683,6 +702,15 @@ class FileEntities(EntityBackend):
         return len(items) - len(kept)
 
 
+    def delete_below(self, entity, name, value):
+        with _FILE_LOCK:
+            items = self._load(entity)
+            kept = {k: v for k, v in items.items() if v.get(name) is None or v[name] >= value}
+            if len(kept) != len(items):
+                self._save(entity, kept)
+        return len(items) - len(kept)
+
+
 class SqlEntities(EntityBackend):
     def __init__(self, url: str):
         from backend.app.db import sql as sql_backend
@@ -776,6 +804,11 @@ class SqlEntities(EntityBackend):
         with self.engine.begin() as connection:
             return connection.execute(table.delete().where(*self._match(entity, table, where))).rowcount
 
+    def delete_below(self, entity, name, value):
+        table = self.tables[entity.name]
+        with self.engine.begin() as connection:
+            return connection.execute(table.delete().where(table.c[self.sql._snake(name)] < value)).rowcount
+
     def insert(self, entity, record):
         table = self.tables[entity.name]
         values = self._row(entity, encode(entity, record))
@@ -862,6 +895,9 @@ class MongoEntities(EntityBackend):
 
     def delete_where(self, entity, where):
         return self.db[entity.table].delete_many(self._query(entity, where)).deleted_count
+
+    def delete_below(self, entity, name, value):
+        return self.db[entity.table].delete_many({name: {"$lt": value}}).deleted_count
 
     def insert(self, entity, record):
         from pymongo.errors import DuplicateKeyError
