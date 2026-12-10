@@ -672,3 +672,80 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
   .qa-pane { min-height: 260px; }
 }
 .qa-hint p { margin: 0; max-width: 360px; line-height: 1.6; }
+
+/* copying from a result: text can be selected, right-click opens a menu, the line under it shows the totals */
+.qg-menu.fixed { position: fixed; z-index: 400; min-width: 230px; max-width: calc(100vw - 16px); }
+.qt { outline: none; }
+.qt-row { cursor: default; }
+.qt-doc { user-select: text; }
+.qt-row.picked, .qt-doc.picked { background: var(--accent-soft); }
+.qt-key { display: inline-flex; align-items: center; gap: 4px; cursor: grab; }
+.qt-grip { flex: none; width: 8px; font-style: normal; font-size: 10px; letter-spacing: -2px; color: var(--muted); opacity: 0; }
+.qt-row:hover .qt-grip { opacity: .8; }
+.qt-value, .qt-id { user-select: text; cursor: text; }
+.qt-row.has .qt-value { cursor: default; }
+.qt-doc:hover .qt-copy { opacity: 1; }
+.qg-json, .qg-json pre { user-select: text; }
+.qg-json .qg-n, .qj-copy { user-select: none; }
+.qj-copy { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--muted); cursor: pointer; opacity: 0; }
+.qg-json pre:hover .qj-copy, .qj-copy:focus-visible { opacity: 1; }
+.qj-copy:hover { color: var(--accent); border-color: var(--accent); }
+@media (hover: none) { .qj-copy { opacity: 1; } }
+.qg-foot { display: flex; align-items: center; flex: none; min-height: 40px; box-sizing: border-box; gap: 10px; padding: 6px 12px; border-top: 1px solid var(--line); background: var(--bg); font-size: 12px; }
+.qg-foot dl { display: flex; flex: 0 1 auto; flex-wrap: wrap; gap: 4px 18px; margin: 0; }
+.qg-foot dl > div { display: inline-flex; gap: 6px; align-items: baseline; white-space: nowrap; }
+.qg-foot dt { color: var(--muted); }
+.qg-foot dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; }
+.qg-foot .main { padding: 2px 10px; border-radius: 99px; background: var(--accent-soft); }
+.qg-foot-pick { flex: 0 1 240px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-family: var(--mono, monospace); }
+.qg-foot-pages { display: inline-flex; gap: 4px; }
+
+/* the Code tab is an editor */
+.qa-code { padding-bottom: 10px; }
+.qa-code > :first-child { flex: 1; min-height: 240px; margin: 0; }
+.qm-code-actions { align-items: center; flex-wrap: wrap; }
+.qa-code-state { font-size: 12.5px; color: var(--ok); font-weight: 600; }
+.qa-code-state.bad { color: var(--danger); }
+
+/* the aggregation helper */
+.ah { display: flex; flex-direction: column; gap: 10px; min-height: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--bg); overflow: auto; font-size: 13px; }
+.ah header { display: flex; align-items: center; }
+.ah header b { font-family: var(--font-head); font-size: 15px; }
+.ah-load { display: flex; align-items: center; gap: 8px; margin: 0; }
+.ah-op { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.ah-op select { flex: 1; font-family: var(--mono, monospace); font-weight: 700; color: var(--accent); }
+.ah-what { margin: 0; line-height: 1.5; color: var(--muted); }
+.ah-what b { color: var(--text); }
+.ah-recipes { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px; }
+.ah-recipes button { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: border-color .15s, transform .15s; }
+.ah-recipes button:hover, .ah-recipes button:focus-visible { border-color: var(--accent); transform: translateY(-1px); }
+.ah-recipes button.on { border-color: var(--accent); background: var(--accent-soft); }
+.ah-recipes i { font-style: normal; } .ah-recipes b { font-size: 12.5px; font-weight: 650; }
+.ah-form { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+.ah-form p { margin: 0; }
+.ah-row { display: flex; align-items: center; gap: 6px; }
+.ah-row > span { flex: 0 0 72px; color: var(--muted); font-size: 12px; }
+.ah-row input, .ah-row select { flex: 1; min-width: 0; }
+.ah-row datalist + select { flex: 0 1 96px; }
+.ah-cond { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: 6px; }
+.ah-more { display: flex; gap: 8px; align-items: center; } .ah-more select { width: auto; }
+.ah-fields { display: flex; flex-wrap: wrap; gap: 5px; max-height: 170px; overflow: auto; }
+.ah-fields button { padding: 4px 10px; border: 1px solid var(--line); border-radius: 99px; background: var(--bg); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
+.ah-fields button.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.ah-check { display: flex; gap: 8px; align-items: center; } .ah-check input { width: auto; }
+.ah-text, .ah-like pre { margin: 0; padding: 8px 10px; border-radius: 10px; background: var(--soft); font-size: 12px; white-space: pre-wrap; word-break: break-word; max-height: 180px; overflow: auto; }
+.ah-go { display: flex; justify-content: flex-end; }
+.ah-like summary { cursor: pointer; color: var(--muted); } .ah-like pre { margin: 6px 0; }
+.ah-read { align-self: flex-start; }
+.qm-agg.with-helper { grid-template-columns: minmax(240px, 300px) minmax(220px, 300px) minmax(0, 1fr); }
+.qa-editor.with-helper { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 420px); gap: 10px; }
+.qa-editor.with-helper textarea { min-height: 220px; }
+.qa-editor.with-helper .ah { max-height: 320px; }
+.qa-stage { overflow-y: auto; }
+.qa-data { min-height: 320px; }
+.qm-stages-actions .btn.on { border-color: var(--accent); background: var(--accent-soft); }
+@media (max-width: 1180px) { .qm-agg.with-helper { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(320px, 1fr); } .qa-editor.with-helper { grid-template-columns: minmax(0, 1fr); } }
+.ah header code { color: var(--accent); font-size: 14px; }
+.ah-ask summary { cursor: pointer; color: var(--accent); font-weight: 600; } .ah-ask[open] { display: grid; gap: 8px; }
+.qa-code > .ce { display: flex; flex-direction: column; } .qa-code > .ce > .ce-box { flex: 1; }
+.qm-agg.with-helper .qg-bar { flex-wrap: wrap; }

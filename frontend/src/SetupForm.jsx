@@ -11,6 +11,8 @@ import './setup-genz.css';
 import CodeArea, { languageOf, selectLine } from './CodeArea.jsx';
 import FieldsEditor from './FieldsEditor.jsx';
 import DatasetsEditor from './DatasetsEditor.jsx';
+import ParameterPrompt from './ParameterPrompt.jsx';
+import { labelFrom, nameFrom, namesInQuery, parameterNamed } from './parameterPrompt.js';
 import { PATTERN_PRESETS, RELATIVE_DATES, isRelativeDate, resolveRelative, startValue, valueProblem } from './relativeDates.js';
 
 /** Report ID from the report name: letters/digits/_ in capitals, starting with a letter or digit. */
@@ -53,7 +55,7 @@ const useAdapters = (notify, refreshKey) => {
  * tests: show the Test connection / Check query / Try with data tools (Setup only).
  * wrap(key, content, { summary, issues, tested }): puts the adapter, query and fields parts in their own segments.
  */
-export function QueryEditor({ state, dispatch, notify, refreshKey, markLine, markNote, tests = false, wrap, onFocus, onMeta, onDataScreen }) {
+export function QueryEditor({ state, dispatch, notify, refreshKey, markLine, markNote, tests = false, wrap, onFocus, onMeta, onDataScreen, memory }) {
   const { report } = state;
   const [busy, setBusy] = useState(false);
   const [adapters, loadAdapters] = useAdapters(notify, refreshKey);
@@ -93,7 +95,7 @@ export function QueryEditor({ state, dispatch, notify, refreshKey, markLine, mar
 
   /** New parameters found in the query: Required, unless the report already treats an empty value as "all records". */
   const askAbout = (added) => {
-    const fresh = added.map((name) => ({ name, type: 'string', label: name, required: true }));
+    const fresh = added.map(parameterNamed);
     const filters = optionalFilters({ ...report, parameters: [...report.parameters, ...fresh] });
     return fresh.map((p) => (filters[p.name] ? { ...p, required: false } : p));
   };
@@ -109,61 +111,68 @@ export function QueryEditor({ state, dispatch, notify, refreshKey, markLine, mar
     } catch (error) { notify(`The fields could not be read: ${error.message}`, 'error'); } finally { setBusy(false); }
   };
 
-  /** Every field of the first records the query returns (nested objects as a.b), read with the test values. */
-  const sampleFields = async (parsed) => {
-    if (!report.connectionId) return [];
+  const asked = (report.parameters || []).filter((p) => p.prompt !== false && p.name);
+  /** The parameters a bare collection name is made of ($P{CollectionName}): publishing needs a list of their values. */
+  const collectionParams = /\$P\{/.test(report.collection || '') && String(report.collection).replace(/\$P\{\w+\}/g, '').replace(/[^A-Za-z0-9]/g, '').length < 3
+    ? [...String(report.collection).matchAll(/\$P\{(\w+)\}/g)].map((m) => m[1]) : [];
+
+  /** The report as a trial run needs it: the data can be looked at before the report has a name. */
+  const trialPayload = (r) => reportPayload({ ...state, report: { ...r, id: r.id || 'DRAFT', title: r.title || 'Draft' } });
+
+  /**
+   * What the query gives: { patch (what the report needs to change), columns, from, hint }. The fields come from the first
+   * records (with the test values); when none match, from other records of the collection; else from $project / $group.
+   */
+  const findFields = async () => {
+    // Parsed without the parameter check: $P{...} names the report does not have yet are added as questions.
+    const parsed = await api.parseQuery(report.queryLanguage, report.querySource);
     const knownParams = new Set(report.parameters.map((p) => p.name));
-    const extra = (parsed.parameterNames || []).filter((name) => !knownParams.has(name)).map((name) => ({ name, type: 'string', required: false }));
-    const definition = reportPayload({ ...state, report: { ...report, parameters: [...report.parameters, ...extra], columns: [] } });
-    const values = Object.fromEntries((report.parameters || []).filter((p) => p.prompt !== false && p.name).map((p) => [p.name, testValues[p.name] ?? startValue(p)]));
-    const data = await api.draftPreview(definition, values, report.connectionId);
-    const seen = [];
-    const add = (key) => { if (!seen.includes(key)) seen.push(key); };
-    const walk = (row, prefix = '') => Object.entries(row || {}).forEach(([key, value]) => {
-      const name = `${prefix}${key}`;
-      if (value && typeof value === 'object' && !Array.isArray(value) && !('$date' in value) && !('$oid' in value) && Object.keys(value).length && prefix.split('.').length < 3) walk(value, `${name}.`);
-      else add(name);
-    });
-    (data.rows || []).slice(0, 50).forEach((row) => walk(row));
-    (data.columns || []).forEach(add);
-    return seen;
+    const patch = {};
+    if (parsed.collection && !report.collection.trim()) patch.collection = parsed.collection;
+    const names = [...(parsed.parameterNames || []), ...namesInQuery({ collection: patch.collection || report.collection })];
+    const added = [...new Set(names)].filter((name) => !knownParams.has(name));
+    let parameters = added.length ? [...report.parameters, ...askAbout(added)] : report.parameters;
+    const values = Object.fromEntries(parameters.filter((p) => p.prompt !== false && p.name).map((p) => [p.name, testValueOf(p)]));
+    // a value typed for the collection name joins that parameter's list of values: a report may read only listed collections
+    const template = patch.collection || report.collection || '';
+    const bare = template.replace(/\$P\{\w+\}/g, '').replace(/[^A-Za-z0-9]/g, '').length < 3;
+    if (bare) parameters = parameters.map((p) => (template.includes(`$P{${p.name}}`) && values[p.name] && !(p.allowedValues || []).includes(values[p.name]) ? { ...p, allowedValues: [...(p.allowedValues || []), values[p.name]] } : p));
+    let found = { columns: [], from: '', hint: '' };
+    if (report.connectionId) {
+      found = await api.readFields(trialPayload({ ...report, ...patch, parameters, columns: [] }), values, report.connectionId).catch((error) => ({ columns: [], from: '', hint: error.message }));
+    } else found.hint = 'Choose a data adapter first, so the records can be read.';
+    const columns = mergeColumns(found.columns, inferColumns(parsed.pipeline));
+    if (parameters !== report.parameters) patch.parameters = parameters;
+    if (columns.length) patch.columns = columns;
+    return { patch, columns, added, from: found.from, hint: found.hint };
   };
 
   const detect = async () => {
     setBusy(true);
     try {
-      // Parsed without the parameter check: $P{...} names the report does not have yet are added as questions.
-      const result = await api.parseQuery(report.queryLanguage, report.querySource);
-      // the fields the query really returns: the first records (with the test values), whatever its last stage is;
-      // the $project / $group of the pipeline only when the data cannot be read (no adapter, no records)
-      const fromData = await sampleFields(result).catch(() => []);
-      const columns = mergeColumns(fromData, inferColumns(result.pipeline));
-      const knownParams = new Set(report.parameters.map((p) => p.name));
-      const added = (result.parameterNames || []).filter((name) => !knownParams.has(name));
-      const patch = {};
-      if (added.length) patch.parameters = [...report.parameters, ...askAbout(added)];
-      if (result.collection && !report.collection.trim()) patch.collection = result.collection;
-      if (columns.length) patch.columns = columns;
+      const { patch, columns, added, from, hint } = await findFields();
       if (Object.keys(patch).length) set(patch);
-      const extras = [
-        patch.collection ? `collection ${patch.collection}` : '',
-        added.length ? `new parameter(s) ${added.join(', ')} (type string — change it in Parameters if needed)` : '',
-      ].filter(Boolean).join('; ');
-      if (!columns.length) {
-        notify(`No fields found: the query returned no records and has no $project/$group stage. Try other test values, or type the fields below.${extras ? ` Added: ${extras}.` : ''}`, 'error');
-      } else {
-        notify(`${columns.length} fields found ${fromData.length ? 'in the data' : 'in the query'}${extras ? ` · added ${extras}` : ''}`, 'ok');
-      }
+      const extras = [patch.collection ? `collection ${patch.collection}` : '', added.length ? `parameter(s) ${added.join(', ')}` : ''].filter(Boolean).join('; ');
+      const also = extras ? ` Added: ${extras}.` : '';
+      const why = hint ? `${hint}${/[.!?]$/.test(hint) ? '' : '.'}` : '';
+      setFieldNote(!columns.length ? { kind: 'error', text: why || 'The query returned no records.' } : from === 'sample' ? { kind: 'warn', text: `No record matches the test values, so the fields were read from other records. ${why}`.trim() } : null);
+      if (!columns.length) notify(`No fields found yet. ${why || 'The query returned no records: try other test values, or type the fields below.'}${also}`, 'error');
+      else notify(`${columns.length} fields found${from === 'sample' ? ' (from other records: none match the test values)' : from ? ' in the data' : ' in the query'}.${also}`, 'ok');
     } catch (error) { notify(`The query could not be parsed: ${error.message}`, 'error'); } finally { setBusy(false); }
   };
 
   // ---- tests (Setup only): connection, query check, a run with test values; reset when what they tested changes
-  const [connTest, setConnTest] = useState(null); // { state: busy|ok|error, text }
-  const [queryTest, setQueryTest] = useState(null); // { state, text, error?, rows?, columns? }
-  const [testValues, setTestValues] = useState({});
-  useEffect(() => { setConnTest(null); }, [report.connectionId]);
-  useEffect(() => { setQueryTest(null); }, [report.querySource, report.queryLanguage, report.collection, report.connectionId]);
-  const asked = (report.parameters || []).filter((p) => p.prompt !== false && p.name);
+  // (`memory` keeps them while another step of the guided Setup is open: going back must not forget a test that passed)
+  const signs = { conn: String(report.connectionId || ''), query: JSON.stringify([report.querySource, report.queryLanguage, report.collection, report.connectionId]) };
+  const kept = memory?.current || {};
+  const [connTest, setConnTest] = useState(() => (kept.signs?.conn === signs.conn && kept.connTest?.state !== 'busy' ? kept.connTest : null) || null); // { state: busy|ok|error, text }
+  const [queryTest, setQueryTest] = useState(() => (kept.signs?.query === signs.query && kept.queryTest?.state !== 'busy' ? kept.queryTest : null) || null); // { state, text, error?, rows?, columns? }
+  const [testValues, setTestValues] = useState(() => kept.testValues || {});
+  const [fieldNote, setFieldNote] = useState(null);          // what the last "Read fields" has to say
+  const tested = useRef(signs);
+  useEffect(() => { if (tested.current.conn !== signs.conn) { tested.current = { ...tested.current, conn: signs.conn }; setConnTest(null); } }, [signs.conn]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (tested.current.query !== signs.query) { tested.current = { ...tested.current, query: signs.query }; setQueryTest(null); setFieldNote(null); } }, [signs.query]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (memory) memory.current = { signs, connTest, queryTest, testValues }; });
   const testValueOf = (p) => testValues[p.name] ?? startValue(p);
 
   const testConnection = async () => {
@@ -191,7 +200,17 @@ export function QueryEditor({ state, dispatch, notify, refreshKey, markLine, mar
     setQueryTest({ state: 'busy', text: 'Reading the first records…' });
     try {
       const values = Object.fromEntries(asked.map((p) => [p.name, testValueOf(p)]));
-      const data = await api.draftPreview(reportPayload(state), values, report.connectionId);
+      // the records are shown by field: read the fields first when the report has none yet
+      let next = report;
+      if (!isSql && (!report.columns.length || collectionParams.some((name) => values[name]))) {
+        const { patch, columns, hint } = await findFields();
+        if (report.columns.length) delete patch.columns;
+        // also when no field was found: the new parameters bring the test value boxes the message asks to fill in
+        if (Object.keys(patch).length) { set(patch); await new Promise((done) => { setTimeout(done, 100); }); }
+        if (!report.columns.length && !columns.length) throw new Error(hint || 'The query returned no records');
+        next = { ...report, ...patch };
+      }
+      const data = await api.draftPreview(trialPayload(next), values, report.connectionId);
       setQueryTest({ state: 'ok', text: data.rowCount ? `It works: first ${data.rowCount} record(s) shown below.` : 'It works, but no records match these test values.', rows: data.rows.slice(0, 5), columns: data.columns });
     } catch (error) { setQueryTest({ state: 'error', text: error.message, error: explainError(error.message) }); }
   };
@@ -204,6 +223,26 @@ export function QueryEditor({ state, dispatch, notify, refreshKey, markLine, mar
   const lineCount = report.querySource.trim() ? report.querySource.trim().split('\n').length : 0;
   const usedParams = [...new Set([...report.querySource.matchAll(/\$[PX]\{(?:IN,\s*[^,]+,\s*)?(\w+)\}/g)].map((m) => m[1]))];
 
+  const testValueBoxes = asked.length > 0 && (
+    <div className="test-values">
+      <b>Test values <small>(only to read a few records here; nothing is saved)</small></b>
+      {asked.map((p) => {
+        const inCollection = collectionParams.includes(p.name);
+        return (
+          <label key={p.name}>{p.label || p.name}{p.required ? ' *' : ''}
+            {p.allowedValues?.length && !inCollection ? (
+              <select value={testValueOf(p)} onChange={(e) => setTestValues((v) => ({ ...v, [p.name]: e.target.value }))}>
+                <option value="">—</option>{p.allowedValues.map((a) => <option key={a}>{a}</option>)}
+              </select>
+            ) : (
+              <input type={p.type === 'date' ? 'date' : p.type === 'integer' || p.type === 'number' ? 'number' : 'text'} value={testValueOf(p)} placeholder={inCollection ? 'the collection name' : ''}
+                onChange={(e) => setTestValues((v) => ({ ...v, [p.name]: e.target.value }))} />
+            )}
+          </label>
+        );
+      })}
+    </div>
+  );
   const readFieldsRow = (
     <div className="row sg-read" data-guide="fields">
       <i className="sg-read-icon" aria-hidden="true">🪄</i>
@@ -307,23 +346,7 @@ export function QueryEditor({ state, dispatch, notify, refreshKey, markLine, mar
             <button type="button" className="btn" onClick={tryQuery} disabled={!report.querySource.trim() || !report.connectionId || !known || queryTest?.state === 'busy'}>▶ Try with data</button>
             <span className="muted">Check = syntax only. Try = reads up to 20 records with the test values below.</span>
           </div>
-          {asked.length > 0 && (
-            <div className="test-values">
-              <b>Test values</b>
-              {asked.map((p) => (
-                <label key={p.name}>{p.label || p.name}{p.required ? ' *' : ''}
-                  {p.allowedValues?.length ? (
-                    <select value={testValueOf(p)} onChange={(e) => setTestValues((v) => ({ ...v, [p.name]: e.target.value }))}>
-                      <option value="">—</option>{p.allowedValues.map((a) => <option key={a}>{a}</option>)}
-                    </select>
-                  ) : (
-                    <input type={p.type === 'date' ? 'date' : p.type === 'integer' || p.type === 'number' ? 'number' : 'text'} value={testValueOf(p)}
-                      onChange={(e) => setTestValues((v) => ({ ...v, [p.name]: e.target.value }))} />
-                  )}
-                </label>
-              ))}
-            </div>
-          )}
+          {testValueBoxes}
           <TestResult result={queryTest} onFocus={onFocus} idle="Not tested yet." />
           {queryTest?.rows?.length > 0 && (
             <div className="test-rows">
@@ -343,7 +366,9 @@ export function QueryEditor({ state, dispatch, notify, refreshKey, markLine, mar
 
   const fieldsPart = (
     <>
+      {tests && !isSql && testValueBoxes}
       {tests && readFieldsRow}
+      {fieldNote && <p className={`test-result ${fieldNote.kind === 'error' ? 'error' : 'warn'}`} role="status"><span className="dot" />{fieldNote.text}</p>}
       <FieldsEditor columns={report.columns} design={state.design} calculated={(state.design?.calculatedFields || []).map((c) => c.name)}
         onChange={(columns) => set({ columns })} sample={queryTest?.rows?.[0]}
         formats={tests ? state.design?.fieldFormats || {} : undefined}
@@ -575,9 +600,21 @@ export function ParametersEditor({ state, dispatch }) {
   const { report } = state;
   const set = (patch) => dispatch({ type: 'REPORT', patch });
   const [openRows, setOpenRows] = useState(() => new Set());
-  const addParam = () => {
-    set({ parameters: [...report.parameters, { name: `Param${report.parameters.length + 1}`, type: 'string', label: '', required: false }] });
-    setOpenRows((s) => new Set([...s, report.parameters.length]));
+  const fresh = useRef(-1);                          // the row just added: its label box gets the cursor
+  const addParam = (p) => {
+    const taken = new Set(report.parameters.map((q) => q.name));
+    let n = report.parameters.length + 1;
+    while (taken.has(`Param${n}`)) n += 1;
+    fresh.current = report.parameters.length;
+    set({ parameters: [...report.parameters, p || { name: `Param${n}`, type: 'string', label: '', required: true }] });
+  };
+  const usedNames = namesInQuery(report);
+  // The name in the query follows the label until somebody types one, or the query already uses it.
+  const rename = (p, label) => {
+    const auto = !usedNames.includes(p.name) && (/^Param\d+$/.test(p.name) || p.name === nameFrom(p.label));
+    const name = nameFrom(label);
+    const free = name && !report.parameters.some((q) => q !== p && q.name === name);
+    return { label, ...(auto && free ? { name } : {}) };
   };
   const patchParam = (index, values) => set({ parameters: report.parameters.map((p, i) => {
     if (i !== index) return p;
@@ -607,10 +644,9 @@ export function ParametersEditor({ state, dispatch }) {
           The name has no fixed text, so for safety list the values a user may choose under “More → List of values” (e.g. <code>CAR, BIKE</code>), or put fixed text around the parameter (e.g. <code>Orders-$P&#123;Branch&#125;</code>).
         </p>
       )}
-      <div className="pe-list" data-guide="parameters">
-        {report.parameters.length > 0 && (
-          <div className="pe-row pe-headrow" aria-hidden="true"><span>Name (URL key)</span><span>Label (what the user sees)</span><span>Type</span><span>Required</span><span /><span /></div>
-        )}
+      <div data-guide="parameters">
+      <ParameterPrompt parameters={report.parameters} queryNames={usedNames} onAdd={(list) => set({ parameters: [...report.parameters, ...list] })} onBlank={() => addParam()} />
+      <div className="pe-list">
         {report.parameters.map((p, i) => {
           const needed = missing.includes(p);
           const open = openRows.has(i) || needed;
@@ -619,14 +655,15 @@ export function ParametersEditor({ state, dispatch }) {
             // eslint-disable-next-line react/no-array-index-key -- a name can be edited, the position is the identity
             <div key={i} className={`pe-item ${open ? 'open' : ''}`} data-focus={`param:${p.name}`}>
               <div className="pe-row">
-                <input aria-label="Name" value={p.name} onChange={(e) => patchParam(i, { name: e.target.value.replace(/[^A-Za-z0-9_]/g, '') })} />
-                <input aria-label="Label" value={p.label || ''} placeholder={labelFrom(p.name)} onChange={(e) => patchParam(i, { label: e.target.value })} />
+                <span className={`pe-kind k-${p.type}`} aria-hidden="true">{{ string: 'Aa', date: '📅', integer: '123', number: '1.5', boolean: '✓✕' }[p.type] || 'Aa'}</span>
+                <label className="pe-ask"><input aria-label="Label" ref={(el) => { if (el && fresh.current === i) { fresh.current = -1; el.focus(); } }} value={p.label || ''} placeholder={/^Param\d+$/.test(p.name) ? 'What should the user enter? e.g. Branch' : labelFrom(p.name)} onChange={(e) => patchParam(i, rename(p, e.target.value))} />
+                  <span className="pe-name" title="The name the query uses for it">$P&#123;<input aria-label="Name" value={p.name} style={{ width: `${Math.max(5, p.name.length + 1)}ch` }} onChange={(e) => patchParam(i, { name: e.target.value.replace(/[^A-Za-z0-9_]/g, '') })} />&#125;</span></label>
                 <select aria-label="Type" value={p.type} onChange={(e) => changeType(i, e.target.value)}>
                   {[['string', 'Text'], ['date', 'Date'], ['integer', 'Whole number'], ['number', 'Number'], ['boolean', 'Yes / No']].map(([v, t]) => <option key={v} value={v}>{t}</option>)}
                 </select>
                 {p.prompt === false ? <small className="pe-computed" title="Computed from other parameters">ƒ computed</small>
                   : <label className="pe-req"><input type="checkbox" checked={Boolean(p.required)} onChange={(e) => patchParam(i, { required: e.target.checked })} /><span>Required</span></label>}
-                <button type="button" className={`btn sm pe-more-btn ${open ? 'on' : ''}`} aria-expanded={open} onClick={() => toggle(i)}>
+                <button type="button" className={`btn sm pe-more-btn ${open ? 'on' : ''}`} aria-expanded={open} onClick={() => toggle(i)} title="Default value, list of values, help text, checks">
                   ⚙ More{count ? <span className="pe-count">{count}</span> : null}
                 </button>
                 <button type="button" className="icon" aria-label={`Delete ${p.name}`} onClick={() => set({ parameters: report.parameters.filter((_, j) => j !== i) })}>✕</button>
@@ -635,14 +672,8 @@ export function ParametersEditor({ state, dispatch }) {
             </div>
           );
         })}
-        {!report.parameters.length && <p className="muted pe-empty">No parameters: the report runs without asking anything. Add one when the query uses $P&#123;…&#125;.</p>}
+        {!report.parameters.length && <p className="muted pe-empty">Nothing is asked: the report runs straight away. Type above what the user should enter, or press a button.</p>}
       </div>
-      <div className="row">
-        <button className="btn" onClick={addParam}>+ Add parameter</button>
-        <button className="btn" onClick={() => set({ parameters: [
-          { name: 'StartDate', type: 'date', label: 'Start date', required: true, default: '{monthStart}', description: 'The first day of the period' },
-          { name: 'EndDate', type: 'date', label: 'End date', required: true, default: '{today}', max: '{today}', description: 'The last day of the period (not after today)' },
-        ] })}>Start/End date preset</button>
       </div>
       <RunFormPreview parameters={report.parameters} />
     </>
@@ -739,9 +770,6 @@ function Segment({ id, index, title, hint, summary, issues: allIssues, tested, o
   );
 }
 
-/** "StartDate" → "Start date" (a label made from a parameter name). */
-const labelFrom = (name) => String(name || '').replace(/_/g, ' ').replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().replace(/^./, (c) => c.toUpperCase());
-
 /** A starter query for the chosen language and collection: the user then changes the names to their own. */
 function starterQuery(report) {
   if (report.queryLanguage === 'sql') {
@@ -805,7 +833,7 @@ function guidedTasks(report, all, elements, { set, onTemplates, sourcesCount }) 
       { key: 'params', ask: missingParams.length ? `Add ${missingParams.join(', ')}` : 'What does the user type before running?',
         why: 'Every $P{…} in the query is a parameter: a value the user types or picks, like a start and end date.',
         example: 'StartDate (date) · EndDate (date) · Branch (text)', guide: 'parameters', done: !errorsIn('parameters').length,
-        apply: missingParams.length ? { label: `Add ${missingParams.length > 1 ? 'them' : 'it'} for me`, run: () => set({ parameters: [...params, ...missingParams.map((name) => ({ name, label: labelFrom(name), type: /date/i.test(name) ? 'date' : 'string', required: true }))] }) } : null },
+        apply: missingParams.length ? { label: `Add ${missingParams.length > 1 ? 'them' : 'it'} for me`, run: () => set({ parameters: [...params, ...missingParams.map(parameterNamed)] }) } : null },
       { key: 'labels', ask: 'Give each parameter a friendly label', why: 'Optional. The label is what the user sees on the run screen.', optional: true,
         example: 'StartDate → “Start date”', guide: 'parameters', done: !unlabeled.length,
         apply: unlabeled.length ? { label: 'Make labels from the names', run: () => set({ parameters: params.map((p) => (p.prompt !== false && !String(p.label || '').trim() ? { ...p, label: labelFrom(p.name) } : p)) }) } : null },
@@ -826,6 +854,9 @@ function Coach({ step, tasks, taskIndex, onTask, onBack, onNext, onShow, allDone
   const lastTask = taskIndex >= tasks.length - 1;
   const lastStep = index === segments.length - 1;
   const doneCount = tasks.filter((t) => t.done).length;
+  // "Skip" only while the step itself is still empty: once everything it needs is filled in, an optional check is just "Next"
+  const needed = tasks.filter((t) => !t.optional);
+  const stepDone = needed.length > 0 && needed.every((t) => t.done);
   return (
     <section className="coach" aria-live="polite">
       <div className="coach-top">
@@ -861,7 +892,7 @@ function Coach({ step, tasks, taskIndex, onTask, onBack, onNext, onShow, allDone
           <span className={`coach-finish ${allDone ? 'ok' : ''}`}>{allDone ? '🎉 All done: open Preview to run the report.' : 'Almost there: the red steps above still need something.'}</span>
         ) : (
           <button type="button" className={`btn ${task.done || task.optional ? 'primary' : ''}`} onClick={onNext}>
-            {task.done ? 'Next →' : task.optional ? 'Skip →' : 'Skip for now →'}
+            {task.done || stepDone ? 'Next →' : task.optional ? 'Skip →' : 'Skip for now →'}
           </button>
         )}
       </div>
@@ -871,6 +902,7 @@ function Coach({ step, tasks, taskIndex, onTask, onBack, onNext, onShow, allDone
 
 export default function SetupForm({ state, dispatch, notify, onTemplates, refreshKey, focus, onFocus, onClearFocus, onDataScreen }) {
   const root = useRef(null);
+  const tests = useRef({});                         // the test results, kept while another step is open
   useFocusPlace(root, focus);
   const problems = checkSetup(state.report, state.design);
   const { report } = state;
@@ -1041,7 +1073,7 @@ export default function SetupForm({ state, dispatch, notify, onTemplates, refres
         </div>
       ))}
       {segment('parameters', <ParametersEditor state={state} dispatch={dispatch} />)}
-      <QueryEditor state={state} dispatch={dispatch} notify={notify} refreshKey={refreshKey} tests wrap={segment} onFocus={onFocus} onMeta={setQueryMeta} onDataScreen={onDataScreen}
+      <QueryEditor state={state} dispatch={dispatch} notify={notify} refreshKey={refreshKey} tests wrap={segment} onFocus={onFocus} onMeta={setQueryMeta} memory={tests} onDataScreen={onDataScreen}
         markLine={focus?.target === 'query' ? focus.line : undefined} markNote={focus?.note} markFixed={Boolean(focus?.fixed)} />
       {segment('sources', <div data-guide="sources"><DatasetsEditor state={state} dispatch={dispatch} notify={notify} sources /></div>)}
       {segment('layout', (

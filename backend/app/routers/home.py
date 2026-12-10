@@ -42,7 +42,8 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         own = [item for item in boards if not item.get("sample")]   # the demo dashboards (synthetic data) show only in Analytics
         return {"dashboards": len(own), "datasets": len([d for d in analytics_store.datasets() if not d.get("sample")]),
                 "mayModel": bool(session.get("superAdmin")) or bool(set(session["rights"]) & {"designer", "admin"}),
-                "recent": [{"id": item["id"], "name": item.get("name"), "tiles": len(item.get("tiles") or [])} for item in own[:RECENT]]}
+                "recent": [{"id": item["id"], "name": item.get("name"), "tiles": len(item.get("tiles") or []),
+                            "updatedAt": item.get("updatedAt")} for item in own[:RECENT]]}
 
     def query(_session: dict[str, Any]) -> dict[str, Any]:
         return {}
@@ -83,14 +84,17 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
     def activity(me: str) -> dict[str, Any]:
         """This person's own last steps (audit events) and report runs of the last 7 days, by day."""
         records = get_records()
-        since = datetime.now(timezone.utc) - timedelta(days=7)
+        since = datetime.now(timezone.utc) - timedelta(days=14)          # this week, and the one before to compare with
         events = [{"at": str(item.get("at") or ""), "action": item.get("action") or "", "target": item.get("target") or ""}
                   for item in records.events(actor=me, limit=40) if item.get("action") not in QUIET_ACTIONS][:8]
-        runs = records.runs(actor=me, since=since, limit=1000)
+        every = records.runs(actor=me, since=since, limit=2000)
         today = datetime.now(timezone.utc).date()
+        first, before = (today - timedelta(days=6)).isoformat(), (today - timedelta(days=13)).isoformat()
+        runs = [run for run in every if str(run.get("startedAt") or "")[:10] >= first]
+        earlier = sum(before <= str(run.get("startedAt") or "")[:10] < first for run in every)
         days = []
         for back in range(6, -1, -1):
             day = (today - timedelta(days=back)).isoformat()
             mine = [run for run in runs if str(run.get("startedAt") or "")[:10] == day]
             days.append({"day": day, "runs": len(mine), "failed": sum(run.get("status") == "failed" for run in mine)})
-        return {"events": events, "runs7d": len(runs), "failed7d": sum(run.get("status") == "failed" for run in runs), "days": days}
+        return {"events": events, "runs7d": len(runs), "earlier7d": earlier, "failed7d": sum(run.get("status") == "failed" for run in runs), "days": days}

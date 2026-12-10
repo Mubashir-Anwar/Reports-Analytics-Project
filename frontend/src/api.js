@@ -145,6 +145,7 @@ export const api = {
   importDesign: (file, name, mode, page, textOnTop) => request('/api/admin/designer/import-design', { method: 'POST', body: { file, name, mode, page, textOnTop } }),
   /** SQL "Read fields": the result columns from the database (LIMIT 0, no rows read). */
   queryFields: (connectionId, querySource) => request('/api/admin/query/fields', { method: 'POST', body: { connectionId, querySource } }),
+  readFields: (definition, parameters, connectionId) => request('/api/admin/query/read-fields', { method: 'POST', body: { definition, parameters, connectionId } }),
   parseQuery: (language, source, parameters) =>
     request('/api/admin/query/parse', { method: 'POST', body: { language, source, parameters } }),
   preview: (id, parameters, connectionId) =>

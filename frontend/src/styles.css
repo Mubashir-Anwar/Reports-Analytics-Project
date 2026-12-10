@@ -1659,3 +1659,32 @@ div.pat-empty b { color: var(--text); }
 .seg-switch.on { color: var(--text); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
 .seg-switch input { margin: 0; accent-color: var(--accent); }
 .seg-switch:has(input:disabled) { cursor: default; }
+
+/* Parameters: type them in plain words (ParameterPrompt), then one line each */
+.pp { display: grid; gap: 10px; margin-bottom: 14px; padding: 16px; border-radius: 18px; background: var(--soft); }
+.pp-ask { display: grid; gap: 8px; }
+.pp-ask b { font-size: 15px; color: var(--text); }
+.pp-line { display: flex; gap: 8px; }
+.pp-line input { flex: 1; min-width: 0; height: 46px; padding: 0 16px; border-radius: 14px; font-size: 15px; }
+.pp-line .btn { flex: none; height: 46px; border-radius: 14px; padding: 0 18px; }
+.pp-found { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.pp-found li { display: inline-flex; align-items: baseline; gap: 8px; padding: 6px 12px; border-radius: 99px; background: var(--accent-soft); font-size: 13px; animation: pp-in .16s ease both; }
+.pp-found span, .pp-none { color: var(--muted); font-size: 12px; margin: 0; }
+@keyframes pp-in { from { opacity: 0; transform: scale(.92); } }
+.pp-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12.5px; }
+.pp-row > span { color: var(--muted); margin-right: 4px; font-weight: 600; }
+.pp-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border: 1px solid var(--line-strong, var(--line)); border-radius: 99px; background: var(--panel); color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+.pp-chip i { font-style: normal; font-size: 11px; color: var(--muted); }
+.pp-chip:hover, .pp-chip:focus-visible { border-color: var(--accent); background: var(--accent-soft); }
+.pp-row.warn .pp-chip { border-style: dashed; border-color: var(--accent); }
+.pp-chip.on { background: var(--accent); color: var(--on-accent); }
+.pe-row { grid-template-columns: 38px minmax(160px, 1fr) 140px auto auto 34px; gap: 10px; }
+.pe-item { border-radius: 16px; padding: 10px 12px; }
+.pe-kind { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; background: var(--soft); font-size: 12px; font-weight: 800; color: var(--muted); }
+.pe-ask { display: grid; gap: 3px; min-width: 0; }
+.pe-name { display: inline-flex; align-items: baseline; font: 11.5px var(--mono, ui-monospace, monospace); color: var(--muted); max-width: 100%; overflow: hidden; }
+.pe-name input, .setup.is-guided[data-step] .pe-name input { width: auto; min-width: 0; height: 20px; min-height: 0; padding: 0 1px; border: 0; border-bottom: 1px dashed var(--line); border-radius: 0; background: none; box-shadow: none; font: inherit; color: inherit; }
+@media (max-width: 760px) {
+  .pp-line { flex-wrap: wrap; } .pp-line .btn { width: 100%; }
+  .pe-row { grid-template-columns: 38px 1fr 34px; } .pe-row > * { grid-column: auto; } .pe-row > select, .pe-row > .pe-req, .pe-row > .pe-more-btn { grid-column: 2; justify-self: start; } .pe-row > :last-child { grid-column: 3; grid-row: 1; }
+}

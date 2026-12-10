@@ -3,7 +3,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api.js';
 import { AREAS, DbLogo, adapterTypeLabel } from '../shared/adapters.jsx';
 import CapacityCard from './CapacityCard.jsx';
-import { BRAND } from '../shared/brand.js';
 import { TabIcon } from './AdminApp.jsx';
 
 export default function OverviewTab({ who, notify, onOpen }) {
@@ -18,37 +17,33 @@ export default function OverviewTab({ who, notify, onOpen }) {
     api.systemStatus().then(setStatus).catch(() => setStatus(null));
   }, [notify]);
 
-  const value = (pick) => (data ? pick(data) : '–');
-  const byType = {};
-  (data?.connections.connections || []).forEach((c) => { byType[c.type || 'mongodb'] = (byType[c.type || 'mongodb'] || 0) + 1; });
-  const byRole = {};
-  (data?.users.users || []).forEach((u) => { byRole[u.role] = (byRole[u.role] || 0) + 1; });
-  const unused = (data?.connections.connections || []).filter((c) => !c.usedBy?.length).length;
-  const needsSetup = (data?.connections.connections || []).filter((c) => !c.configured);
-  const okCount = status ? status.checks.filter((c) => c.ok).length : 0;
-  const plural = (n, word) => (data ? `${n} ${word}${n === 1 ? '' : 's'}` : '–');
-  const tiles = [
-    { id: 'server', icon: 'overview', tint: 'b', title: 'Server repository', text: `Published reports in ${plural(data?.folders.folders.length || 0, 'folder')}; open the Report Server`, count: plural(data?.reports.reports.length || 0, 'report'), go: () => window.location.assign('/server') },
-    { id: 'users', icon: 'users', tint: 'v', title: 'Users & rights', text: data ? (Object.entries(byRole).map(([r, n]) => `${n} ${r}${n > 1 ? 's' : ''}`).join(' · ') || 'No users yet') : 'People, roles and rights', count: plural(data?.users.users.length || 0, 'person').replace('persons', 'people'), go: () => onOpen('users') },
-    { id: 'keys', icon: 'keys', tint: 'b', title: 'API keys', text: 'Keys for apps, which reports each may call, expiry', count: keys === null ? '–' : plural(keys, 'key'), go: () => onOpen('keys') },
-    { id: 'developer', icon: 'developer', tint: 'b', title: 'API & Postman', text: 'Every endpoint with examples; download the Postman collection', count: 'Docs', go: () => onOpen('developer') },
-    { id: 'sources', icon: 'sources', tint: 'g', title: 'Data sources', text: needsSetup.length ? `${needsSetup.length} without a saved connection` : 'Each part has its own: Designer, Server, Analytics, Query', count: plural(data?.connections.connections.length || 0, 'adapter'), go: () => onOpen('sources') },
-    { id: 'analytics', icon: 'analytics', tint: 'c', title: 'Datasets & dashboards', text: 'Refresh times, who may see each dashboard, storage used', count: 'Analytics', go: () => onOpen('analytics') },
-    { id: 'systemdb', icon: 'systemdb', tint: 'c', title: 'System database', text: 'Where the service keeps its own tables', count: status?.storage || '–', go: () => onOpen('systemdb') },
-    { id: 'limits', icon: 'limits', tint: 'v', title: 'Limits', text: 'Reports at once, rows, time limits, analytics and API rate', count: 'Live', go: () => onOpen('limits') },
-    { id: 'branding', icon: 'branding', tint: 'a', title: 'Name & look', text: 'Product name, logo, colours, light or dark by default', count: BRAND.name, go: () => onOpen('branding') },
-    { id: 'logs', icon: 'logs', tint: 'a', title: 'Logs & audit', text: 'Requests, report runs, service log, sign-ins and changes', count: status ? `${okCount}/${status.checks.length} ready` : 'History', go: () => onOpen('logs') },
+  const people = data?.users.users || [];
+  const connections = data?.connections.connections || [];
+  const todo = status ? status.checks.filter((c) => !c.ok) : [];
+  const unconnected = connections.filter((c) => !c.configured).length;
+  const numbers = [
+    { icon: 'users', word: 'people', n: data && (data.users.total ?? people.length), note: data ? `${people.filter((u) => u.superAdmin).length} super admin${people.filter((u) => u.superAdmin).length === 1 ? '' : 's'}` : '', go: () => onOpen('users') },
+    { icon: 'logs', word: 'published reports', n: data && data.reports.reports.length, note: data ? `in ${data.folders.folders.length} folders` : '', go: () => window.location.assign('/server') },
+    { icon: 'sources', word: 'data sources', n: data && connections.length, note: unconnected ? `${unconnected} without a connection` : 'all connected', bad: unconnected > 0, go: () => onOpen('sources') },
+    { icon: 'keys', word: 'API keys', n: keys, note: 'for other apps', go: () => onOpen('keys') },
   ];
 
   return (
     <>
-      <div className="adm-tiles">
-        {tiles.map((t, index) => (
-          <button key={t.id} type="button" className={`adm-tile tint-${t.tint}`} style={{ '--i': index }} onClick={t.go}>
-            <span className="adm-tile-top"><span className="adm-tile-ico"><TabIcon id={t.icon} /></span><em>{t.count}</em></span>
-            <b>{t.title}</b>
-            <small>{t.text}</small>
-            <span className="adm-tile-go" aria-hidden="true">→</span>
+      <section className={`ov-now ${todo.length ? 'todo' : ''}`}>
+        {status ? <Ring done={status.checks.length - todo.length} total={status.checks.length} /> : <span className="ov-ring-wait" />}
+        <div>
+          <h2>{!status ? 'Checking…' : todo.length ? `${todo.length} thing${todo.length > 1 ? 's' : ''} to fix before going live` : 'Everything is ready'}</h2>
+          <p>{status ? `Version ${status.version}, its own data in ${status.storage}` : ''}</p>
+        </div>
+        {todo.length > 0 && <a className="btn" href="#ov-check" onClick={(e) => { e.preventDefault(); document.querySelector('.ov-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}>Show me</a>}
+      </section>
+
+      <div className="ov-numbers">
+        {numbers.map((item) => (
+          <button key={item.word} type="button" onClick={item.go}>
+            <span className="ov-num-ico"><TabIcon id={item.icon} /></span>
+            <span><b>{item.n ?? '–'}</b> {item.word}<small className={item.bad ? 'bad' : ''}>{item.note}</small></span>
           </button>
         ))}
       </div>
@@ -59,7 +54,6 @@ export default function OverviewTab({ who, notify, onOpen }) {
         <ChecklistCard status={status} notify={notify} />
         <SourcesCard connections={data?.connections.connections} drivers={status?.drivers} onOpen={onOpen} notify={notify} />
       </div>
-      <FlowCard />
     </>
   );
 }
@@ -79,7 +73,7 @@ function Ring({ done, total }) {
   );
 }
 
-const GROUP_NAMES = { security: ['🛡️', 'Security'], operations: ['⚙️', 'Operations'] };
+const GROUP_NAMES = { security: 'Security', operations: 'Operations' };
 
 function ChecklistCard({ status, notify }) {
   const [onlyTodo, setOnlyTodo] = useState(false);
@@ -90,14 +84,9 @@ function ChecklistCard({ status, notify }) {
   const envLines = todo.map((c) => c.fix).filter(Boolean).join('\n');
   const copy = (text, what) => { navigator.clipboard?.writeText(text); notify(`Copied ${what}`, 'ok'); };
   return (
-    <section className="card ov-card">
-      <div className="ov-head">
-        {status ? <Ring done={ok} total={checks.length} /> : <span className="ov-ring-wait" />}
-        <div>
-          <p className="eyebrow">Production checklist</p>
-          <h2>{status ? (todo.length ? `${todo.length} thing${todo.length > 1 ? 's' : ''} to do` : 'Ready for production 🎉') : 'Checking…'}</h2>
-          <p className="muted">{status ? `Version ${status.version} · storage ${status.storage}` : ''}</p>
-        </div>
+    <section className="card ov-card ov-list">
+      <div className="card-head">
+        <div><h2>Production checklist</h2><p className="muted">{status ? `${ok} of ${checks.length} done` : 'Checking…'}</p></div>
       </div>
       {status && (
         <div className="ov-tools">
@@ -108,14 +97,14 @@ function ChecklistCard({ status, notify }) {
           {envLines && <button type="button" className="btn sm" onClick={() => copy(envLines, 'the .env lines')} title={envLines}>Copy .env lines for the to-dos</button>}
         </div>
       )}
-      {Object.entries(GROUP_NAMES).map(([group, [icon, name]]) => {
+      {Object.entries(GROUP_NAMES).map(([group, name]) => {
         const items = checks.filter((c) => (c.group || 'operations') === group && (!onlyTodo || !c.ok));
         if (!items.length) return null;
         const done = checks.filter((c) => (c.group || 'operations') === group && c.ok).length;
         const all = checks.filter((c) => (c.group || 'operations') === group).length;
         return (
           <div key={group} className="ov-group">
-            <h3><span aria-hidden="true">{icon}</span>{name}<small>{done}/{all}</small><span className="ov-bar"><i style={{ width: `${(done / all) * 100}%` }} /></span></h3>
+            <h3>{name}<small>{done}/{all}</small><span className="ov-bar"><i style={{ width: `${(done / all) * 100}%` }} /></span></h3>
             <ul className="ov-checks">
               {items.map((c) => (
                 <li key={c.id} className={c.ok ? 'ok' : 'todo'}>
@@ -137,7 +126,7 @@ function ChecklistCard({ status, notify }) {
           </div>
         );
       })}
-      {onlyTodo && !todo.length && status && <p className="ov-empty">Nothing left to do 🎉</p>}
+      {onlyTodo && !todo.length && status && <p className="ov-empty">Nothing left to do</p>}
     </section>
   );
 }
@@ -178,9 +167,9 @@ function SourcesCard({ connections, drivers, onOpen, notify }) {
   return (
     <section className="card ov-card">
       <div className="card-head">
-        <div><p className="eyebrow">Data sources</p><h2>{connections ? `${list.length} connected` : 'Loading…'}</h2></div>
+        <div><h2>Data sources</h2><p className="muted">{connections ? `${list.length} in all` : 'Loading…'}</p></div>
         <div className="ov-actions">
-          <button type="button" className="btn sm" disabled={testing || !list.length} onClick={testAll}>{testing ? 'Testing…' : '⚡ Test all'}</button>
+          <button type="button" className="btn sm" disabled={testing || !list.length} onClick={testAll}>{testing ? 'Testing…' : 'Test all'}</button>
           <button type="button" className="btn sm" onClick={() => onOpen('sources')}>Open</button>
         </div>
       </div>
@@ -213,31 +202,6 @@ function SourcesCard({ connections, drivers, onOpen, notify }) {
           <ul>{drivers.map((d) => <li key={d.type} className={d.installed ? 'ok' : 'todo'}><DbLogo type={d.type} size={14} /><span>{d.label}</span><code>{d.installed ? d.version : `pip install ${d.package}`}</code></li>)}</ul>
         </details>
       )}
-    </section>
-  );
-}
-
-const FLOW = [
-  ['🎨', 'Designer', '/designer', 'Build the report: data, fields, layout. Saving never changes the server.'],
-  ['🚀', 'Publish', null, 'Copy the report into a server folder (Publish in the designer).'],
-  ['🗂️', 'Server', '/server', 'People sign in and run what their folder rights allow (right-click a folder → Permissions).'],
-  ['📊', 'Analytics', '/analytics', 'Datasets, dashboards, ETL pipelines and Python scripts on the same data.'],
-  ['🔎', 'Query', '/query', 'Look into any data source with SQL, the builder or Mongo queries.'],
-];
-
-function FlowCard() {
-  return (
-    <section className="card ov-flow">
-      <div className="card-head"><div><p className="eyebrow">How reports reach users</p><h2>From the designer to everyone</h2></div></div>
-      <ol>
-        {FLOW.map(([icon, name, href, text], i) => (
-          <li key={name} style={{ '--i': i }}>
-            <span className="ov-flow-ico" aria-hidden="true">{icon}</span>
-            <b>{href ? <a href={href}>{name}</a> : name}</b>
-            <small>{text}</small>
-          </li>
-        ))}
-      </ol>
     </section>
   );
 }

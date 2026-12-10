@@ -98,6 +98,14 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         with model_reader(request):
             return preview_definition(draft_definition(payload), payload, request)
 
+    @app.post("/api/admin/query/read-fields")
+    async def admin_read_mongo_fields(request: Request) -> dict[str, Any]:
+        """"Read fields" of a MongoDB query: the fields of the first records it returns. Nothing is saved."""
+        require_admin(request, "designer")
+        payload = await json_body(request)
+        with model_reader(request):
+            return ctx.read_draft_fields(payload, request)
+
     @app.post("/api/admin/drafts/run")
     async def admin_run_draft(request: Request) -> Response:
         require_admin(request, "designer")
