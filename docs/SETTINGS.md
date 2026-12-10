@@ -249,7 +249,14 @@ REPORTING_DELIVERY_FOLDERS=
 REPORTING_DELIVERY_WORKERS=16
 # true: a webhook may call an address inside the private network.
 REPORTING_WEBHOOK_ALLOW_PRIVATE=false
+# true: calls out (webhooks, flows, Web API sources) go through HTTP_PROXY / HTTPS_PROXY. The proxy then looks names
+# up itself, so it must refuse internal and cloud metadata addresses.
+REPORTING_OUTBOUND_PROXY=false
 # Traffic guard (Admin -> Traffic; the numbers are also in Admin -> Limits). off = refuse nothing.
+# Each web process counts on its own: with N web instances the whole installation takes N x REPORTING_TRAFFIC_MAX_PER_SECOND
+# (100 x 14 pods = 1400 calls a second), and one address N x ANON_PER_MINUTE and N x WRONG_KEYS. Blocks by the guard
+# hold on the process that made them; blocks made by hand hold on all. One limit for everything: the load balancer
+# (deploy/nginx.conf, deploy/kubernetes/ingress.yaml). API keys, sign-in locks and forms are counted for all together.
 REPORTING_TRAFFIC_GUARD=on
 REPORTING_API_BURST_PER_SECOND=10
 REPORTING_TRAFFIC_MAX_PER_SECOND=100
@@ -258,8 +265,12 @@ REPORTING_TRAFFIC_WRONG_KEYS=20
 REPORTING_TRAFFIC_BLOCK_MINUTES=15
 REPORTING_FLOW_PER_MINUTE=30
 REPORTING_AUTOMATION_PER_MINUTE=120
-# true: a Web API data source may read an address inside the private network.
+# true: a Web API data source may read an address inside the private network (REPORTING_WEBHOOK_ALLOW_PRIVATE does not
+# count here). The cloud metadata service is always refused.
 REPORTING_API_SOURCE_ALLOW_PRIVATE=false
+# true: a Web API data source with a token, key or password may use plain http. Anyone on the way can read the key: only
+# for a trusted network. Without a sign-in, http always works.
+REPORTING_API_SOURCE_ALLOW_HTTP_AUTH=false
 SMTP_HOST=
 SMTP_PORT=587
 # starttls | ssl | none

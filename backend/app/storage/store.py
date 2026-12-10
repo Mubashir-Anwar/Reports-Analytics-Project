@@ -12,13 +12,14 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import shutil
 import threading
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterable
 
-from backend.app.storage.files import _write_json_atomically, data_directory, long_path
+from backend.app.storage.files import _write_json_atomically, data_directory, long_path, replace_file
 
 PRIVATE_MODE = 0o600
 
@@ -58,12 +59,12 @@ class _FileDocuments:
             _write_json_atomically(path, payload)
             return
         path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = path.with_suffix(path.suffix + ".tmp")
+        temporary = path.with_name(f"{path.name}.{secrets.token_hex(4)}.tmp")
         descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, PRIVATE_MODE)
         with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as stream:
             json.dump(payload, stream, ensure_ascii=False, indent=2)
             stream.write("\n")
-        temporary.replace(path)
+        replace_file(temporary, path)
 
     def read_many(self, prefix: str, suffix: str = ".json") -> list[tuple[str, Any]]:
         """(key, payload) of every document under prefix; unreadable files are returned with payload None."""
@@ -156,6 +157,13 @@ class _FileDocuments:
         return path.read_bytes() if path.is_file() else None
 
 
+def document_connections() -> int:
+    try:
+        return max(1, min(int(os.getenv("REPORTING_DOCUMENT_CONNECTIONS", "4")), 50))
+    except ValueError:
+        return 4
+
+
 class _PostgresDocuments:
     """The same API on two tables: reporting_documents (JSON, binary files, folders) and reporting_lines (logs)."""
     backend = "postgresql"
@@ -182,32 +190,54 @@ class _PostgresDocuments:
         import psycopg
         from psycopg.types.json import Jsonb
         self.psycopg, self.Jsonb, self.url = psycopg, Jsonb, url
-        self.lock = threading.RLock()
-        self.connection = None
-        with self.lock:
-            self._execute(self.SCHEMA)
+        # up to REPORTING_DOCUMENT_CONNECTIONS at once; one more request waits for a place (at most POOL_WAIT_SECONDS).
+        # One connection for the whole process made every document read wait for every other one.
+        self.places = threading.BoundedSemaphore(document_connections())
+        self.idle: list[Any] = []
+        self.lock = threading.Lock()                   # guards `idle` only, never held during a query
+        self._execute(self.SCHEMA)
+
+    POOL_WAIT_SECONDS = 15
+    STATEMENT_SECONDS = 60
 
     def _connect(self):
-        if self.connection is None or self.connection.closed:
-            self.connection = self.psycopg.connect(self.url, autocommit=True, connect_timeout=10)
-        return self.connection
+        connection = self.psycopg.connect(self.url, autocommit=True, connect_timeout=10)
+        try:
+            # a query that hangs (a lock, a sick disk) must not hold its connection for ever
+            connection.execute(f"SET statement_timeout = '{self.STATEMENT_SECONDS}s'")
+        except BaseException:
+            connection.close()
+            raise
+        return connection
 
     def _execute(self, sql: str, params: Any = None, fetch: str = ""):
-        with self.lock:
-            for attempt in range(2):
+        if not self.places.acquire(timeout=self.POOL_WAIT_SECONDS):
+            raise RuntimeError("The system database is busy: no free connection "
+                               f"(REPORTING_DOCUMENT_CONNECTIONS={document_connections()})")
+        try:
+            while True:
+                with self.lock:
+                    connection = self.idle.pop() if self.idle else None
+                reused = connection is not None
+                connection = connection or self._connect()
                 try:
-                    with self._connect().cursor() as cursor:
+                    with connection.cursor() as cursor:
                         cursor.execute(sql, params)
-                        if fetch == "one":
-                            return cursor.fetchone()
-                        if fetch == "all":
-                            return cursor.fetchall()
-                        return None
+                        found = cursor.fetchone() if fetch == "one" else cursor.fetchall() if fetch == "all" else None
                 except self.psycopg.OperationalError:
-                    self.connection = None  # reconnect once (database restarted, idle connection dropped)
-                    if attempt:
-                        raise
-        return None
+                    broken = connection.broken or connection.closed
+                    connection.close()
+                    if reused and broken:
+                        continue               # an idle connection the database closed meanwhile: the next one, or a new one
+                    raise
+                except BaseException:
+                    connection.close()
+                    raise
+                with self.lock:
+                    self.idle.append(connection)
+                return found
+        finally:
+            self.places.release()
 
     def read_json(self, key: str, default: Any = None) -> Any:
         row = self._execute("SELECT body FROM reporting_documents WHERE key = %s AND kind = 'json'", (_clean_key(key),), "one")

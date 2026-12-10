@@ -94,24 +94,32 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
             raise locked("Too many failed sign-ins from this computer. Wait for the timer, then try again", client, computer_limit,
                          computer_limit)
         if account and shared_state.recent_failures(account, window) >= max_failures:
-            shared_state.record_failure(client, window)       # hammering a locked account still counts for the computer
+            shared_state.record_failure(client, window, of=account)  # hammering a locked account still counts for the computer
             raise locked(f"This account is locked after {max_failures} wrong passwords. Wait for the timer, or ask an administrator "
                          "to set a new password", account, max_failures, max_failures)
+        # Counted BEFORE the password is checked, and taken back when it was right: a hundred guesses sent at the same
+        # moment (to several instances) get max_failures answers, not a hundred.
+        tried = [shared_state.record_failure(client, window, of=account)]
+        if account:
+            tried.append(shared_state.record_failure(account, window))
+            if shared_state.recent_failures(account, window) > max_failures:
+                shared_state.forget_failure(tried[1])            # a refused try does not make the lock longer
+                raise locked(f"This account is locked after {max_failures} wrong passwords. Wait for the timer, or ask an administrator "
+                             "to set a new password", account, max_failures, max_failures)
         user = find_user(username) if username else None
         session_user, version = "", 0
         if user is None or user.get("disabled") or not password:
             spend_password_check(password)     # an unknown name takes as long as a real one: the time tells nothing
         elif check_user_password(user, password):
             if is_expired(user):
+                for row in tried:
+                    shared_state.forget_failure(row)
                 ctx.audit_event(request, "auth.login_failed", username[:64], {"reason": "the setup admin's time is over"},
                                 actor=user["username"], actor_type="user")
                 raise HTTPException(status_code=403, detail="This setup account is switched off: its time is over. Sign in with your own "
                                     "admin account, or run 'python -m backend.app.setup' on the server for a new 24 hours")
             session_user, version = user["username"], int(user.get("sessionVersion", 0))
         if not session_user:
-            shared_state.record_failure(client, window)
-            if account:
-                shared_state.record_failure(account, window)
             LOG.warning("Failed /server sign-in for user %r from %s", username[:64], client)
             ctx.audit_event(request, "auth.login_failed", username[:64], {"reason": "wrong username or password"},
                             actor=username[:64] or "?", actor_type="anonymous")
@@ -128,7 +136,8 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
                 "message": f"We could not sign you in with this username and password. Check the spelling of both, or request an account if you have none. {failed} failed, {left} more attempt{'s' if left != 1 else ''} before a "
                            f"{lock_minutes}-minute lock", "attemptsLeft": left, "failed": failed, "maxFailures": max_failures,
                 "lockMinutes": lock_minutes})
-        shared_state.clear_failures(client)
+        # only this account's wrong tries: signing in with one's own account must not wipe the count of other names tried
+        shared_state.clear_failures(client, of=account)
         shared_state.clear_failures(account)
         from backend.app.db.people import put_user  # noqa: PLC0415
         user["lastLoginAt"] = now_iso()

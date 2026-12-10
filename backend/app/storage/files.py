@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import secrets
+import time
 from pathlib import Path
 from typing import Any
 
@@ -176,6 +178,19 @@ def initialize_data_directory() -> None:
 
 def _write_json_atomically(path: Path, payload: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
+    # a name of its own: two requests saving the same document never write into one temporary file
+    temporary = path.with_name(f"{path.name}.{secrets.token_hex(4)}.tmp")
     temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    temporary.replace(path)
+    replace_file(temporary, path)
+
+
+def replace_file(temporary: Path, path: Path) -> None:
+    for attempt in range(20):
+        try:
+            temporary.replace(path)
+            return
+        except PermissionError:              # Windows: another thread is reading the file this moment
+            if attempt == 19:
+                temporary.unlink(missing_ok=True)
+                raise
+            time.sleep(0.01 * (attempt + 1))

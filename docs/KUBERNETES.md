@@ -102,7 +102,8 @@ start. Open your address, sign in with the setup admin the last command printed,
   system, user nobody, and limits on CPU, memory and disk. It sees only the job folder. When it is not running, a
   script does not run (`REPORTING_PYTHON_REQUIRE_ISOLATION`).
 - Only web and worker pods may reach the system database; only web pods may reach the worker. People reach only the
-  web pods, through the ingress.
+  web pods, and only through the ingress controller (namespace `ingress-nginx`; another one: change the label in
+  `network-policies.yaml`).
 - `tests/test_kubernetes_manifests.py` checks these rules on every change, and CI renders the manifests with
   `kubectl kustomize`.
 
@@ -112,10 +113,33 @@ start. Open your address, sign in with the setup admin the last command printed,
   `web.yaml`. The pods spread over nodes, and a disruption budget keeps at least one up during node upgrades.
 - **Worker:** `kubectl -n analysis scale deploy/analysis-worker --replicas=3` for many background or scheduled
   reports. One worker at a time holds the scheduler; any of them takes queued runs.
-- **Database connections:** each pod opens up to 10. Keep (web pods + worker pods) × 10 under `max_connections` in
-  `postgres.yaml` (300). **Admin → Capacity** plans the numbers for a given number of people.
+- **Database connections:** each pod opens up to 20 (15 for table rows, plus
+  `REPORTING_DOCUMENT_CONNECTIONS`, 4 at first). Keep (web pods + 1 during an upgrade + worker pods) × 20 under `max_connections` in
+  `postgres.yaml` (400). **Admin → Capacity** plans the numbers for a given number of people.
 - **Memory:** each web and worker pod asks for 2 GiB and may use up to 8 GiB (Analytics queries on big datasets).
   Raise or lower `resources` in the two files to match your datasets.
+
+### Traffic limits: what is counted where
+
+Not every limit counts the same thing. Before you set numbers, know whose number it is:
+
+| Limit | Counted | With N web pods |
+|---|---|---|
+| Ingress `limit-rps`, `limit-connections` (`ingress.yaml`) | per visitor address, by each ingress controller pod | number × controller pods |
+| `REPORTING_TRAFFIC_MAX_PER_SECOND` (100) | by each web pod | **100 × N** for the whole installation |
+| `REPORTING_TRAFFIC_ANON_PER_MINUTE` (600) | per visitor address, by each web pod | up to 600 × N for one address |
+| `REPORTING_TRAFFIC_WRONG_KEYS` (20), and the block it makes | per visitor address, by each web pod | up to 20 × N wrong keys before the address is blocked everywhere |
+| A block made by hand (Admin → Traffic) | shared (system database) | holds on every pod within 5 seconds |
+| API keys: per minute, per second, per day | shared (system database or Redis) | the number itself |
+| Wrong passwords, forms, account requests | shared (system database) | the number itself |
+
+Example: the autoscaler keeps 2 to 14 pods, so with the default of 100 the installation accepts 200 calls a second at
+its smallest and 1,400 at its largest. To hold it at 700 whatever the number of pods, set 50 (14 × 50) and limit the rest
+at the ingress.
+
+A limit that must hold for everything together belongs in front of the pods: the load balancer, a cloud WAF, or
+the ingress annotations. `ingress.yaml` already sets a limit per visitor, and `deploy/nginx.conf` (Docker Compose) one
+per visitor, one for the sign-in forms and one for the whole installation.
 
 ### Memory, and why a pod is not killed under load
 

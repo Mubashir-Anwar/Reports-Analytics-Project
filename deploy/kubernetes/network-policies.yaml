@@ -48,3 +48,24 @@ spec:
               app.kubernetes.io/name: analysis-web
       ports:
         - port: 8000
+---
+# The web pods: only the ingress controller. Any other pod that could reach them could also write its own
+# X-Forwarded-For (REPORTING_TRUSTED_PROXIES trusts the private networks) and so choose "its" address for the admin
+# allowlist and the sign-in lock. The controller in another namespace: change the label. A Prometheus that reads
+# /metrics: add its namespace here too.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: analysis-web-from-ingress-only
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: analysis-web
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+      ports:
+        - port: 8000

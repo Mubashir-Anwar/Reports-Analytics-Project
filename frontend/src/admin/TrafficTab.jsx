@@ -38,13 +38,20 @@ export default function TrafficTab({ notify }) {
     <div className="tr">
       {error && <section className="card dr-warn" role="status"><p>{error}</p></section>}
       {!data.on && <section className="card dr-warn" role="status"><h3>The guard is off</h3><p>REPORTING_TRAFFIC_GUARD=off: callers are listed, but nobody is refused.</p></section>}
+      {data.webProcesses > 1 && (
+        <section className="card dr-warn" role="status">
+          <h3>You see 1 of {n(data.webProcesses)} web processes</h3>
+          <p>The calls, refusals and automatic blocks on this page are those of one process ({data.instance}); the next reload may come from another.
+            {data.limits.max > 0 && <> Each takes {n(data.limits.max)} calls a second, so all together up to {n(data.limits.max * data.webProcesses)}.</>} Addresses you block by hand are blocked on every process. For one limit for everything, set it in the load balancer.</p>
+        </section>
+      )}
       {data.unknownProxy && <section className="card dr-warn" role="status"><h3>Every caller seems to have one address</h3><p>Calls come through {data.unknownProxy}, a proxy this server does not know, so one address cannot be told from another. Set <code>REPORTING_TRUSTED_PROXIES={data.unknownProxy}</code> and restart.</p></section>}
 
       <section className="card">
         <div className="card-head"><div><p className="eyebrow">Last minute, this server process</p><h2>Calls per second</h2></div></div>
         <div className="cap-stats">
           <div className="cap-stat"><span>Now</span><b>{now.toFixed(1)}</b><small className="muted">a second, over 10 s</small></div>
-          <div className="cap-stat"><span>Busiest second</span><b>{n(peak)}</b><small className="muted">{data.limits.max ? `steady limit ${n(data.limits.max)}` : 'no limit set'}</small></div>
+          <div className="cap-stat"><span>Busiest second</span><b>{n(peak)}</b><small className="muted">{data.limits.max ? `steady limit of this process ${n(data.limits.max)}` : 'no limit set'}</small></div>
           <div className="cap-stat"><span>Refused since the start</span><b>{n(refused)}</b><small className="muted">{n(data.refused.busy)} busy · {n(data.refused.visitor)} too fast · {n(data.refused.wrongKeys)} wrong keys · {n(data.refused.blocked)} blocked</small></div>
         </div>
         <div className="tr-chart" role="img" aria-label={`Calls per second in the last minute: now ${now.toFixed(1)}, busiest ${peak}`}>
@@ -105,7 +112,7 @@ export default function TrafficTab({ notify }) {
           <label className="wide">Reason<input value={form.reason} maxLength={200} onChange={(e) => setForm({ ...form, reason: e.target.value })} placeholder="Optional" /></label>
           <button className="btn primary" disabled={busy || !form.address.trim()}>Block</button>
         </form>
-        <p className="muted">The numbers of the guard are in <a href="#limits">Admin → Limits</a>, group “Traffic”.</p>
+        <p className="muted">A block you make here holds on every server process. A block by the guard holds only on the process that made it. The numbers of the guard are in <a href="#limits">Admin → Limits</a>, group “Traffic”.</p>
       </section>
     </div>
   );

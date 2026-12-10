@@ -246,7 +246,7 @@ async def json_body(ctx: SimpleNamespace, request: Request, *, optional: bool = 
     try:
         raw = await request.body()
         payload = json.loads(raw) if raw.strip() else ({} if optional else None)
-    except ValueError:
+    except (ValueError, RecursionError):         # RecursionError: thousands of brackets inside each other
         raise HTTPException(status_code=400, detail="Send a valid JSON body") from None
     if not isinstance(payload, dict):
         raise HTTPException(status_code=400, detail="Send a JSON object")

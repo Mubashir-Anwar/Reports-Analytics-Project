@@ -50,7 +50,7 @@ from backend.app.routers import (
 )
 from backend.app.security import audit_trail
 from backend.app.security.access import client_address, enabled_areas, management_ip_allowed, path_area
-from backend.app.security.headers import add_security_headers, is_https, set_session_cookies, too_large
+from backend.app.security.headers import BodyLimit, add_security_headers, is_https, set_session_cookies, too_large
 from backend.app.security.tokens import REFRESH_COOKIE, needs_refresh
 from backend.app.services import versions
 from backend.app.services.request_log import RequestLog
@@ -178,6 +178,7 @@ def make_app() -> FastAPI:
             HTTP_LOG.exception("Could not record the request")
         return response
 
+    app.add_middleware(BodyLimit)
     app.add_middleware(TrafficGuard)                    # added last = the first to see a request
 
     # every area's endpoints; registration order = route matching order (same as the old make_app())

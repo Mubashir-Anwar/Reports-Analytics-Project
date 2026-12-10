@@ -69,7 +69,7 @@ services:
       POSTGRES_DB: reporting
       POSTGRES_USER: reporting
       POSTGRES_PASSWORD: ${STORAGE_DB_PASSWORD:?set STORAGE_DB_PASSWORD in deploy/.env}
-      # 10 connections per instance: raise for many instances (Admin → Capacity says how many)
+      # up to 20 connections per instance: raise for many instances (Admin → Capacity says how many)
     command: ["postgres", "-c", "max_connections=${STORAGE_DB_MAX_CONNECTIONS:-300}"]
     volumes:
       - storage-db:/var/lib/postgresql/data

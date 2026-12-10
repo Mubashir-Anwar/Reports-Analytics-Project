@@ -359,7 +359,14 @@ def _report(work: Path, process: subprocess.CompletedProcess, started: float) ->
         # the CPU limit is the time limit (the default): the same stop and message as the clock (a lower own CPU limit
         # is reported below, as a script that stopped without a result)
         raise ValueError(f"The script ran longer than {timeout_seconds()} s (ANALYTICS_PYTHON_TIMEOUT_SECONDS) and was stopped")
-    report_file = work / "result.json"
+    report_file, produced = work / "result.json", work / "out.ndjson"
+    for item in (report_file, produced):
+        # A link instead of a file would make the service read one of ITS OWN files as the script's answer (a script that
+        # got around the guard of pysandbox.py, inside its container, could leave one): never followed
+        if item.is_symlink() or (item.exists() and (not item.is_file() or item.stat().st_nlink > 1)):
+            LOG.warning("Analytics script left a link instead of a result file (%s): refused", item.name)
+            return {"ok": False, "error": "The script did not leave an ordinary result file", "output": "", "notes": [],
+                    "produced": None, "dates": [], "durationMs": _ms(started)}
     if not report_file.exists() or report_file.stat().st_size > 2_000_000:
         detail = process.stderr.decode("utf-8", "replace").strip().splitlines()[-1:] if process.stderr else []
         if process.returncode and not detail:
@@ -369,7 +376,6 @@ def _report(work: Path, process: subprocess.CompletedProcess, started: float) ->
         return {"ok": False, "error": f"The script stopped without a result ({' '.join(detail)[:300] or 'no report'})",
                 "output": "", "notes": [], "produced": None, "dates": [], "durationMs": _ms(started)}
     report = json.loads(report_file.read_text(encoding="utf-8"))
-    produced = work / "out.ndjson"
     result = {"ok": bool(report.get("ok")), "error": str(report.get("error") or "")[:4000],
               "output": str(report.get("output") or "")[:70_000], "notes": [str(n)[:200] for n in report.get("notes") or []][:5],
               "produced": produced if produced.exists() else None,

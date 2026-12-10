@@ -70,14 +70,16 @@ LIMITS: tuple[Limit, ...] = (
     Limit("REPORTING_API_BURST_PER_SECOND", "traffic", "Calls per second per API key",
           "A key that sends more in one second is told to slow down (429). A key with a higher limit per minute may send "
           "twice its share per second. 0 = no limit.", 10, 0, 10_000, "calls"),
-    Limit("REPORTING_TRAFFIC_MAX_PER_SECOND", "traffic", "Calls per second, whole server",
-          "Each server process: three seconds' worth may come at once, then it answers busy (503). People who are signed "
+    Limit("REPORTING_TRAFFIC_MAX_PER_SECOND", "traffic", "Calls per second, each server process",
+          "This is counted by each web process on its own: with several, the whole installation takes this number times the "
+          "web processes. Three seconds' worth may come at once, then it answers busy (503). People who are signed "
           "in and good API keys keep 30% for themselves. 0 = no limit.", 100, 0, 100_000, "calls"),
     Limit("REPORTING_TRAFFIC_ANON_PER_MINUTE", "traffic", "Calls per minute without a sign-in",
-          "From one network address, for callers that have not signed in or shown a good key. 0 = no limit.", 600, 0, 1_000_000, "calls"),
+          "From one network address, for callers that have not signed in or shown a good key. Each web process counts on "
+          "its own. 0 = no limit.", 600, 0, 1_000_000, "calls"),
     Limit("REPORTING_TRAFFIC_WRONG_KEYS", "traffic", "Wrong keys before a block",
           "So many wrong API keys in a minute from one network address block it. People signed in there and good keys go on. "
-          "0 = never.", 20, 0, 10_000, "keys"),
+          "Each web process counts and blocks on its own. 0 = never.", 20, 0, 10_000, "keys"),
     Limit("REPORTING_TRAFFIC_BLOCK_MINUTES", "traffic", "Block time", "How long such an address stays blocked.", 15, 1, 1440, "minutes"),
     Limit("REPORTING_FLOW_PER_MINUTE", "traffic", "Runs per minute of one flow",
           "Started by another system or by an event; a flow on a schedule or run by hand is not counted. 0 = no limit.", 30, 0, 10_000, "runs"),

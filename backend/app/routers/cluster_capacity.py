@@ -33,7 +33,7 @@ def plan(people: int, workers_per_instance: int) -> dict[str, Any]:
         "REPORTING_SECRETS_KEY and REPORTING_SESSION_SECRET, and REPORTING_EXPORT_DIR on one shared folder.",
         f"Background runs at the same time: {workers} × REPORTING_JOB_WORKERS ({workers_per_instance}) = "
         f"{workers * workers_per_instance}; raise REPORTING_JOB_WORKERS (up to 8) or add a worker when the queue grows.",
-        f"System database connections: about {(web + workers) * 10} (10 per instance); check the database allows them.",
+        f"System database connections: up to {(web + workers) * 20} (20 per instance); check the database allows them.",
         f"Sign-ins cost ~0.25 s of CPU each: {people} people signing in within a minute need about "
         f"{max(1, math.ceil(people * 0.25 / 60))} core(s) for that alone.",
     ]
