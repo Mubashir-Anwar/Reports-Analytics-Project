@@ -943,6 +943,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
     def embedded_dashboard(item: dict[str, Any]) -> dict[str, Any]:
         """What a visitor of another website gets: the layout, without the names of people or the filters' values."""
         return {"id": item["id"], "name": item.get("name"), "description": item.get("description") or "", "filters": [], "mayChange": False,
+                "theme": item.get("theme") or {},
                 "tiles": [{**{k: v for k, v in tile.items() if k != "filters"}, "filters": []} for tile in item.get("tiles") or []]}
 
     def embedded_query(item: dict[str, Any], tile_ids: Any, picks: Any, fixed: list[dict[str, Any]], caller: str) -> list[dict[str, Any]]:

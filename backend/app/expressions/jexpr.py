@@ -867,7 +867,7 @@ def use_functions(items: Any) -> None:
 
 
 def called_functions(text: str) -> set[str]:
-    """Names of the custom functions an expression calls (for the checks before saving)."""
+    """Names of the functions an expression calls (for the checks before saving)."""
     try:
         tree = compile_expression(text)
     except JExprError:
@@ -897,6 +897,9 @@ class Evaluator:
     def call_custom(self, name: str, args: list) -> Any:
         function = _FUNCTIONS.get().get(name)
         if function is None:
+            from backend.app.expressions import functions  # noqa: PLC0415 - it needs this module first
+            if name in functions.FUNCTIONS:
+                return functions.FUNCTIONS[name](*args)
             raise JExprError(f"Unknown function {name}() — add it under Formulas → Custom Functions")
         params, tree = function
         if len(args) != len(params):
@@ -953,6 +956,10 @@ class Evaluator:
         if kind == "local":
             return self.local_values.get(node[1])
         if kind == "fn":
+            if node[1] == "IF" and "IF" not in _FUNCTIONS.get():       # only the part that is needed is worked out
+                if len(node[2]) != 3:
+                    raise JExprError('IF() needs a condition and two values, e.g. IF($F{A} > 0, "Yes", "No")')
+                return self.run(node[2][1] if _truthy(self.run(node[2][0])) else node[2][2])
             return self.call_custom(node[1], [self.run(a) for a in node[2]])
         raise JExprError(f"Unknown node {kind}")
 

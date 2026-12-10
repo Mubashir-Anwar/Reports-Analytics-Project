@@ -31,7 +31,7 @@ const SQL_PAGE = 60;            // tables shown per schema before "Show more"
 const isSql = (a) => a && a.type && a.type !== 'mongodb';
 const TYPE_LOOK = { mongodb: ['g', 'Mongo'], postgresql: ['b', 'Postgres'], mysql: ['a', 'MySQL'], mariadb: ['a', 'MariaDB'], sqlserver: ['v', 'SQL Server'], oracle: ['c', 'Oracle'],
   snowflake: ['b', 'Snowflake'], clickhouse: ['a', 'ClickHouse'], elasticsearch: ['g', 'Elastic'], redis: ['c', 'Redis'], sqlite: ['b', 'SQLite'], duckdb: ['a', 'DuckDB'],
-  files: ['g', 'Files'], gsheets: ['g', 'Sheets'], analytics: ['v', 'Model'] };
+  files: ['g', 'Files'], gsheets: ['g', 'Sheets'], webapi: ['v', 'API'], analytics: ['v', 'Model'] };
 let seq = 0;
 const tabId = () => `t${Date.now().toString(36)}${seq++}`;
 

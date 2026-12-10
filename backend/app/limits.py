@@ -24,7 +24,7 @@ MEMORY_RE = re.compile(r"^\d{1,6}(KB|MB|GB|TB)$")
 @dataclass(frozen=True)
 class Limit:
     env: str                    # the environment variable (also the key in settings/limits.json)
-    group: str                  # reports | downloads | analytics | api
+    group: str                  # reports | downloads | analytics | api | traffic
     label: str
     help: str
     default: int | str
@@ -67,6 +67,22 @@ LIMITS: tuple[Limit, ...] = (
           "Files asked for with X-Deliver: later are kept this long for collecting.", 60, 5, 10080, "minutes"),
     Limit("REPORTING_API_RATE_PER_MINUTE", "api", "Calls per minute per API key",
           "The default for keys without their own limit (0 = no limit).", 120, 0, 100_000, "calls"),
+    Limit("REPORTING_API_BURST_PER_SECOND", "traffic", "Calls per second per API key",
+          "A key that sends more in one second is told to slow down (429). A key with a higher limit per minute may send "
+          "twice its share per second. 0 = no limit.", 10, 0, 10_000, "calls"),
+    Limit("REPORTING_TRAFFIC_MAX_PER_SECOND", "traffic", "Calls per second, whole server",
+          "Each server process: three seconds' worth may come at once, then it answers busy (503). People who are signed "
+          "in and good API keys keep 30% for themselves. 0 = no limit.", 100, 0, 100_000, "calls"),
+    Limit("REPORTING_TRAFFIC_ANON_PER_MINUTE", "traffic", "Calls per minute without a sign-in",
+          "From one network address, for callers that have not signed in or shown a good key. 0 = no limit.", 600, 0, 1_000_000, "calls"),
+    Limit("REPORTING_TRAFFIC_WRONG_KEYS", "traffic", "Wrong keys before a block",
+          "So many wrong API keys in a minute from one network address block it. People signed in there and good keys go on. "
+          "0 = never.", 20, 0, 10_000, "keys"),
+    Limit("REPORTING_TRAFFIC_BLOCK_MINUTES", "traffic", "Block time", "How long such an address stays blocked.", 15, 1, 1440, "minutes"),
+    Limit("REPORTING_FLOW_PER_MINUTE", "traffic", "Runs per minute of one flow",
+          "Started by another system or by an event; a flow on a schedule or run by hand is not counted. 0 = no limit.", 30, 0, 10_000, "runs"),
+    Limit("REPORTING_AUTOMATION_PER_MINUTE", "traffic", "Messages per minute of one automation",
+          "More events than this in a minute are left out and noted in the service log. 0 = no limit.", 120, 0, 100_000, "messages"),
     Limit("REPORTING_MAX_BODY_MB", "api", "Largest request",
           "Uploads and requests larger than this are refused with 413.", 25, 1, 500, "MB"),
     Limit("ANALYTICS_IMPORT_MAX_ROWS", "analytics", "Records in one dataset",
@@ -86,7 +102,8 @@ LIMITS: tuple[Limit, ...] = (
           "A dataset cannot be scheduled to import more often than this.", 15, 1, 1440, "minutes"),
 )
 BY_ENV = {item.env: item for item in LIMITS}
-GROUPS = (("signin", "Sign-in"), ("reports", "Reports"), ("downloads", "Downloads"), ("analytics", "Analytics"), ("api", "API and uploads"))
+GROUPS = (("signin", "Sign-in"), ("reports", "Reports"), ("downloads", "Downloads"), ("analytics", "Analytics"), ("api", "API and uploads"),
+          ("traffic", "Traffic: bots and bulk calls"))
 
 
 def _store() -> Any:

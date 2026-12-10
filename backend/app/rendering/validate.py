@@ -13,7 +13,7 @@ from datetime import date, datetime
 from typing import Any
 
 from backend.app import fonts as own_fonts
-from backend.app.expressions import jexpr
+from backend.app.expressions import functions as builtin, jexpr
 from backend.app.rendering.design_spec import (
     BAND_KEYS,
     BARCODE_TYPES,
@@ -84,6 +84,11 @@ def _color(value: Any, name: str) -> str | None:
 FIELD_ONLY_RE = re.compile(r"\s*\$F\{([^{}]+)\}\s*")
 
 
+# The widest or tallest page. Very wide list reports exist (one column per field, for a spreadsheet); a PDF page ends at
+# 14,400 points, so pdf.py draws a larger one smaller to fit.
+MAX_PAGE = 60_000
+
+
 def tokens_in(expression: str) -> list[tuple[str, str]]:
     return TOKEN_RE.findall(expression or "")
 
@@ -100,8 +105,8 @@ def validate_design(design: Any, columns: list[str], parameter_names: set[str]) 
     raw_page = design.get("page") or {}
     margins = raw_page.get("margins") or {}
     page = {
-        "width": _num(raw_page.get("width"), "page.width", 100, 14400, 595),
-        "height": _num(raw_page.get("height"), "page.height", 100, 14400, 842),
+        "width": _num(raw_page.get("width"), "page.width", 100, MAX_PAGE, 595),
+        "height": _num(raw_page.get("height"), "page.height", 100, MAX_PAGE, 842),
         "margins": {side: _num(margins.get(side), f"margins.{side}", 0, 300, 30)
                     for side in ("top", "right", "bottom", "left")},
         "ignorePagination": raw_page.get("ignorePagination") is True,
@@ -116,7 +121,7 @@ def validate_design(design: Any, columns: list[str], parameter_names: set[str]) 
         "floatColumnFooter": raw_page.get("floatColumnFooter") is True,
         "guides": sorted({round(float(value), 1) for value in (raw_page.get("guides") if isinstance(raw_page.get("guides"), list) else [])[:50]
                           if isinstance(value, (int, float)) and not isinstance(value, bool)
-                          and math.isfinite(value) and -300 <= value <= 15000}),
+                          and math.isfinite(value) and -300 <= value <= MAX_PAGE}),
     }
 
     # Custom functions (Formulas → Custom Functions): Name(input, ...) = a formula over its inputs, usable in every expression.
@@ -220,7 +225,7 @@ def validate_design(design: Any, columns: list[str], parameter_names: set[str]) 
             if name not in known:
                 raise ValueError(f"{where}: ${kind}{{{name}}} is not defined")
         text = expression[1:] if expression.lstrip().startswith("=") else expression
-        for name in sorted(jexpr.called_functions(text.strip()) - function_names):
+        for name in sorted(jexpr.called_functions(text.strip()) - function_names - builtin.NAMES):
             raise ValueError(f"{where}: the function {name}() is not defined (add it under Formulas → Custom Functions)")
 
     def clean_element(raw: Any, band_name: str) -> dict[str, Any]:
@@ -235,9 +240,9 @@ def validate_design(design: Any, columns: list[str], parameter_names: set[str]) 
         element: dict[str, Any] = {
             "id": re.sub(r"[^A-Za-z0-9_-]", "", str(raw.get("id", "")))[:80] or f"el-{counter['elements']}",
             "type": kind,
-            "x": _num(raw.get("x"), "x", -2000, 15000, 0),
-            "y": _num(raw.get("y"), "y", -2000, 15000, 0),
-            "width": _num(raw.get("width"), "width", 1, 15000, 100),
+            "x": _num(raw.get("x"), "x", -2000, MAX_PAGE, 0),
+            "y": _num(raw.get("y"), "y", -2000, MAX_PAGE, 0),
+            "width": _num(raw.get("width"), "width", 1, MAX_PAGE, 100),
             "height": _num(raw.get("height"), "height", 0, 5000, 20),
             "fontSize": _num(raw.get("fontSize"), "fontSize", 4, 96, 10),
             "fontName": _font_choice(raw.get("fontName")),
@@ -477,7 +482,7 @@ def validate_design(design: Any, columns: list[str], parameter_names: set[str]) 
             return {"height": 0, "elements": []}
         if not isinstance(raw, dict):
             raise ValueError(f"Band '{name}' must be a JSON object")
-        height = _num(raw.get("height"), f"{name}.height", 0, 15000, 0)
+        height = _num(raw.get("height"), f"{name}.height", 0, MAX_PAGE, 0)
         elements = raw.get("elements", []) or []
         if not isinstance(elements, list):
             raise ValueError(f"The elements of band '{name}' must be a list")

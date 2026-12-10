@@ -3,7 +3,7 @@
    pills and per-panel tints. Only theme variables (shared/theme.css), so every theme and dark mode keep working;
    motion stops with prefers-reduced-motion. */
 
-@keyframes gz-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes gz-in { from { } }
 
 /* one accent for every panel (no purple / tinted panels) */
 .dock-explorer, .dock-outline, .dock-palette, .dock-properties { --gz: var(--accent); --gz-soft: var(--accent-soft); }
@@ -92,7 +92,7 @@
 .dock-body .palette-item { position: relative; border-radius: var(--radius-sm); padding: 8px 9px; gap: 9px; font-weight: 600; background: var(--panel);
   border: 1.5px solid var(--line-strong); transition: transform .1s steps(2, end), box-shadow .1s steps(2, end), border-color .1s; }
 .dock-body .palette-item .p-icon { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 2px; flex: 0 0 auto; background: var(--soft); color: var(--text); }
-.dock-body .palette-item:hover { transform: translate(-2px, -2px); border-color: var(--text); box-shadow: 3px 3px 0 0 var(--accent); }
+.dock-body .palette-item:hover { border-color: var(--text); box-shadow: 3px 3px 0 0 var(--accent); }
 .dock-body .palette-item:active { transform: none; box-shadow: none; }
 .dock-body .palette-item.armed { color: var(--text); border-color: var(--text); background: var(--accent-soft); box-shadow: 3px 3px 0 0 var(--accent); }
 .dock-body .palette-item.armed .p-icon { background: var(--accent); color: var(--on-accent); }
@@ -127,5 +127,4 @@
 
 @media (prefers-reduced-motion: reduce) {
   .dock-side > .dock, .dock-body .node-menu { animation: none !important; }
-  .dock-body .palette-item:hover { transform: none; }
 }

@@ -11,7 +11,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
-from backend.app.connectors import options as connection_options, sources, sql as sql_connector
+from backend.app.connectors import options as connection_options, sources, sql as sql_connector, webapi
 from backend.app.connectors.errors import ConnectorQueryError
 from backend.app.connectors.mongodb import _mongo_database_from_uri
 from backend.app.connectors.profiles import (
@@ -181,6 +181,11 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         elif kind in sql_connector.SQL_TYPES:
             if not sql_connector.valid_url(kind, uri):
                 raise HTTPException(status_code=422, detail=sql_connector.url_hint(kind))
+            if kind == "webapi":
+                try:
+                    webapi.decode(uri)
+                except ConnectorQueryError as exc:
+                    raise HTTPException(status_code=422, detail=str(exc)) from None
             database = sql_connector.database_from_url(uri) or (kind if kind in sql_connector.NO_DATABASE else "")
             if not database:
                 raise HTTPException(status_code=422, detail=f"The URL has no database name. {sql_connector.url_hint(kind)}")
@@ -273,6 +278,8 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         if gone.get("type") in sources.UPLOAD_KINDS and not any(
                 _profile_credentials(item)[0] == _profile_credentials(gone)[0] for item in profiles if item.get("type") == gone.get("type")):
             sources.remove_source(connection_id)       # its uploaded files (unless a split copy still reads them)
+        if gone.get("type") == "webapi":
+            webapi.forget(_profile_credentials(gone)[0])   # the copy of the other system's answers
         if connection_id == "default":             # MONGODB_URI in the environment must not bring it back
             get_store().write_json(DEFAULT_REMOVED, {"removed": True})
         get_store().write_json("connections.json", {"connections": profiles})
@@ -368,6 +375,17 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         except ConnectorQueryError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from None
         return {"sheetId": sheet, "tables": info.get("tables", [])}
+
+    @app.post("/api/data-sources/webapi")
+    async def read_web_api(request: Request) -> dict[str, Any]:
+        """Read a Web API now (the connection being set up): its tables with their columns and rows. {uri}"""
+        require_admin(request, "sources")
+        uri = str((await ctx.json_body(request)).get("uri") or "").strip()
+        try:
+            info = await run_in_threadpool(webapi.refresh, uri, force=True)
+        except ConnectorQueryError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        return {"tables": info.get("tables", [])}
 
     @app.post("/api/data-sources/{connection_id}/test")
     @app.post("/api/admin/connections/{connection_id}/test")

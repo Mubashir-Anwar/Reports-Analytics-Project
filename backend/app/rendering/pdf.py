@@ -1326,6 +1326,22 @@ class _Render:
         end_page(last=True)
 
 
+PDF_MAX = 14_400            # points: the largest page a PDF reader shows
+
+
+def _sheet(pdf_canvas: Any, target: Any, size: tuple[float, float]) -> Any:
+    """A canvas for pages of this size; a page larger than a PDF allows is drawn smaller, all of it."""
+    scale = min(1.0, PDF_MAX / max(size))
+    if scale == 1.0:
+        return pdf_canvas.Canvas(target, pagesize=size)
+
+    class Scaled(pdf_canvas.Canvas):
+        def showPage(self) -> None:  # noqa: N802 - reportlab's name
+            self._code.insert(0, f"{scale:.8f} 0 0 {scale:.8f} 0 0 cm")
+            super().showPage()
+    return Scaled(target, pagesize=(size[0] * scale, size[1] * scale))
+
+
 def render_design_pdf(design: dict[str, Any], title: str, columns: list[str], rows: list[dict[str, Any]],
                       parameters: dict[str, Any], report_id: str = "") -> bytes:
     """Render a validated design. Two passes so $V{PAGE_COUNT} is the real total."""
@@ -1354,7 +1370,7 @@ def render_design_pdf(design: dict[str, Any], title: str, columns: list[str], ro
     final: dict[str, Any] = {}
     for _ in range(2):
         buffer = io.BytesIO()
-        canvas = pdf_canvas.Canvas(buffer, pagesize=size)
+        canvas = _sheet(pdf_canvas, buffer, size)
         canvas.setTitle(title or report_id or "Report")
         engine = _Render(design, title, columns, rows, parameters, total)
         engine.final = final  # second pass: the first pass's report-end values (Evaluation Time Report/Auto)

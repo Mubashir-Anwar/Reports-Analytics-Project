@@ -15,7 +15,7 @@
 .lg-tabs button { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 36px; padding: 0 10px; border: 1px solid transparent; border-radius: 9px;
   background: transparent; color: var(--muted); font: 600 13px/1 inherit; cursor: pointer; text-align: left; transition: transform .15s, background .15s; }
 .lg-tabs button small { font: 700 10.5px/1 ui-monospace, Consolas, monospace; color: var(--muted); padding: 3px 6px; border-radius: 6px; background: var(--soft, #f1f5f9); }
-.lg-tabs button:hover { background: var(--soft, #f1f5f9); color: var(--text); transform: translateX(2px); }
+.lg-tabs button:hover { background: var(--soft, #f1f5f9); color: var(--text); }
 .lg-tabs button.on { background: var(--text); color: var(--panel); border-color: var(--text); box-shadow: 3px 3px 0 var(--accent); }
 .lg-tabs button.on small { background: var(--accent); color: #fff; }
 .lg-tabs .lg-save-btn { margin-top: auto; height: auto; min-height: 40px; padding: 8px 10px; white-space: normal; line-height: 1.25; border: 1.5px dashed var(--accent); color: var(--accent); }
@@ -45,8 +45,8 @@
   background: radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--accent) 30%, transparent) 1px, transparent 1.5px) 0 0 / 10px 10px, var(--soft, #f1f5f9); overflow: hidden; }
 .lg-sheet { height: 88%; aspect-ratio: auto; transform-style: preserve-3d; animation: lg-flip-in .6s cubic-bezier(.2, .9, .25, 1.1) both, lg-float 6s ease-in-out .6s infinite; }
 .lg-sheet .mini-page { height: 100%; width: auto; max-width: 250px; display: block; box-shadow: 10px 12px 0 rgb(15 23 42 / .2); }
-@keyframes lg-flip-in { from { opacity: 0; transform: rotateY(-70deg) rotateX(12deg) translateZ(-120px); } to { transform: rotateY(-14deg) rotateX(6deg); } }
-@keyframes lg-float { 0%, 100% { transform: rotateY(-14deg) rotateX(6deg) translateY(0); } 50% { transform: rotateY(10deg) rotateX(3deg) translateY(-6px); } }
+@keyframes lg-flip-in { from { } }
+@keyframes lg-float { from { } }
 .lg-show h4 { margin: 4px 0 0; font-size: 16px; }
 .lg-show p { margin: 0; font-size: 12.5px; }
 .lg-mine { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -74,5 +74,4 @@
 @media (max-width: 560px) { .lg-save-body { flex-direction: column; } .lg-paper.big { width: 100%; } .lg-keys { display: none; } }
 @media (prefers-reduced-motion: reduce) {
   .lg-sheet { animation: none; transform: rotateY(-10deg) rotateX(4deg); }
-  .lg-tabs button:hover { transform: none; }
 }

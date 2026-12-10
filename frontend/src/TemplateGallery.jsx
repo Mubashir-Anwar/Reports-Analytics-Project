@@ -418,9 +418,9 @@ export default function TemplateGallery({ report, design, onApply, onClose, onIm
           </nav>
           <ul className="lg-grid" role="listbox" aria-label="Layouts" ref={grid}>
             {cards.map((card, index) => (
-              <li key={card.key} role="option" aria-selected={card.key === chosenKey} className="fx-rise" style={{ '--i': index }}>
-                <button type="button" className={`lg-card fx-tilt ${card.key === chosenKey ? 'on' : ''}`} data-tilt="10" onClick={() => choose(card)} onDoubleClick={() => use(card)} data-key={card.key}>
-                  <span className="lg-paper fx-pop">{card.design ? <MiniPage design={card.design} /> : <span className="lg-paper-wait">…</span>}</span>
+              <li key={card.key} role="option" aria-selected={card.key === chosenKey} style={{ '--i': index }}>
+                <button type="button" className={`lg-card ${card.key === chosenKey ? 'on' : ''}`} onClick={() => choose(card)} onDoubleClick={() => use(card)} data-key={card.key}>
+                  <span className="lg-paper">{card.design ? <MiniPage design={card.design} /> : <span className="lg-paper-wait">…</span>}</span>
                   <b>{card.name}</b>
                   <small>{card.text}</small>
                   {card.owner && <em className="lg-owner">{card.mine ? (card.team ? 'Mine · team' : 'Mine') : `by ${card.owner}`}</em>}

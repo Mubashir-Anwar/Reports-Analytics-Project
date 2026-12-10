@@ -30,7 +30,7 @@ const MONTH = {
 };
 const month = (dialect, d) => (MONTH[dialect] || ((x) => `date_trunc('month', ${x})`))(d);
 
-const LIKE = { postgresql: 'ILIKE', snowflake: 'ILIKE', duckdb: 'ILIKE', analytics: 'ILIKE', files: 'ILIKE', gsheets: 'ILIKE', redis: 'ILIKE', clickhouse: 'ILIKE' };
+const LIKE = { postgresql: 'ILIKE', snowflake: 'ILIKE', duckdb: 'ILIKE', analytics: 'ILIKE', files: 'ILIKE', gsheets: 'ILIKE', webapi: 'ILIKE', redis: 'ILIKE', clickhouse: 'ILIKE' };
 
 /** The snippets for one dialect: [{ label, hint, sql }]. pick: { t, c, n, d } names (already quoted). */
 export function snippets(dialect, pick = {}) {
@@ -72,5 +72,6 @@ export const DIALECT_TIPS = {
   duckdb: 'DuckDB file · read-only · ILIKE, date_trunc(), QUALIFY',
   files: 'Files · every file and sheet is a table (DuckDB SQL: ILIKE, date_trunc, QUALIFY)',
   gsheets: 'Google Sheet · every tab is a table · read again every 5 minutes',
+  webapi: 'Web API · every address is a table · read again after a minute · CAST(created AS DATE) for dates',
   analytics: 'Analytics model · every dataset is a table, each from its own data adapter · join them freely · data as of each dataset\'s last refresh',
 };

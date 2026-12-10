@@ -71,6 +71,8 @@ DIALECTS: dict[str, Dialect] = {
                      "dollar", "expand", lambda sql: f"SELECT * FROM ({sql}) AS report_query LIMIT 0", "file"),  # nosec B608
     "gsheets": Dialect("gsheets", "Google Sheets", ("gsheets://",), 0, "duckdb", "duckdb",
                        "dollar", "expand", lambda sql: f"SELECT * FROM ({sql}) AS report_query LIMIT 0", "file"),  # nosec B608
+    "webapi": Dialect("webapi", "Web API (JSON)", ("webapi://",), 0, "duckdb", "duckdb",
+                      "dollar", "expand", lambda sql: f"SELECT * FROM ({sql}) AS report_query LIMIT 0", "file"),  # nosec B608
 }
 # The Analytics model (analytics/report_source.py): SQL over the Analytics datasets. Not a kind of data adapter one
 # adds (so not in DIALECTS, which the wizard lists); reports and the Query workspace reach it by its fixed id.
@@ -78,7 +80,7 @@ MODEL_DIALECT = Dialect("analytics", "Analytics model", ("analytics://",), 0, "d
                         "dollar", "expand", lambda sql: f"SELECT * FROM ({sql}) AS report_query LIMIT 0", "model")  # nosec B608
 # No database name in the URL (Elasticsearch, Redis): the wizard may leave the path empty.
 NO_DATABASE = {"elasticsearch", "redis"}
-LOCAL_KINDS = {"sqlite", "duckdb", "files", "gsheets"}   # uploaded files or a Google Sheet: no database login
+LOCAL_KINDS = {"sqlite", "duckdb", "files", "gsheets", "webapi"}   # uploaded files or a Google Sheet: no database login
 SQL_TYPES = set(DIALECTS)
 URL_PREFIXES = {kind: d.prefixes for kind, d in DIALECTS.items()}
 
@@ -276,6 +278,7 @@ TEST_QUERIES = {
     "duckdb": "SELECT 'DuckDB ' || version(), current_database()",
     "files": "SELECT 'DuckDB ' || version(), 'files'",
     "gsheets": "SELECT 'Google Sheet', 'sheet'",
+    "webapi": "SELECT 'Web API', 'api'",
 }
 
 
@@ -297,7 +300,7 @@ def test(kind: str, url: str) -> dict[str, Any]:
         if kind == "redis":
             found = sorted(sources.redis_tables(url))
             database = f"{len(found)} key prefixes ({_few(found)})"
-        if kind in ("files", "gsheets"):
+        if kind in sources.FILE_KINDS:
             names = [row[0] for row in session.connection.con.execute("SELECT table_name FROM information_schema.tables ORDER BY 1").fetchall()]
             database = f"{len(names)} tables ({_few(names)})"
     return {"ok": True, "message": f"Connected: {str(version).split(',')[0]} · database {database}", "database": str(database or "")}
@@ -482,6 +485,7 @@ SCHEMA_SQL.update({
     "files": {**_DUCK, "columns": _DUCK["columns"].replace("t.table_type", "'BASE TABLE'")},
     "analytics": {"columns": _DUCK["columns"]},
     "gsheets": {**_DUCK, "columns": _DUCK["columns"].replace("t.table_type", "'BASE TABLE'")},
+    "webapi": {**_DUCK, "columns": _DUCK["columns"].replace("t.table_type", "'BASE TABLE'")},
 })
 SCHEMA_MAX_COLUMNS = 50_000
 
@@ -523,6 +527,7 @@ URL_HINTS = {
     "redis": "redis://:password@host:6379/0 (rediss:// for TLS)",
     "sqlite": "upload a SQLite database file", "duckdb": "upload a DuckDB database file",
     "files": "upload CSV, Excel, JSON or Parquet files", "gsheets": "paste the link of a Google Sheet shared as Anyone with the link",
+    "webapi": "the address of the API and at least one table",
 }
 
 

@@ -7,6 +7,7 @@
   * PUT  /api/admin/branding              rename the product (super admin)
   * PUT  /api/admin/ui-style              the default page style (PixelFX, Studio, Bold) for users without their own
   * GET  /api/admin/capacity              how busy the report server is: places in use, waiting, turned away; limits
+  * GET  /api/admin/traffic               who calls, how often; POST / DELETE /api/admin/traffic/blocks: block an address
   * GET  /api/admin/postman/collection.json, /api/admin/postman/environment.json   the Postman files for this server
 
 Choosing the database is for super admins only (it holds every account and secret)."""
@@ -18,10 +19,12 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
+from starlette.concurrency import run_in_threadpool
 
-from backend.app import branding, limits, ui_style
+from backend.app import branding, limits, traffic, ui_style
 from backend.app.constants import PROJECT_ROOT
 from backend.app.logs import LOG
+from backend.app.security.access import client_address
 from backend.app.storage import switch
 
 POSTMAN_DIR = PROJECT_ROOT / "postman"
@@ -111,6 +114,41 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
             "exportDirectory": str(export_directory()),
         }
 
+    @app.get("/api/admin/traffic")
+    def get_traffic(request: Request) -> dict[str, Any]:
+        """Who is calling this server process, how often, and which addresses are blocked."""
+        require_admin(request)
+        return traffic.GUARD.view()
+
+    @app.post("/api/admin/traffic/blocks")
+    async def block_address(request: Request) -> dict[str, Any]:
+        """{"address": IP or network, "minutes": 0 = until it is removed, "reason"}"""
+        require_admin(request)
+        ctx.require_json_request(request)
+        payload = await json_body(request)
+        minutes = payload.get("minutes") or 0
+        if not isinstance(minutes, int) or isinstance(minutes, bool) or not 0 <= minutes <= 525_600:
+            raise HTTPException(status_code=422, detail="minutes: 0 (until it is removed) to 525600")
+        try:
+            item = await run_in_threadpool(traffic.add_block, str(payload.get("address") or ""), minutes=minutes,
+                                           reason=str(payload.get("reason") or ""), by=str(getattr(request.state, "actor", "") or "admin"),
+                                           own=client_address(request))
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        ctx.audit_event(request, "traffic.blocked", item["address"], {"minutes": minutes, "reason": item["reason"]})
+        return traffic.GUARD.view()
+
+    @app.delete("/api/admin/traffic/blocks")
+    async def unblock_address(request: Request) -> dict[str, Any]:
+        """{"address"}: also ends an automatic block."""
+        require_admin(request)
+        ctx.require_json_request(request)
+        address = str((await json_body(request)).get("address") or "")
+        if not await run_in_threadpool(traffic.remove_block, address):
+            raise HTTPException(status_code=404, detail="This address is not blocked")
+        ctx.audit_event(request, "traffic.unblocked", address, {})
+        return traffic.GUARD.view()
+
     @app.get("/api/admin/limits")
     def get_limits(request: Request) -> dict[str, Any]:
         """Every limit (reports, downloads, analytics, API) with its value now and where it comes from."""
@@ -191,6 +229,8 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         session = getattr(request.state, "session", None) or {}
         base = str(request.base_url).rstrip("/")
         fill = {"baseUrl": base, "username": session.get("username", "admin")}
+        if request.url.hostname not in ("localhost", "127.0.0.1", "::1"):   # a real server: the collection only reads there
+            fill.update(stage="production", allowChanges="false", mongoUri="")
         for item in environment.get("values", []):
             if item.get("key") in fill:
                 item["value"] = fill[item["key"]]

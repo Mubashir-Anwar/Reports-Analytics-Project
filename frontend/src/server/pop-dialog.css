@@ -4,7 +4,7 @@
 .pop.wide { width: min(700px, 100%); }
 .pop:focus { outline: none; }
 @keyframes pop-fade { from { opacity: 0; } }
-@keyframes pop-in { from { opacity: 0; transform: translateY(16px) scale(.97); } }
+@keyframes pop-in { from { opacity: 0; } }
 .pop h2, .pop h3, .pop p { margin: 0; }
 .pop button, .pop input, .pop select { font: inherit; }
 .pop button:focus-visible { outline: none; box-shadow: var(--focus); }
@@ -20,7 +20,7 @@
 .pop-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 10px; padding: 14px 22px; border-top: 1px solid var(--line); }
 .pop-foot .grow { flex: 1; min-width: 120px; color: var(--muted); font-size: 12.5px; }
 .pop .pop-btn { min-height: 42px; padding: 0 20px; border: 1.5px solid var(--line); border-radius: 99px; background: var(--panel); color: var(--text); font-weight: 650; cursor: pointer; transition: transform .25s var(--spring), border-color .15s; }
-.pop .pop-btn:hover:not(:disabled) { border-color: var(--accent); transform: translateY(-1px); }
+.pop .pop-btn:hover:not(:disabled) { border-color: var(--accent); }
 .pop .pop-btn:disabled { opacity: .45; cursor: default; }
 .pop .pop-btn.primary { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
 .pop .pop-btn.small { min-height: 34px; padding: 0 14px; font-size: 13px; }
@@ -35,9 +35,9 @@
 .pop-switch { display: flex; align-items: center; gap: 14px; cursor: pointer; font-size: 14px; }
 .pop-switch span { flex: 1; display: grid; gap: 1px; font-weight: 650; }
 .pop-switch small { color: var(--muted); font-weight: 400; font-size: 12.5px; }
-.pop-switch input { appearance: none; flex: none; position: relative; width: 46px; height: 27px; margin: 0; border-radius: 99px; background: var(--line-strong); cursor: pointer; transition: background .2s; }
+.pop-switch input[type="checkbox"] { appearance: none; flex: none; position: relative; width: 46px; height: 27px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 99px; background: color-mix(in srgb, var(--text) 38%, var(--panel)); cursor: pointer; transition: background .2s; }
 .pop-switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 21px; height: 21px; border-radius: 50%; background: #fff; transition: transform .25s var(--spring); }
-.pop-switch input:checked { background: var(--accent); }
+.pop-switch input[type="checkbox"]:checked { background: var(--accent); }
 .pop-switch input:checked::after { transform: translateX(19px); }
 .pop-switch input:focus-visible { outline: none; box-shadow: var(--focus); }
 
@@ -46,7 +46,6 @@
 .up-drop:hover, .up-drop:focus-within, .up-drop.over { border-color: var(--accent); background: var(--accent-soft); }
 .up-drop input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .up-drop > i { font-style: normal; font-size: 34px; line-height: 1; transition: transform .3s var(--spring); }
-.up-drop.over > i, .up-drop:hover > i { transform: translateY(-4px) rotate(-6deg); }
 .up-drop b { font: 700 16px/1.3 var(--font-head); }
 .up-drop p { color: var(--muted); font-size: 13px; }
 .up-kinds { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 4px; }

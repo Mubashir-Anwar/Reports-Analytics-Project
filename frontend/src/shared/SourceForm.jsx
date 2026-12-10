@@ -11,7 +11,7 @@ const ACCEPT = {
   duckdb: '.duckdb,.ddb,.db',
 };
 export const UPLOAD_KINDS = ['files', 'sqlite', 'duckdb'];
-export const OWN_FORM = ['snowflake', 'elasticsearch', 'redis', 'gsheets', ...UPLOAD_KINDS];
+export const OWN_FORM = ['snowflake', 'elasticsearch', 'redis', 'gsheets', 'webapi', ...UPLOAD_KINDS];
 
 const readBase64 = (file) => new Promise((resolve, reject) => {
   const reader = new FileReader();
@@ -32,6 +32,16 @@ export function sourceUrl(type, f, id) {
   if (type === 'elasticsearch') return f.host ? `elasticsearch://${auth}${f.host.trim()}:${f.port || 9200}${f.tls ? '?secure=true' : ''}` : '';
   if (type === 'redis') return f.host ? `${f.tls ? 'rediss' : 'redis'}://${auth}${f.host.trim()}:${f.port || 6379}/${f.db || 0}` : '';
   if (type === 'gsheets') return f.sheetId ? `gsheets://docs.google.com/${f.sheetId}` : '';
+  if (type === 'webapi') {
+    const tables = (f.apiTables || []).map((t) => ({ name: t.name.trim(), path: t.path.trim(), rows: t.rows.trim() })).filter((t) => t.name || t.path);
+    let host = '';
+    try { host = new URL(f.base.trim()).hostname; } catch { return ''; }
+    if (!/^https?:\/\//i.test(f.base.trim()) || !tables.length) return '';
+    const config = { base: f.base.trim(), auth: { kind: f.auth, name: f.header.trim(), user: f.user, value: f.auth === 'none' ? '' : f.password }, tables };
+    const bytes = new TextEncoder().encode(JSON.stringify(config));
+    const body = btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join('')).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    return `webapi://${host}/api?c=${body}`;
+  }
   if (UPLOAD_KINDS.includes(type)) return id && f.tables > 0 ? `${type}://local/${id}` : '';
   return '';
 }
@@ -41,6 +51,7 @@ const DEFAULTS = {
   elasticsearch: { host: 'localhost', port: '9200', user: '', password: '', tls: false },
   redis: { host: 'localhost', port: '6379', db: '0', user: '', password: '', tls: false },
   gsheets: { link: '', sheetId: '', tabs: [] },
+  webapi: { base: '', auth: 'none', header: 'X-API-Key', user: '', password: '', apiTables: [{ name: '', path: '', rows: '' }], tabs: [] },
 };
 
 /** Fields for one of OWN_FORM. id: the data source ID (uploads are kept under it). */
@@ -90,6 +101,13 @@ export default function SourceForm({ type, id, editing, onChange, notify = () =>
     catch (e) { set({ sheetId: '', tabs: [] }); setError(e.message); }
     setBusy('');
   };
+  const readApi = async () => {
+    setBusy('Reading the API…'); setError('');
+    try { const r = await api.readWebApi(sourceUrl(type, f, id)); set({ tabs: r.tables || [] }); }
+    catch (e) { set({ tabs: [] }); setError(e.message); }
+    setBusy('');
+  };
+  const setTable = (index, patch) => set({ tabs: [], apiTables: f.apiTables.map((t, i) => (i === index ? { ...t, ...patch } : t)) });
   const text = (key, label, extra = {}) => (
     <label className="aw-field">{label}<input value={f[key] ?? ''} onChange={(e) => set({ [key]: e.target.value })} {...extra} /></label>
   );
@@ -133,6 +151,42 @@ export default function SourceForm({ type, id, editing, onChange, notify = () =>
             <button type="button" className="btn" disabled={!f.link.trim() || Boolean(busy)} onClick={readSheet}>{busy || 'Read the Sheet'}</button>
           </div>
           <p className="sf-note">Share the Sheet as <b>Anyone with the link · Viewer</b>. Each tab becomes a table; it is read again when the copy is older than 5 minutes.</p>
+          {f.tabs.length > 0 && <TableChips tables={f.tabs} />}
+        </>
+      )}
+
+      {type === 'webapi' && f.apiTables && (
+        <>
+          <div className="pg-grid">
+            {text('base', 'Address of the API', { placeholder: 'https://api.example.com/v1', autoFocus: true, spellCheck: false })}
+            <label className="aw-field">Sign-in
+              <select value={f.auth} onChange={(e) => set({ auth: e.target.value, tabs: [] })}>
+                <option value="none">None (open API)</option>
+                <option value="bearer">Token (Authorization: Bearer)</option>
+                <option value="header">API key in a header</option>
+                <option value="basic">User name and password</option>
+              </select>
+            </label>
+            {f.auth === 'header' && text('header', 'Header name', { placeholder: 'X-API-Key', spellCheck: false })}
+            {f.auth === 'basic' && text('user', 'User name', { autoComplete: 'off' })}
+            {f.auth !== 'none' && <label className="aw-field">{{ bearer: 'Token', header: 'Key', basic: 'Password' }[f.auth]}<PasswordInput autoComplete="new-password" value={f.password} onChange={(e) => set({ password: e.target.value })} /></label>}
+          </div>
+          <div className="sf-api" role="group" aria-label="Tables">
+            <div className="sf-api-head"><span>Table name</span><span>Path</span><span>Where the records are</span><span /></div>
+            {f.apiTables.map((t, i) => (
+              <div className="sf-api-row" key={i}>
+                <input aria-label="Table name" value={t.name} onChange={(e) => setTable(i, { name: e.target.value })} placeholder="orders" />
+                <input aria-label="Path" value={t.path} spellCheck={false} onChange={(e) => setTable(i, { path: e.target.value })} placeholder="/orders?status=open" />
+                <input aria-label="Where the records are" value={t.rows} spellCheck={false} onChange={(e) => setTable(i, { rows: e.target.value })} placeholder="found by itself" />
+                <button type="button" className="sf-x" title="Remove this table" disabled={f.apiTables.length === 1} onClick={() => set({ tabs: [], apiTables: f.apiTables.filter((_, n) => n !== i) })}>✕</button>
+              </div>
+            ))}
+            <div className="sf-api-foot">
+              <button type="button" className="btn" disabled={f.apiTables.length >= 10} onClick={() => set({ apiTables: [...f.apiTables, { name: '', path: '', rows: '' }] })}>＋ Another table</button>
+              <button type="button" className="btn" disabled={Boolean(busy) || !sourceUrl(type, f, id)} onClick={readApi}>{busy || 'Read the API'}</button>
+            </div>
+          </div>
+          <p className="sf-note">Only reads (GET). Records are found by themselves in <code>data</code>, <code>items</code>, <code>results</code>…; for another place give it, such as <code>data.orders</code>. Next pages are followed, and the answer is kept for one minute so that your reports do not burden the other system.</p>
           {f.tabs.length > 0 && <TableChips tables={f.tabs} />}
         </>
       )}

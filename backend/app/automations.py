@@ -166,7 +166,13 @@ def emit(event: str, data: dict[str, Any]) -> int:
     from backend.app.db import model  # noqa: PLC0415
     payload = {"id": f"evt_{secrets.token_hex(8)}", "at": model.iso(model.now()), "data": data}
     queued = 0
+    from backend.app import limits  # noqa: PLC0415
+    from backend.app.security import rate_store  # noqa: PLC0415
+    most = int(limits.value("REPORTING_AUTOMATION_PER_MINUTE"))
     for automation in targets:
+        if rate_store.hit(f"automation:{automation['id']}"[:64], most):
+            LOG.warning("Automation %s: more than %d messages in a minute, %s left out", automation.get("name"), most, event)
+            continue
         if background.submit(POOL, _send_with_retry, automation, event, payload) is None:
             LOG.warning("Automation queue full: %s for %s dropped", event, automation.get("name"))
         else:

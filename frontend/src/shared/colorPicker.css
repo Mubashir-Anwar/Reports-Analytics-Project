@@ -1,0 +1,35 @@
+/* the colour button with its palette, and the number box (ColorPicker.jsx) */
+.cp-btn { position: relative; display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
+.cp-btn:hover:not(:disabled), .cp-btn[aria-expanded=true] { border-color: var(--accent); }
+.cp-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cp-btn:disabled { opacity: .4; cursor: default; }
+.cp-btn:not(.wide) { flex-wrap: nowrap; }
+.cp-ico { display: grid; place-items: center; min-width: 14px; font-weight: 700; padding-bottom: 5px; }
+.cp-bar { display: block; width: 18px; height: 18px; border: 1px solid var(--line-strong); border-radius: 4px; flex: none; }
+.cp-ico + .cp-bar { position: absolute; left: 6px; bottom: 4px; width: 16px; height: 5px; border-radius: 2px; }
+.cp-btn.wide { justify-content: space-between; min-width: 118px; }
+.cp-said { flex: 1; text-align: left; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cp-caret { font-size: 9px; color: var(--muted); }
+.cp-auto { background: linear-gradient(135deg, var(--soft) 50%, var(--panel) 50%); }
+.cp-none { background: linear-gradient(to top right, transparent calc(50% - 1px), var(--danger) calc(50% - 1px), var(--danger) calc(50% + 1px), transparent calc(50% + 1px)), var(--panel); }
+.cp { position: fixed; z-index: 1160; width: 252px; padding: 8px; display: grid; gap: 6px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--panel); color: var(--text); box-shadow: 0 14px 34px rgb(10 15 28 / .24); font-size: 12px; }
+.cp-head { font-size: 11px; font-weight: 650; color: var(--muted); margin-top: 2px; }
+.cp-grid { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; }
+.cp-cell { aspect-ratio: 1; min-width: 0; padding: 0; border: 1px solid color-mix(in srgb, var(--text) 18%, transparent); border-radius: 3px; cursor: pointer; }
+.cp-cell:hover, .cp-cell:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cp-cell.on { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--accent); }
+.cp-wide { position: relative; display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 6px; border: 1px solid transparent; border-radius: 6px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.cp-wide:hover, .cp-wide:focus-visible, .cp-wide:focus-within { background: var(--soft); border-color: var(--line); outline: none; }
+.cp-wide.on { background: var(--accent-soft); color: var(--accent); font-weight: 650; }
+.cp-wide i { width: 18px; height: 18px; border: 1px solid var(--line-strong); border-radius: 4px; flex: none; }
+.cp-wheel { background: conic-gradient(#e34948, #eda100, #1baf7a, #2a78d6, #6250d6, #e34948); }
+.cp-wide input[type=color] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.cp-more { display: grid; grid-template-columns: 1fr 86px; gap: 6px; align-items: center; border-top: 1px solid var(--line); padding-top: 6px; }
+.cp-hex { width: 100%; min-width: 0; height: 28px; padding: 0 6px; font-family: var(--mono); font-size: 12px; }
+
+.nb { display: inline-flex; align-items: center; height: 30px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); overflow: hidden; }
+.nb:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.nb button { width: 24px; height: 100%; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 15px; cursor: pointer; }
+.nb button:hover { background: var(--soft); }
+.nb input, .nb input:focus { width: 42px; min-width: 0; min-height: 0; height: 100%; padding: 0 2px; border: 0; border-radius: 0; background: none; box-shadow: none; outline: none; text-align: center; font: inherit; font-size: 12.5px; color: var(--text); font-variant-numeric: tabular-nums; }
+.nb small { color: var(--muted); font-size: 11px; padding-right: 2px; }

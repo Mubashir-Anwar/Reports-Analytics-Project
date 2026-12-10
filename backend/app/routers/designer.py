@@ -161,10 +161,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
     def admin_font_file(font_id: str, request: Request) -> Response:
         """One font file, for the designer's canvas."""
         require_admin(request, "designer")
-        raw = own_fonts.font_file(font_id)
-        if raw is None:
-            raise HTTPException(status_code=404, detail="There is no such font")
-        return Response(raw, media_type="font/ttf", headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"})
+        return own_fonts.file_response(font_id)
 
     @app.post("/api/admin/fonts")
     async def admin_add_font(request: Request) -> dict[str, Any]:
@@ -189,6 +186,59 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         if found is None:
             raise HTTPException(status_code=404, detail="There is no such font")
         if role != "admin" and found.get("by") != getattr(request.state, "actor", ""):
+            raise HTTPException(status_code=403, detail="Only an administrator or the person who added this font can remove it")
+        own_fonts.delete_font(font_id)
+        ctx.audit_event(request, "font.removed", found["family"], {"style": found["style"]})
+        return {"fonts": own_fonts.list_fonts(fresh=True)}
+
+    # The same fonts for dashboards: any signed-in user may load them (a dashboard is drawn with them), the Designer and
+    # Analytics rights may add them. /api/admin/fonts stays for the admin token and older clients.
+    def font_editor(request: Request) -> dict[str, Any]:
+        session = ctx.current_session(request)
+        if session is None:
+            raise HTTPException(status_code=401, detail="Sign in first")
+        if not set(session["rights"]) & {"designer", "analytics", "admin"}:
+            raise HTTPException(status_code=403, detail="Fonts are added with the Designer or Analytics right")
+        ctx.require_json_request(request)
+        request.state.actor = session["username"]
+        return session
+
+    @app.get("/api/fonts")
+    def shared_fonts(request: Request) -> dict[str, Any]:
+        """The own fonts of this server, for a signed-in user (who added them: only for people who may)."""
+        session = ctx.current_session(request)
+        if session is None:
+            raise HTTPException(status_code=401, detail="Sign in first")
+        if set(session["rights"]) & {"designer", "analytics", "admin"}:
+            return {"fonts": own_fonts.list_fonts()}
+        return {"fonts": own_fonts.public_fonts()}
+
+    @app.get("/api/fonts/{font_id}/file")
+    def shared_font_file(font_id: str, request: Request) -> Response:
+        if ctx.current_session(request) is None:
+            raise HTTPException(status_code=401, detail="Sign in first")
+        return own_fonts.file_response(font_id)
+
+    @app.post("/api/fonts")
+    async def shared_add_font(request: Request) -> dict[str, Any]:
+        font_editor(request)
+        payload = await json_body(request)
+        from starlette.concurrency import run_in_threadpool
+        try:
+            font = await run_in_threadpool(own_fonts.add_font, payload.get("file"), str(payload.get("fileName") or ""),
+                                           str(payload.get("family") or ""), str(payload.get("style") or ""), request.state.actor)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        ctx.audit_event(request, "font.added", font["family"], {"style": font["style"], "bytes": font["bytes"]})
+        return {"font": font, "fonts": own_fonts.list_fonts(fresh=True)}
+
+    @app.delete("/api/fonts/{font_id}")
+    def shared_delete_font(font_id: str, request: Request) -> dict[str, Any]:
+        session = font_editor(request)
+        found = next((item for item in own_fonts.list_fonts(fresh=True) if item["id"] == font_id), None)
+        if found is None:
+            raise HTTPException(status_code=404, detail="There is no such font")
+        if "admin" not in session["rights"] and found.get("by") != session["username"]:
             raise HTTPException(status_code=403, detail="Only an administrator or the person who added this font can remove it")
         own_fonts.delete_font(font_id)
         ctx.audit_event(request, "font.removed", found["family"], {"style": found["style"]})

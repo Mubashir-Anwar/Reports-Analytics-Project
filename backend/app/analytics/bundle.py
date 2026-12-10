@@ -1,7 +1,7 @@
 """A dashboard as one file (.mdash): to download it from one server and upload it to another (or to another folder).
 
     {"format": "analysis-dashboard", "version": 1, "exportedAt": "…",
-     "dashboard": {"id", "name", "folder", "description", "tiles", "filters"},
+     "dashboard": {"id", "name", "folder", "description", "tiles", "filters", "theme"},
      "datasets": [{"id", "name", "folder", "description", "connectionId", "queryLanguage", "collection",
                    "querySource", "columns", "refreshEveryMinutes"}],        the datasets its visuals use
      "relationships": [{"fromDataset", "fromColumn", "toDataset", "toColumn"}]}   between those datasets
@@ -70,7 +70,7 @@ def export(dashboard: dict[str, Any], with_data: bool = False) -> dict[str, Any]
             data[item["id"]] = {"parquet": base64.b64encode(raw).decode("ascii"), "rowCount": int(item.get("rowCount") or 0)}
     out = {
         "format": FORMAT, "version": VERSION, "exportedAt": store.now(),
-        "dashboard": {name: dashboard.get(name) for name in ("id", "name", "folder", "description", "tiles", "filters")},
+        "dashboard": {name: dashboard.get(name) for name in ("id", "name", "folder", "description", "tiles", "filters", "theme")},
         "datasets": [{name: item.get(name) for name in ("id", "name", "folder", "description", *SOURCE_FIELDS, "columns", "refreshEveryMinutes")}
                      for item in datasets],
         "relationships": [{name: rel.get(name) for name in ("id", "fromDataset", "fromColumn", "toDataset", "toColumn",
@@ -169,7 +169,7 @@ def install(bundle: dict[str, Any], *, folder: str, actor: str, adapters: dict[s
             ids[old_id] = record["id"]
 
     raw_board = bundle["dashboard"]
-    board = _remap({name: raw_board.get(name) for name in ("name", "description", "tiles", "filters")}, ids)
+    board = _remap({name: raw_board.get(name) for name in ("name", "description", "tiles", "filters", "theme")}, ids)
     board["folder"] = folder
     clean_board = store.clean_dashboard(board)                 # checked before anything is saved
     unknown = [i for i in used_datasets(clean_board) if i not in ids.values() and store.dataset(i) is None]

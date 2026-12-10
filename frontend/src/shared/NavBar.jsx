@@ -12,7 +12,7 @@ import TeamBar from './TeamBar.jsx';
 import AskAi from './AskAi.jsx';
 import { SetupAdminChip } from './SetupAdmin.jsx';
 import { copyrightLine } from './SiteFooter.jsx';
-import './motion3d.js';
+import './motion3d.css';
 import { ShortcutsOverlay, showShortcuts } from './shortcuts.jsx';
 
 const ICONS = {

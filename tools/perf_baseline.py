@@ -120,6 +120,7 @@ class Service:
         env = {k: v for k, v in os.environ.items() if not k.startswith(("REPORTING_", "REPORT_", "SMTP_"))}
         env.update({"REPORTING_SKIP_ENV_FILE": "1", "REPORTING_DATA_DIR": str(self.data), "REPORTING_ADMIN_TOKEN": self.token,
                     "REPORTING_LOG_TO_FILE": "false", "REPORTING_MAX_BODY_MB": "400", "REPORTING_UPGRADE_BACKUP": "off",
+                    "REPORTING_TRAFFIC_GUARD": "off", "REPORTING_API_BURST_PER_SECOND": "0",
                     "PYTHONUNBUFFERED": "1", **(extra_env or {})})
         self.storage = env.get("REPORTING_STORAGE", "files")
         url = env.get("REPORTING_STORAGE_URL", "")

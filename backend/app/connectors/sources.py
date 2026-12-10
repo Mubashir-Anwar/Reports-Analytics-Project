@@ -33,7 +33,7 @@ from urllib.parse import parse_qs, unquote, urlencode, urlsplit
 from backend.app.connectors.errors import ConnectorQueryError
 
 PARAM = re.compile(r"%\((\w+)\)s")
-FILE_KINDS = ("files", "gsheets")          # tables made from files (uploaded, or a Google Sheet)
+FILE_KINDS = ("files", "gsheets", "webapi")          # tables made from files (uploaded, or a Google Sheet)
 UPLOAD_KINDS = ("files", "sqlite", "duckdb")
 FILE_TYPES = {".csv": "csv", ".tsv": "csv", ".txt": "csv", ".json": "json", ".ndjson": "json", ".jsonl": "json",
               ".xlsx": "excel", ".xlsm": "excel", ".parquet": "parquet"}
@@ -253,7 +253,10 @@ def _local_copy(store_key: str, cache: Path) -> Path | None:
             return None
         cache.mkdir(parents=True, exist_ok=True)
         for old in cache.glob(f"{Path(store_key).name}.*"):
-            old.unlink(missing_ok=True)
+            try:
+                old.unlink(missing_ok=True)
+            except OSError:            # a running query still reads it (Windows): removed another time
+                pass
         part = target.with_suffix(".part")
         part.write_bytes(data)
         part.replace(target)
@@ -373,13 +376,20 @@ class DuckConnection:
 
 
 def open_files(kind: str, url: str, timeout_ms: int) -> DuckConnection:
-    parts = urlsplit(url)
-    target = unquote(parts.path.lstrip("/"))
+    if kind == "webapi":
+        from backend.app.connectors import webapi  # noqa: PLC0415 - it uses this module
+        with webapi.lock_of(url):
+            return _open_tables(webapi.source_id(url), webapi.refresh(url), timeout_ms)
+    target = unquote(urlsplit(url).path.lstrip("/"))
     if kind == "gsheets":
         info = refresh_sheet(target)
         source_id = f"gsheet-{target.lower()[:60]}"
     else:
         source_id, info = target, manifest(target)
+    return _open_tables(source_id, info, timeout_ms)
+
+
+def _open_tables(source_id: str, info: dict[str, Any], timeout_ms: int) -> DuckConnection:
     if not info.get("tables"):
         raise ConnectorQueryError("This data source has no files yet: upload CSV, Excel, JSON or Parquet files")
     cache = _cache_dir(source_id)

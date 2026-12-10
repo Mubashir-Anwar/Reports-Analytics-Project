@@ -26,7 +26,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 from pymongo.errors import PyMongoError
 
-from backend.app import ui_style
+from backend.app import fonts as own_fonts, ui_style
 from backend.app.analytics import bundle, store as analytics_store
 from backend.app.connectors.errors import ConnectorQueryError, MongoReadAccessError
 from backend.app.connectors.mongo_fallback import _row_value
@@ -145,6 +145,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         wait = api_keys.over_limit(key)
         if wait:
             raise HTTPException(status_code=429, detail=f"Too many requests; try again in {wait} s", headers={"Retry-After": str(wait)})
+        request.state.traffic_who = ("website", str(key.get("name") or key["id"]))
         item = dashboard_for(key, str(body.get("d") or ""))
         if item is None:
             raise HTTPException(status_code=404, detail="This dashboard is no longer available")
@@ -173,6 +174,17 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         return {"dashboard": ctx.embedded_dashboard(item),
                 "expiresAt": datetime.fromtimestamp(int(body["x"]), timezone.utc).isoformat(timespec="seconds")}
 
+    @app.get("/api/embed/fonts", include_in_schema=False)
+    def embed_fonts(request: Request) -> dict[str, Any]:
+        """The server's own fonts, for an embedded dashboard whose theme uses one."""
+        embedded_board(request, header_token(request))
+        return {"fonts": own_fonts.public_fonts()}
+
+    @app.get("/api/embed/fonts/{font_id}/file", include_in_schema=False)
+    def embed_font_file(font_id: str, request: Request) -> Response:
+        embedded_board(request, header_token(request))
+        return own_fonts.file_response(font_id)
+
     @app.post("/api/embed/dashboard/query", include_in_schema=False)
     async def embed_dashboard_query(request: Request) -> dict[str, Any]:
         key, item, body = embedded_board(request, header_token(request))
@@ -196,6 +208,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         if wait:
             raise HTTPException(status_code=429, detail=f"Too many requests; try again in {wait} s", headers={"Retry-After": str(wait)})
         request.state.report_scope = ("key", key)
+        request.state.traffic_who = ("website", str(key.get("name") or key["id"]))
         try:
             definition = reports_by_id.get(str(body.get("r", "")))      # <folder>/<ID> (older tokens: the ID)
         except HTTPException:
