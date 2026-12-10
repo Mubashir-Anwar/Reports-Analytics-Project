@@ -48,6 +48,21 @@ def list_fonts(fresh: bool = False) -> list[dict[str, Any]]:
     return list(items)
 
 
+def public_fonts() -> list[dict[str, Any]]:
+    """What a page needs to draw with the fonts; not who added them, or the file names."""
+    return [{name: item.get(name) for name in ("id", "family", "style", "rightToLeft")} for item in list_fonts()]
+
+
+def file_response(font_id: str) -> Any:
+    """One font file for a browser (404 when there is none). The caller has checked who asks."""
+    from fastapi import HTTPException  # noqa: PLC0415
+    from fastapi.responses import Response  # noqa: PLC0415
+    raw = font_file(font_id)
+    if raw is None:
+        raise HTTPException(status_code=404, detail="There is no such font")
+    return Response(raw, media_type="font/ttf", headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"})
+
+
 def _save(items: list[dict[str, Any]]) -> None:
     get_store().write_json(KEY, {"fonts": items})
     with _LOCK:

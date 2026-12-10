@@ -3,6 +3,7 @@
 import { StrictMode, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import Dashboard from '../analytics/Dashboard.jsx';
+import { setFontSource } from '../fontStore.js';
 import '../shared/theme.css';
 import '../portal/portal.css';
 import '../analytics/analytics.css';
@@ -43,6 +44,11 @@ async function call(path, body) {
   }
   return response.json();
 }
+
+setFontSource({
+  list: () => call('/api/embed/fonts'),
+  file: (id) => fetch(`/api/embed/fonts/${id}/file`, { credentials: 'omit', headers: { 'X-Embed-Token': token } }),
+});
 
 function Embedded() {
   const [problem, setProblem] = useState('');

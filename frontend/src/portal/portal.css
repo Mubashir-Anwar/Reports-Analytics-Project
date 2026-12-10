@@ -155,7 +155,7 @@ table.data tr.failed td { color: var(--danger); }
 .dialog-back { position: fixed; inset: 0; z-index: 100; background: rgb(15 23 42 / .5); backdrop-filter: blur(2px); display: grid; place-items: center; padding: 16px; animation: fade-in .15s var(--ease); }
 .dialog { box-shadow: var(--shadow-lg); animation: rise-in .2s var(--ease); }
 @keyframes fade-in { from { opacity: 0; } }
-@keyframes rise-in { from { opacity: 0; transform: translateY(10px) scale(.99); } }
+@keyframes rise-in { from { opacity: 0; } }
 .dialog { width: min(560px, 100%); max-height: 92vh; overflow: auto; display: grid; gap: 12px; }
 @media (max-width: 1100px) { .server-grid { grid-template-columns: var(--side-w, 220px) minmax(0, 1fr); } .server-grid > .resource, .server-grid > section:last-child { grid-column: 1 / -1; } }
 @media (max-width: 700px) { .server-grid { grid-template-columns: 1fr; } }
@@ -234,7 +234,7 @@ table.data tr.failed td { color: var(--danger); }
   /* dialogs become bottom sheets */
   .dialog-back { place-items: end stretch; padding: 0; }
   .dialog { width: 100% !important; max-height: 92vh; border-radius: 18px 18px 0 0 !important; padding-bottom: calc(18px + env(safe-area-inset-bottom)); animation: sheet-in .22s var(--ease); }
-  @keyframes sheet-in { from { transform: translateY(40px); opacity: 0; } }
+  @keyframes sheet-in { from { opacity: 0; } }
 
   /* data tables scroll sideways inside their card instead of widening the page */
   .table-wrap { max-width: calc(100vw - 52px); }

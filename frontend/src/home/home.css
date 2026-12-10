@@ -29,7 +29,7 @@
 .hm-add-menu button { display: flex; gap: 10px; align-items: flex-start; width: 100%; padding: 8px; border: 0; border-radius: 10px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .hm-add-menu button:hover, .hm-add-menu button:focus-visible { background: var(--soft); }
 .hm-add-menu b { display: block; font-size: 13px; } .hm-add-menu small { color: var(--muted); font-size: 12px; }
-@keyframes hm-pop { from { opacity: 0; transform: translateY(-4px); } }
+@keyframes hm-pop { from { opacity: 0; } }
 .hm-quick { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .hm-quick a, .hm-quick button { display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 0 13px 0 6px; border: 1px solid transparent; border-radius: 99px; background: var(--ink-2); color: var(--ink-text); font: inherit; font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer; transition: background .15s, color .15s; }
 .hm-quick a:hover, .hm-quick button:hover, .hm-quick a:focus-visible, .hm-quick button:focus-visible { background: var(--pop); color: #0b1a31; }
@@ -42,9 +42,9 @@
 .hm-parts > .empty { grid-column: 1 / -1; }
 .hm-part { position: relative; display: flex; flex-direction: column; gap: 14px; padding: 18px; border: 1px solid var(--line); border-radius: 20px; background: var(--panel); overflow: hidden;
   transition: transform .2s var(--ease), border-color .2s, box-shadow .2s; animation: hm-in .35s var(--ease) both; animation-delay: calc(var(--i) * 45ms); }
-.hm-part:hover { transform: translateY(-3px); border-color: var(--tx); box-shadow: var(--shadow); }
+.hm-part:hover { border-color: var(--tx); box-shadow: var(--shadow); }
 .hm-part:focus-within { border-color: var(--tx); }
-@keyframes hm-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes hm-in { from { } }
 .hm-part-top { display: flex; gap: 12px; align-items: center; }
 .hm-part-top > div { min-width: 0; flex: 1; }
 .hm-ico { flex: none; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 15px; background: var(--t); color: var(--tx); }

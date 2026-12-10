@@ -2,8 +2,7 @@ import { useEffect, useRef } from 'react';
 import './motion3d.css';
 
 /** PixelFX in 3D: a small city of pixel bars (a 3D bar chart), drawn on a canvas with our own projection — no library.
- *  - the bars grow out of the floor, then move to new values every few seconds;
- *  - the camera swings slowly round the chart; the pointer turns it (and the keyboard focus does not matter here);
+ *  - it stands still: no turning, no reaction to the pointer (testers found the moving one disturbing);
  *  - each bar face is cut into square "pixels" so it keeps the PixelFX look.
  *  Colours come from the theme (--accent, --accent-2, --text, --line), so light, dark and every accent work.
  *  With prefers-reduced-motion it is drawn once, still. It stops drawing while off screen or in a hidden tab. */
@@ -13,11 +12,10 @@ export default function Voxel3D({ bars = 8, rows = 3, className = '', label = ''
     const canvas = ref.current;
     const draw = canvas?.getContext('2d');
     if (!draw) return undefined;
-    const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const still = true;               // decoration: one quiet picture, it never turns or follows the pointer
     let width = 0; let height = 0; let raf = 0; let visible = true;
     let palette = [];
     let line = '#ccd';
-    const pointer = { x: 0, y: 0, tx: 0, ty: 0 };
     const t0 = performance.now();
 
     // colours: let the canvas parse whatever the theme gives (#hex, rgb(), named) and read it back as #rrggbb
@@ -47,7 +45,7 @@ export default function Voxel3D({ bars = 8, rows = 3, className = '', label = ''
     let target = series();
     let shown = still ? target.map((row) => row.slice()) : target.map((row) => row.map(() => 0));   // grow from the floor
     let nextChange = 4200;
-    const fit = { scale: 0, x: 0, y: 0 };   // eased, so the chart does not jump while the camera swings
+    const fit = { scale: 0, x: 0, y: 0 };
 
     const size = () => {
       const box = canvas.getBoundingClientRect();
@@ -80,12 +78,9 @@ export default function Voxel3D({ bars = 8, rows = 3, className = '', label = ''
 
     const frame = (now) => {
       raf = 0;
-      const t = (now - t0) / 1000;
       // camera
-      pointer.x += (pointer.tx - pointer.x) * 0.08;
-      pointer.y += (pointer.ty - pointer.y) * 0.08;
-      const yaw = (still ? 0.62 : 0.62 + Math.sin(t * 0.35) * 0.32) + pointer.x * 0.55;
-      const pitch = 0.5 + pointer.y * 0.18;
+      const yaw = 0.62;
+      const pitch = 0.5;
       const span = Math.max(bars, rows * 2.2);
       const cam = { cy: Math.cos(yaw), sy: Math.sin(yaw), cp: Math.cos(pitch), sp: Math.sin(pitch), dist: span * 1.7, focal: 1, ox: 0, oy: 0 };
       // fit: project the chart's bounding box with focal 1, then scale and centre it to fill the canvas
@@ -96,7 +91,7 @@ export default function Voxel3D({ bars = 8, rows = 3, className = '', label = ''
         minX = Math.min(minX, px); maxX = Math.max(maxX, px); minY = Math.min(minY, py); maxY = Math.max(maxY, py);
       }
       const want = Math.min((width * 0.92) / (maxX - minX || 1), (height * 0.9) / (maxY - minY || 1));
-      const ease = fit.scale ? 0.12 : 1;
+      const ease = 1;
       fit.scale += (want - fit.scale) * ease;
       fit.x += (width / 2 - ((minX + maxX) / 2) * fit.scale - fit.x) * ease;
       fit.y += (height / 2 - ((minY + maxY) / 2) * fit.scale - fit.y) * ease;
@@ -159,13 +154,6 @@ export default function Voxel3D({ bars = 8, rows = 3, className = '', label = ''
     };
     const start = () => { if (!raf) raf = requestAnimationFrame(frame); };
 
-    const move = (event) => {
-      const box = canvas.getBoundingClientRect();
-      pointer.tx = Math.max(-1, Math.min(1, ((event.clientX - box.left) / box.width - 0.5) * 2));
-      pointer.ty = Math.max(-1, Math.min(1, ((event.clientY - box.top) / box.height - 0.5) * 2));
-      if (still) start();
-    };
-    const leave = () => { pointer.tx = 0; pointer.ty = 0; };
     const resize = new ResizeObserver(() => { size(); start(); });
     resize.observe(canvas);
     const seen = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; if (visible) start(); });
@@ -173,16 +161,11 @@ export default function Voxel3D({ bars = 8, rows = 3, className = '', label = ''
     const wake = () => { if (!document.hidden) start(); };
     const theme = new MutationObserver(() => { readColours(); start(); });
     theme.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'style', 'class'] });
-    const host = canvas.parentElement || canvas;
-    host.addEventListener('pointermove', move);
-    host.addEventListener('pointerleave', leave);
     document.addEventListener('visibilitychange', wake);
     size(); start();
     return () => {
       cancelAnimationFrame(raf);
       resize.disconnect(); seen.disconnect(); theme.disconnect();
-      host.removeEventListener('pointermove', move);
-      host.removeEventListener('pointerleave', leave);
       document.removeEventListener('visibilitychange', wake);
     };
   }, [bars, rows]);

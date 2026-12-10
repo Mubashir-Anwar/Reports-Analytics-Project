@@ -20,6 +20,8 @@ for _name in ("REPORTING_STORAGE", "REPORTING_STORAGE_URL", "REPORTING_SECRETS_K
 _ROOT = Path(tempfile.mkdtemp(prefix="reporting-tests-")).resolve()
 atexit.register(shutil.rmtree, _ROOT, ignore_errors=True)
 os.environ["REPORTING_DATA_DIR"] = str(_ROOT / "data")
+os.environ["REPORTING_TRAFFIC_GUARD"] = "off"      # hundreds of calls a second from one address; test_traffic.py switches it on
+os.environ["REPORTING_API_BURST_PER_SECOND"] = "0"
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from backend.app.storage import files as _files  # noqa: E402
 

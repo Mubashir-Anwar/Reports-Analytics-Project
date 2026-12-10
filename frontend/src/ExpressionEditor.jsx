@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { BUILTIN_VARIABLES, safeMarkupHtml } from './designModel.js';
 import { missingFields, similarFields, knownFields } from './fieldCheck.js';
 import HighlightArea, { knownNames } from './ExprHighlight.jsx';
+import REPORT_FUNCTIONS from './reportFunctions.js';
 import RichTextEditor from './RichTextEditor.jsx';
 import { HAS_DATA, htmlToPlain, isJavaExpression, plainToHtml } from './richText.js';
 
@@ -51,7 +52,7 @@ export default function ExpressionEditor({ element, report, design, onSave, onCl
         ...BUILTIN_VARIABLES.map((v) => ({ name: v, insert: `$V{${v}}`, note: 'Built-in variable' })),
       ],
     },
-    functions: { label: 'Functions', items: FUNCTIONS.map(([name, insert, note]) => ({ name, insert, note, java: true })) },
+    functions: { label: 'Functions', items: [...FUNCTIONS, ...REPORT_FUNCTIONS].map(([name, insert, note]) => ({ name, insert, note, java: true })) },
     mine: {
       label: 'My Functions',
       items: (design.functions || []).map((f) => ({ name: f.name, insert: `${f.name}(${(f.params || []).join(', ')})`, java: true,

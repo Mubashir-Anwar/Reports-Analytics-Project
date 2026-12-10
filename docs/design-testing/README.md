@@ -6,7 +6,7 @@ A small script on each page counted the 3D effects and looked for low contrast, 
 
 ## 1. Where the 3D style was used (before the fixes)
 
-The 3D style lives in `frontend/src/shared/motion3d.css` / `motion3d.js` (cards that turn toward the pointer: `.fx-tilt`; cards that fold up into place: `.fx-rise`) and `Voxel3D.jsx` (the turning pixel chart).
+The 3D style described here (cards that tilt toward the pointer and fold into place) was removed in round 16: it displaced cards under the mouse. What is left is `Voxel3D.jsx` (the pixel chart, standing still) and `shared/motion3d.css` (dialogs fade in).
 
 | Screen | Turning cards | Fold-up | 3D pixel chart | Verdict |
 |---|---|---|---|---|

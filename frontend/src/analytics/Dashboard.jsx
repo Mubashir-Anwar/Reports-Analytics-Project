@@ -3,13 +3,18 @@
 // `source` says where the dashboard and its data come from (/analytics, or the Report Server's read-only viewer);
 // `actions` are extra buttons for the header (Download, Back, …).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { drillFromHash } from './links.js';
 import { bi, newTileId, tileQuery, tileReady } from './api.js';
 import FilterPane, { keepPane, paneFilters, readPane } from './FilterPane.jsx';
 import Visual from './Visual.jsx';
 import { DataAge, PathChooser, TileInfo } from './MultiSource.jsx';
 import VisualEditor, { EditTabs, TypeIcon, VISUAL_TYPES } from './VisualEditor.jsx';
-import { PaletteContext, ThemeTab, paletteOf, themeStyle } from './DashTheme.jsx';
+import { useLook } from '../shared/ThemeMenu.jsx';
+import { PaletteContext, TextContext, ThemeTab, paletteOf, textOf, themeStyle } from './DashTheme.jsx';
+import FormatPane from './FormatPane.jsx';
+import { fontCss, usesOwnFont } from './dashFonts.js';
+import { useFonts } from '../fontStore.js';
 import { useShortcuts } from '../shared/shortcuts.jsx';
 
 const ROW = 64;          // px per grid row
@@ -23,16 +28,56 @@ function blankTile(type, y, dataset) {
     sort: [], limit: null, detail: false, columns: [], options: {} };
 }
 
+/** Undo and redo of a dashboard being edited. Changes within a moment of each other (typing, dragging) are one step;
+ *  adding or removing a visual is always a step of its own. */
+function useHistory(draft, setDraft) {
+  const past = useRef([]);
+  const future = useRef([]);
+  const last = useRef(null);
+  const at = useRef(0);
+  const [, shown] = useState('');
+  const count = () => shown(`${past.current.length}/${future.current.length}`);
+  useEffect(() => {
+    const before = last.current;
+    last.current = draft;
+    if (draft === before) return;
+    if (!draft || !before) { past.current = []; future.current = []; at.current = 0; count(); return; }
+    const sameStep = Date.now() - at.current < 600 && draft.tiles.length === before.tiles.length;
+    if (!sameStep) past.current = [...past.current.slice(-99), before];
+    at.current = Date.now();
+    future.current = [];
+    count();
+  }, [draft]);
+  const step = (from, to) => {
+    if (!last.current || !from.current.length) return;
+    const next = from.current[from.current.length - 1];
+    from.current = from.current.slice(0, -1);
+    to.current = [...to.current, last.current];
+    last.current = next;                    // so the effect above does not take this for a new change
+    at.current = 0;
+    setDraft(next);
+    count();
+  };
+  return { undo: () => step(past, future), redo: () => step(future, past), canUndo: past.current.length > 0, canRedo: future.current.length > 0 };
+}
+
 const sameValue = (a, b) => a === b || (a == null && b == null);
 
 export default function Dashboard({ dashboardId, drill = '', datasets = [], relationships = [], notify, onSaved, onDeleted, source = bi, actions = null, refreshSeconds = null, embedded = false }) {
   const [drilled, setDrilled] = useState(() => drillFromHash(drill)); // filters a link of another dashboard opened this one with
   const [saved, setSaved] = useState(null);
   const [draft, setDraft] = useState(null);           // the dashboard being edited (null = view mode)
+  const history = useHistory(draft, setDraft);
+  const [ribbonSlot, setRibbonSlot] = useState(null); // the Format tab of the Analytics ribbon: an element to draw in
   const [selected, setSelected] = useState(null);     // tile id whose settings are open
   const [editTab, setEditTab] = useState('build');    // the edit pane's tab: build | format | theme
   const theme = (draft || saved)?.theme || {};
   const gap = theme.gap || GAP;
+  useFonts(usesOwnFont(theme, (draft || saved)?.tiles));
+  useLook();                                          // drawn again when the look changes
+  const dark = document.documentElement.dataset.theme === 'dark';
+  const words = useMemo(() => textOf(theme, dark), [theme.font, theme.text, theme.textSize, theme.tileBackground, dark]); // eslint-disable-line react-hooks/exhaustive-deps
+  const palette = useMemo(() => paletteOf(theme), [theme.palette, theme.colors]); // eslint-disable-line react-hooks/exhaustive-deps
   const [themeOnly, setThemeOnly] = useState(false);  // the pane open on Theme with no visual chosen
   const [results, setResults] = useState({});
   const [picks, setPicks] = useState({});             // tileId → the value clicked in that visual
@@ -59,7 +104,8 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
   const [fit, setFit] = useState(true);
   const [screenH, setScreenH] = useState(() => window.innerHeight);
   const [idle, setIdle] = useState(false);
-  useShortcuts('Dashboard', [['F', 'Full screen (again, or Esc, to leave)'], ['Ctrl + Enter', 'Reload the data (in full screen)']]);
+  useShortcuts('Dashboard', [['F', 'Full screen (again, or Esc, to leave)'], ['Ctrl + Enter', 'Reload the data (in full screen)'],
+    ['Ctrl + Z', 'Undo (while editing)'], ['Ctrl + Y', 'Redo (while editing)'], ['Delete', 'Delete the selected visual (while editing)'], ['Ctrl + D', 'Copy the selected visual (while editing)']]);
 
   // The ribbon (AnalyticsRibbon.jsx) sends window events { cmd: 'edit' | 'save' | 'cancel' | 'reload' | 'add', type }.
   useEffect(() => {
@@ -68,8 +114,34 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
     return () => window.removeEventListener('bi-command', handle);
   }, []);
   useEffect(() => {
-    window.dispatchEvent(new CustomEvent('bi-dashboard-state', { detail: { open: Boolean(saved), editing: Boolean(draft), mayChange: Boolean(saved?.mayChange) } }));
-  }, [saved, draft]);
+    window.dispatchEvent(new CustomEvent('bi-dashboard-state', { detail: { open: Boolean(saved), editing: Boolean(draft), mayChange: Boolean(saved?.mayChange),
+      selected: Boolean(draft?.tiles.some((t) => t.id === selected)), canUndo: history.canUndo, canRedo: history.canRedo } }));
+  }, [saved, draft, selected, history.canUndo, history.canRedo]);
+  useEffect(() => {
+    const take = (event) => setRibbonSlot(event.detail || null);
+    window.addEventListener('bi-format-slot', take);
+    return () => window.removeEventListener('bi-format-slot', take);
+  }, []);
+  useEffect(() => {                                   // undo, redo, copy, delete (a text box keeps its own undo and Delete)
+    if (!draft) return undefined;
+    const key = (event) => {
+      if (event.defaultPrevented || document.querySelector('[role=dialog], [aria-modal=true]')) return;
+      const el = event.target instanceof Element ? event.target : null;
+      if (el?.closest('input:not([type=checkbox], [type=radio], [type=color]), textarea, [contenteditable="true"], .cm-editor')) return;
+      const letter = event.key.toLowerCase();
+      const ctrl = (event.ctrlKey || event.metaKey) && !event.altKey;
+      const run = (cmd) => { event.preventDefault(); commands.current[cmd]?.(); };
+      if (ctrl && letter === 'z') run(event.shiftKey ? 'redo' : 'undo');
+      else if (ctrl && letter === 'y') run('redo');
+      else if (ctrl && letter === 'd' && selected) run('duplicate');
+      else if (event.key === 'Delete' && !ctrl && !el?.closest('select')) {
+        const own = el?.closest('.tile[data-tile]')?.dataset.tile || selected;
+        if (own) { event.preventDefault(); commands.current.removeTile?.(own); }
+      }
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [draft, selected]);
   useEffect(() => () => window.dispatchEvent(new CustomEvent('bi-dashboard-state', { detail: { open: false } })), []);
   const asking = useRef(0);
   const enterFull = useCallback(() => {
@@ -205,6 +277,7 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
   if (!current) return <section className="card"><p className="muted">Loading the dashboard…</p></section>;
 
   const editing = Boolean(draft);
+  const selectedTile = tiles.find((t) => t.id === selected);
   const setTile = (tile) => setDraft((d) => ({ ...d, tiles: d.tiles.map((t) => (t.id === tile.id ? tile : t)) }));
   const bottom = tiles.reduce((max, t) => Math.max(max, t.y + t.h), 0);
   const addTile = (type) => {
@@ -218,10 +291,28 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
     return next;
   });
 
+  const removeTile = (id) => {
+    const gone = draft.tiles.find((t) => t.id === id);
+    if (!gone) return;
+    setDraft((d) => ({ ...d, tiles: d.tiles.filter((t) => t.id !== id) }));
+    if (selected === id) setSelected(null);
+    notify(`${gone.title ? `“${gone.title}”` : 'The visual'} was deleted. Ctrl+Z or Undo brings it back.`, 'ok');
+  };
+  const duplicateTile = (tile) => {
+    const copy = { ...structuredClone(tile), id: newTileId(), x: 0, y: bottom, title: tile.title ? `${tile.title} (copy)`.slice(0, 120) : '' };
+    setDraft((d) => ({ ...d, tiles: [...d.tiles, copy] }));
+    setSelected(copy.id);
+  };
+  const cancelEdit = () => {
+    if (!editing || busy) return;
+    if (history.canUndo && !window.confirm('Leave without saving? The changes to this dashboard are lost.')) return;
+    setDraft(null); setSelected(null);
+  };
+
   const save = async () => {
     setBusy(true);
     try {
-      const { dashboard } = await bi.saveDashboard(saved.id, { name: draft.name, description: draft.description, folder: draft.folder, tiles: draft.tiles, filters: draft.filters });
+      const { dashboard } = await bi.saveDashboard(saved.id, { name: draft.name, description: draft.description, folder: draft.folder, tiles: draft.tiles, filters: draft.filters, theme: draft.theme || {} });
       setSaved(dashboard); setDraft(null); setSelected(null);
       notify('Dashboard saved.', 'ok'); onSaved?.();
     } catch (error) { notify(error.message, 'error'); } finally { setBusy(false); }
@@ -230,7 +321,11 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
     edit: () => { if (!editing && saved.mayChange) { leaveFull(); setDraft(structuredClone(saved)); } },
     fullscreen: () => { if (!editing) { if (full) leaveFull(); else enterFull(); } },
     save: () => { if (editing && draft.name.trim() && !busy) save(); },
-    cancel: () => { if (editing) { setDraft(null); setSelected(null); } },
+    cancel: () => cancelEdit(),
+    undo: () => { if (editing) history.undo(); },
+    redo: () => { if (editing) history.redo(); },
+    duplicate: () => { if (editing && selectedTile) duplicateTile(selectedTile); },
+    removeTile: (id) => { if (editing) removeTile(id); },
     reload: () => load('fresh'),
     add: (type) => {
       if (editing) addTile(type);
@@ -280,7 +375,6 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
   const setPane = (items) => { setPaneItems(items); keepPane(dashboardId, items); };
   const paneCount = paneFilters(pane).length;
 
-  const selectedTile = tiles.find((t) => t.id === selected);
   const activeFilters = filters.filter((f) => f.fromTile && !f.hover);
   const tileName = (id) => tiles.find((t) => t.id === id)?.title || 'a visual';
   const showFull = Boolean(full) && !editing;
@@ -297,8 +391,9 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
 
   const themePane = draft ? <ThemeTab theme={draft.theme || {}} onChange={(next) => setDraft((d) => ({ ...d, theme: next }))} /> : null;
   return (
-    <PaletteContext.Provider value={paletteOf(theme)}>
-    <div ref={shell} style={themeStyle((draft || saved)?.theme)} className={`dash ${editing ? 'editing' : ''} ${selectedTile || (editing && themeOnly) ? 'with-pane' : ''}${!editing && paneOpen && tiles.length ? ' with-filters' : ''}${hover ? ' hovering' : ''}${showFull ? ` dash-full ${full === 'window' ? 'in-window' : ''}${idle ? ' idle' : ''}` : ''}`}
+    <PaletteContext.Provider value={palette}>
+    <TextContext.Provider value={words}>
+    <div ref={shell} style={themeStyle((draft || saved)?.theme, dark)} className={`dash ${editing ? 'editing' : ''} ${selectedTile || (editing && themeOnly) ? 'with-pane' : ''}${!editing && paneOpen && tiles.length ? ' with-filters' : ''}${hover ? ' hovering' : ''}${showFull ? ` dash-full ${full === 'window' ? 'in-window' : ''}${idle ? ' idle' : ''}` : ''}`}
       aria-label={showFull ? `${saved.name}, full screen` : undefined}>
       {showFull && (
         <div className="dash-full-bar" role="toolbar" aria-label="Full screen">
@@ -340,13 +435,17 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
           {!editing && tiles.length > 0 && <button type="button" className="btn dash-full-btn" onClick={enterFull} title="Show only this dashboard on the whole screen (F)">⛶ Full screen</button>}
           {!editing && saved.mayChange && <button type="button" className="btn primary" onClick={() => setDraft(structuredClone(saved))}>Edit</button>}
           {!editing && saved.mayChange && <button type="button" className="btn danger" onClick={remove}>Delete</button>}
-          {editing && <button type="button" className="btn" onClick={() => { setDraft(null); setSelected(null); }} disabled={busy}>Cancel</button>}
+          {editing && <button type="button" className="btn" onClick={cancelEdit} disabled={busy}>Cancel</button>}
           {editing && <button type="button" className="btn primary" onClick={save} disabled={busy || !draft.name.trim()}>{busy ? 'Saving…' : 'Save dashboard'}</button>}
         </div>
       </div>
 
       {editing && (
         <div className="dash-add" role="toolbar" aria-label="Add a visual">
+          <span className="dash-undo">
+            <button type="button" className="btn small" onClick={history.undo} disabled={!history.canUndo} title="Undo (Ctrl+Z)">↶ Undo</button>
+            <button type="button" className="btn small" onClick={history.redo} disabled={!history.canRedo} title="Redo (Ctrl+Y)">↷ Redo</button>
+          </span>
           <span className="muted small">Add:</span>
           {VISUAL_TYPES.map(([id, name, path]) => (
             <button key={id} type="button" className="btn small" onClick={() => addTile(id)} title={`Add a ${name.toLowerCase()}`}><TypeIcon path={path} size={15} />{name}</button>
@@ -392,12 +491,12 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
         ) : (
           <div className="dash-grid" ref={grid} style={{ gridAutoRows: `${rowH}px`, gap: `${gap}px` }}>
             {tiles.map((tile) => (
-              <section key={tile.id} className={`tile ${selected === tile.id ? 'selected' : ''} ${tile.type}${tile.w >= 7 ? ' tile-wide' : ''}${tile.options?.style?.hideOnPhone ? ' phone-hide' : ''}${tile.options?.style?.locked ? ' locked' : ''}${tile.options?.style?.rotate ? ' turned' : ''}${tile.options?.style?.radius != null ? ' own-radius' : ''}`}
+              <section key={tile.id} data-tile={tile.id} className={`tile ${selected === tile.id ? 'selected' : ''} ${tile.type}${tile.w >= 7 ? ' tile-wide' : ''}${tile.options?.style?.hideOnPhone ? ' phone-hide' : ''}${tile.options?.style?.locked ? ' locked' : ''}${tile.options?.style?.rotate ? ' turned' : ''}${tile.options?.style?.radius != null ? ' own-radius' : ''}`}
                 style={{ gridColumn: `${tile.x + 1} / span ${tile.w}`, gridRow: `${tile.y + 1} / span ${tile.h}`, "--rows": tile.h, ...tileLook(tile.options?.style) }}
                 tabIndex={editing ? 0 : undefined} onKeyDown={nudge(tile)}
                 aria-label={tile.title || VISUAL_TYPES.find(([id]) => id === tile.type)?.[1]}>
                 <header className="tile-head" onPointerDown={tile.options?.style?.locked ? undefined : startDrag(tile, 'move')}>
-                  <h3>{tile.title || (editing ? <span className="muted">{VISUAL_TYPES.find(([id]) => id === tile.type)?.[1]} (no title)</span> : '')}</h3>
+                  <h3 style={titleLook(tile.options?.style)}>{tile.title || (editing ? <span className="muted">{VISUAL_TYPES.find(([id]) => id === tile.type)?.[1]} (no title)</span> : '')}</h3>
                   <TileInfo result={results[tile.id]} />
                   {editing && <button type="button" className="btn small" onClick={() => { setSelected(tile.id === selected ? null : tile.id); setEditTab('build'); }}>{selected === tile.id ? 'Close' : 'Fields'}</button>}
                 </header>
@@ -430,7 +529,8 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
         )}
         {editing && selectedTile && (
           <VisualEditor tile={selectedTile} datasets={datasets} relationships={relationships} onChange={setTile}
-            onRemove={() => { setDraft((d) => ({ ...d, tiles: d.tiles.filter((t) => t.id !== selectedTile.id) })); setSelected(null); }}
+            onRemove={() => removeTile(selectedTile.id)} onDuplicate={() => duplicateTile(selectedTile)}
+            onUndo={history.canUndo ? history.undo : undefined} onRedo={history.canRedo ? history.redo : undefined}
             onClose={() => { setSelected(null); setThemeOnly(false); }} tab={editTab} onTab={setEditTab} themePane={themePane} />
         )}
         {editing && !selectedTile && themeOnly && (
@@ -444,11 +544,28 @@ export default function Dashboard({ dashboardId, drill = '', datasets = [], rela
         )}
       </div>
     </div>
+    {editing && selectedTile && ribbonSlot && createPortal(
+      <FormatPane place="ribbon" tile={selectedTile} onChange={setTile} onRemove={() => removeTile(selectedTile.id)} onDuplicate={() => duplicateTile(selectedTile)}
+        onUndo={history.canUndo ? history.undo : undefined} onRedo={history.canRedo ? history.redo : undefined} />, ribbonSlot)}
+    </TextContext.Provider>
     </PaletteContext.Provider>
   );
 }
 
 const SHADOW = ['none', '0 1px 3px rgb(var(--sh) / .12)', '0 6px 16px rgb(var(--sh) / .16)', '0 14px 34px rgb(var(--sh) / .24)', '6px 6px 0 rgb(var(--sh) / .85)'];
+/** The title of a visual: its own font, size, colour… (Format → Title). */
+function titleLook(style) {
+  if (!style) return undefined;
+  const out = {};
+  if (style.titleFont) out.fontFamily = fontCss(style.titleFont);
+  if (style.titleSize) out.fontSize = `${Math.max(8, Math.min(72, Number(style.titleSize) || 13))}px`;
+  if (style.titleBold === false) out.fontWeight = 400;
+  if (style.titleItalic) out.fontStyle = 'italic';
+  if (/^#[0-9a-f]{6}$/i.test(style.titleColor || '')) out.color = style.titleColor;
+  if (['center', 'right'].includes(style.titleAlign)) out.textAlign = style.titleAlign;
+  return out;
+}
+
 /** A tile's own look (options.style, VisualEditor → Look) as inline CSS; nothing set = the theme's look. */
 function tileLook(style) {
   if (!style) return {};

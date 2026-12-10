@@ -376,8 +376,10 @@ def _clean_links(raw: Any, where: str) -> list[dict[str, str]]:
 
 
 HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}")
-THEME_CHOICES = {"palette": ("standard", "custom"), "font": ("theme", "sans", "serif", "mono", "rounded")}
-THEME_NUMBERS = {"titleSize": (11, 28), "radius": (0, 28), "shadow": (0, 4), "gap": (4, 28)}
+THEME_CHOICES = {"palette": ("standard", "custom")}
+THEME_FONTS = ("theme", "sans", "serif", "mono", "rounded")
+FONT_NAME = re.compile(r"[A-Za-z0-9][\w .\-]{0,59}")       # an own font of this server, or one of the computer's
+THEME_NUMBERS = {"titleSize": (8, 72), "textSize": (8, 32), "radius": (0, 28), "shadow": (0, 4), "gap": (4, 28)}
 THEME_COLORS = ("text", "tileBackground", "pageBackground", "paneBackground", "cardBackground", "cardAccent")
 
 
@@ -394,6 +396,10 @@ def clean_theme(theme: Any) -> dict[str, Any]:
             if theme[key] not in allowed:
                 raise ValueError(f"theme.{key} must be one of {', '.join(allowed)}")
             out[key] = theme[key]
+    if theme.get("font") not in (None, ""):
+        if theme["font"] not in THEME_FONTS and not FONT_NAME.fullmatch(str(theme["font"])):
+            raise ValueError("theme.font must be the name of a font")
+        out["font"] = str(theme["font"])
     for key, (low, high) in THEME_NUMBERS.items():
         if theme.get(key) not in (None, ""):
             try:

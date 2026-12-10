@@ -218,3 +218,34 @@ def test_saved_format_patterns(client):
     own = client.post("/api/admin/patterns", json={"name": "Mine", "pattern": "0.0%"}).json()["pattern"]
     assert client.request("DELETE", "/api/admin/patterns/" + own["id"], json={}).status_code == 200
     assert [p["name"] for p in call("DELETE", "/" + item["id"]).json()["patterns"]] == ["Day"]
+
+
+def test_fonts_for_dashboards(client):
+    """/api/fonts: everybody signed in loads them; the Designer and Analytics rights add them."""
+    body = {"file": base64.b64encode(font_file()).decode(), "fileName": "VeraBd.ttf", "family": "Board font"}
+    assert client.get("/api/fonts").status_code == 401
+    make_user(client, "ana", ["analytics"])
+    make_user(client, "vic", ["server"])
+    sign_in(client, "ana")
+    made = client.post("/api/fonts", json=body)
+    assert made.status_code == 200, made.text
+    font_id = made.json()["font"]["id"]
+    sign_in(client, "vic")
+    seen = client.get("/api/fonts").json()["fonts"]
+    assert [f["family"] for f in seen] == ["Board font"] and set(seen[0]) == {"id", "family", "style", "rightToLeft"}
+    assert client.get(f"/api/fonts/{font_id}/file").content == font_file()
+    assert client.post("/api/fonts", json=body).status_code == 403
+    assert client.request("DELETE", f"/api/fonts/{font_id}", json={}).status_code == 403
+    sign_in(client, "ana")
+    assert client.request("DELETE", f"/api/fonts/{font_id}", json={}).json()["fonts"] == []
+
+
+def test_dashboard_theme_fonts_and_sizes():
+    from backend.app.analytics import bundle, store
+    theme = store.clean_theme({"font": "Board font", "titleSize": 22, "textSize": 14, "text": "#112233"})
+    assert theme == {"font": "Board font", "titleSize": 22, "textSize": 14, "text": "#112233"}
+    for bad in ({"font": "x; } body { display: none"}, {"font": "a\"b"}):
+        with pytest.raises(ValueError):
+            store.clean_theme(bad)
+    out = bundle.export({"id": "d", "name": "D", "folder": "", "description": "", "tiles": [], "filters": [], "theme": theme})
+    assert out["dashboard"]["theme"] == theme

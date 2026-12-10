@@ -112,7 +112,7 @@
 :root[data-style="studio"] .px-in, :root[data-style="studio"] .px-in-2,
 :root[data-style="bold"] .px-in, :root[data-style="bold"] .px-in-2 { animation: st-fade .35s var(--ease) backwards; }
 :root[data-style="studio"] .px-up, :root[data-style="bold"] .px-up { animation-timing-function: var(--ease); }
-@keyframes st-fade { from { opacity: 0; transform: translateY(6px); } }
+@keyframes st-fade { from { } }
 
 /* ----------------------------------------------------------------------- Studio components */
 :root[data-style="studio"] body { letter-spacing: -.003em; }
@@ -120,15 +120,13 @@
 :root[data-style="studio"] .btn { border-radius: var(--radius-sm); border-color: var(--line-strong); box-shadow: var(--shadow-sm); }
 :root[data-style="studio"] .btn:hover:not(:disabled) { border-color: var(--muted); background: var(--soft); }
 :root[data-style="studio"] .btn.primary { box-shadow: 0 1px 2px rgb(0 0 0 / .08); font-weight: 600; }
-:root[data-style="studio"] .btn.primary:hover:not(:disabled), :root[data-style="studio"] .btn.danger:hover:not(:disabled) {
-  transform: translateY(-1px); box-shadow: 0 4px 12px color-mix(in srgb, var(--accent) 28%, transparent); background: var(--accent-hover); }
+:root[data-style="studio"] .btn.primary:hover:not(:disabled), :root[data-style="studio"] .btn.danger:hover:not(:disabled) { box-shadow: 0 4px 12px color-mix(in srgb, var(--accent) 28%, transparent); background: var(--accent-hover); }
 :root[data-style="studio"] .btn.primary:active:not(:disabled) { transform: none; box-shadow: none; }
 :root[data-style="studio"] :where(input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea) { border-radius: var(--radius-sm); }
 :root[data-style="studio"] :where(.card, .tile, .bi-kpi, .ov-card, .model-table) { box-shadow: var(--shadow-sm); }
 :root[data-style="studio"] :where(.hm-part, .q-home-card, .report-card, .start-card, .own-card, .sg-card, .model-card, .delivery-card, .bi-dash-card, .col-card,
   .coach-card, .adm-tile, .fd-tile, .srv-card, .card, .tile, .model-table, .bi-kpi, .ov-card, .bi-steps li) { border-radius: var(--radius-lg) !important; }
-:root[data-style="studio"] :where(.hm-part, .q-home-card, .report-card, .start-card, .own-card, .model-card, .delivery-card, .bi-dash-card, .col-card, .adm-tile, .fd-tile, .srv-card):hover {
-  transform: translateY(-2px) !important; box-shadow: var(--shadow) !important; border-color: var(--line-strong) !important;
+:root[data-style="studio"] :where(.hm-part, .q-home-card, .report-card, .start-card, .own-card, .model-card, .delivery-card, .bi-dash-card, .col-card, .adm-tile, .fd-tile, .srv-card):hover { box-shadow: var(--shadow) !important; border-color: var(--line-strong) !important;
   transition: transform .2s var(--ease), box-shadow .2s var(--ease), border-color .2s !important; }
 /* home hero: calm card, a thin accent rule instead of the offset shadow */
 :root[data-style="studio"] .hm-ico { border-radius: 12px; }
@@ -174,15 +172,13 @@
 :root[data-style="bold"] .btn:hover:not(:disabled) { border-color: var(--bold-ink); background: var(--soft); }
 :root[data-style="bold"] .btn.primary, :root[data-style="bold"] .btn.danger { box-shadow: 0 3px 0 0 var(--px-shadow); }
 :root[data-style="bold"] .btn.primary { border-color: var(--bold-ink); }
-:root[data-style="bold"] .btn.primary:hover:not(:disabled), :root[data-style="bold"] .btn.danger:hover:not(:disabled) {
-  transform: translateY(-2px); box-shadow: 0 5px 0 0 var(--px-shadow); background: var(--accent-hover); border-color: var(--bold-ink); }
+:root[data-style="bold"] .btn.primary:hover:not(:disabled), :root[data-style="bold"] .btn.danger:hover:not(:disabled) { box-shadow: 0 5px 0 0 var(--px-shadow); background: var(--accent-hover); border-color: var(--bold-ink); }
 :root[data-style="bold"] .btn.primary:active:not(:disabled), :root[data-style="bold"] .btn.danger:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 0 var(--px-shadow); }
 :root[data-style="bold"] :where(input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea) { border-radius: var(--radius-sm); border-width: 2px; }
 :root[data-style="bold"] :where(.hm-part, .q-home-card, .report-card, .start-card, .own-card, .sg-card, .model-card, .delivery-card, .bi-dash-card, .col-card,
   .coach-card, .adm-tile, .fd-tile, .srv-card, .card, .tile, .model-table, .bi-kpi, .ov-card, .bi-steps li) {
   border-radius: var(--radius-lg) !important; border: 2px solid var(--bold-ink) !important; }
-:root[data-style="bold"] :where(.hm-part, .q-home-card, .report-card, .start-card, .own-card, .model-card, .delivery-card, .bi-dash-card, .col-card, .adm-tile, .fd-tile, .srv-card):hover {
-  transform: translateY(-4px) !important; box-shadow: 0 6px 0 0 var(--px-shadow) !important; border-color: var(--bold-ink) !important;
+:root[data-style="bold"] :where(.hm-part, .q-home-card, .report-card, .start-card, .own-card, .model-card, .delivery-card, .bi-dash-card, .col-card, .adm-tile, .fd-tile, .srv-card):hover { box-shadow: 0 6px 0 0 var(--px-shadow) !important; border-color: var(--bold-ink) !important;
   transition: transform .18s var(--spring), box-shadow .18s var(--ease) !important; }
 /* home: a sunny hero block, and every part card wears its own flat colour */
 :root[data-style="bold"] .hm-ico { border-radius: 16px; background: var(--panel); border: 2px solid var(--bold-ink); color: var(--text); }
@@ -269,7 +265,7 @@
 :root[data-style="studio"] .setup.is-guided[data-step] .seg.bare { border-top: 1px solid var(--line); border-radius: 0 0 18px 18px; box-shadow: var(--shadow); }
 :root[data-style="studio"] .setup.is-guided[data-step] .coach-count::before { border-radius: 50%; animation: none; }
 :root[data-style="studio"] .setup.is-guided[data-step] details.coach-example > summary { border: 1px solid var(--line-strong); border-radius: 99px; text-transform: none; letter-spacing: 0; font-weight: 600; }
-:root[data-style="studio"] .setup.is-guided[data-step] details.coach-example > summary:hover { transform: none; box-shadow: none; background: var(--soft); }
+:root[data-style="studio"] .setup.is-guided[data-step] details.coach-example > summary:hover { box-shadow: none; background: var(--soft); }
 :root[data-style="studio"] .setup.is-guided[data-step] details.coach-example[open] { border: 1px solid var(--line); border-radius: 12px; }
 :root[data-style="studio"] .setup.is-guided[data-step] .coach-dots button { border-radius: 8px; }
 :root[data-style="studio"] .setup.is-guided[data-step] :is(.form-grid input, .form-grid select, .form-grid textarea) { border-radius: var(--radius-sm); }
@@ -277,13 +273,13 @@
   border-color: var(--accent); box-shadow: var(--focus); }
 :root[data-style="studio"] .setup.is-guided .coach-buttons { border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 -6px 0 0 var(--bg), var(--shadow); }
 :root[data-style="studio"] .setup.is-guided[data-step] .coach-buttons .btn { border-radius: var(--radius-sm); border: 1px solid var(--line-strong); }
-:root[data-style="studio"] .setup.is-guided[data-step] .coach-buttons .btn:hover:not(:disabled) { transform: translateY(-1px); box-shadow: var(--shadow-sm); }
+:root[data-style="studio"] .setup.is-guided[data-step] .coach-buttons .btn:hover:not(:disabled) { box-shadow: var(--shadow-sm); }
 :root[data-style="bold"] .setup.is-guided[data-step] :is(.coach-top, .coach-card, .seg.bare) { background-image: none; border-color: var(--bold-ink); }
 :root[data-style="bold"] .setup.is-guided[data-step] .coach-top { border-radius: 28px 28px 0 0; background-color: var(--tint-a); }
 :root[data-style="bold"] .setup.is-guided[data-step] .seg.bare { border-top: 2px solid var(--bold-ink); border-radius: 0 0 28px 28px; box-shadow: 0 8px 0 0 var(--px-shadow); }
 :root[data-style="bold"] .setup.is-guided[data-step] .coach-count::before { border-radius: 50%; animation: none; }
 :root[data-style="bold"] .setup.is-guided[data-step] details.coach-example > summary { border: 2px solid var(--bold-ink); border-radius: 99px; text-transform: none; letter-spacing: 0; background: var(--panel); }
-:root[data-style="bold"] .setup.is-guided[data-step] details.coach-example > summary:hover { transform: translateY(-2px); box-shadow: 0 3px 0 0 var(--px-shadow); }
+:root[data-style="bold"] .setup.is-guided[data-step] details.coach-example > summary:hover { box-shadow: 0 3px 0 0 var(--px-shadow); }
 :root[data-style="bold"] .setup.is-guided[data-step] details.coach-example[open] { border: 2px solid var(--bold-ink); border-radius: 18px; }
 :root[data-style="bold"] .setup.is-guided[data-step] .coach-dots button { border-radius: 99px; }
 :root[data-style="bold"] .setup.is-guided[data-step] :is(.form-grid input, .form-grid select, .form-grid textarea) { border-radius: var(--radius); }
@@ -291,7 +287,7 @@
   border-color: var(--bold-ink); box-shadow: var(--focus); }
 :root[data-style="bold"] .setup.is-guided .coach-buttons { border: 2px solid var(--bold-ink); border-radius: 24px; box-shadow: 0 -6px 0 0 var(--bg), 0 5px 0 0 var(--px-shadow); }
 :root[data-style="bold"] .setup.is-guided[data-step] .coach-buttons .btn { border-radius: 99px; border: 2px solid var(--bold-ink); }
-:root[data-style="bold"] .setup.is-guided[data-step] .coach-buttons .btn:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 4px 0 0 var(--px-shadow); }
+:root[data-style="bold"] .setup.is-guided[data-step] .coach-buttons .btn:hover:not(:disabled) { box-shadow: 0 4px 0 0 var(--px-shadow); }
 
 /* ======================================================================= the Style picker (StyleMenu.jsx) */
 .st { position: relative; }
@@ -305,7 +301,7 @@
 .st-card { display: grid; grid-template-columns: 112px 1fr; gap: 12px; align-items: center; padding: 8px; border: 2px solid var(--fx-menu-line, var(--line)); border-radius: 12px;
   background: var(--fx-menu, var(--panel)); color: var(--fx-menu-text, var(--text)); cursor: pointer; text-align: left; font: inherit;
   transition: border-color .15s var(--ease), transform .15s var(--ease); }
-.st-card:hover { border-color: var(--fx-menu-muted, var(--muted)); transform: translateY(-1px); }
+.st-card:hover { border-color: var(--fx-menu-muted, var(--muted)); }
 .st-card.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .st-prev { display: block; width: 112px; height: 67px; border-radius: 8px; border: 1px solid rgb(0 0 0 / .12); }
 .st-text { display: grid; gap: 3px; min-width: 0; }
@@ -402,18 +398,17 @@
 :root[data-style="unikrew"] :where(.px-in, .px-in-2) { animation: uk-rise .6s var(--uk-ease) backwards; }
 :root[data-style="unikrew"] .px-in-2 { animation-delay: .08s; }
 :root[data-style="unikrew"] .px-up { animation-timing-function: var(--uk-ease); }
-@keyframes uk-rise { from { opacity: 0; transform: translateY(14px); } }
+@keyframes uk-rise { from { } }
 :root[data-style="unikrew"] :where(.card, .tile, .bi-kpi, .ov-card, .model-table) { box-shadow: var(--shadow); border-color: var(--line); }
 :root[data-style="unikrew"] :where(.hm-part, .q-home-card, .report-card, .start-card, .own-card, .sg-card, .model-card, .delivery-card, .bi-dash-card, .col-card,
   .coach-card, .adm-tile, .fd-tile, .srv-card, .card, .tile, .model-table, .bi-kpi, .ov-card, .bi-steps li, .hm-card) { border-radius: var(--radius-lg) !important; }
-:root[data-style="unikrew"] :where(.hm-part, .q-home-card, .report-card, .start-card, .own-card, .model-card, .delivery-card, .bi-dash-card, .col-card, .adm-tile, .fd-tile, .srv-card):hover {
-  transform: translateY(-3px) !important; box-shadow: var(--shadow-lg) !important; border-color: var(--line-strong) !important;
+:root[data-style="unikrew"] :where(.hm-part, .q-home-card, .report-card, .start-card, .own-card, .model-card, .delivery-card, .bi-dash-card, .col-card, .adm-tile, .fd-tile, .srv-card):hover { box-shadow: var(--shadow-lg) !important; border-color: var(--line-strong) !important;
   transition: transform .4s var(--uk-ease), box-shadow .4s var(--uk-ease), border-color .3s !important; }
 /* buttons: pills; the main one amber with navy text, and its arrow nudges forward */
 :root[data-style="unikrew"] .btn { border-radius: 999px; border-color: var(--line-strong); transition: background .3s var(--uk-ease), color .3s var(--uk-ease), border-color .3s, transform .3s var(--uk-ease), box-shadow .3s var(--uk-ease); }
 :root[data-style="unikrew"] .btn:hover:not(:disabled) { border-color: var(--text); }
 :root[data-style="unikrew"] .btn.primary { background: var(--uk-amber); border-color: var(--uk-amber); color: #0a1a34; font-weight: 650; box-shadow: none; }
-:root[data-style="unikrew"] .btn.primary:hover:not(:disabled) { background: var(--uk-amber-2); border-color: var(--uk-amber-2); color: #0a1a34; transform: translateY(-1px);
+:root[data-style="unikrew"] .btn.primary:hover:not(:disabled) { background: var(--uk-amber-2); border-color: var(--uk-amber-2); color: #0a1a34;
   box-shadow: 0 10px 24px -12px color-mix(in srgb, var(--uk-amber) 80%, transparent); }
 :root[data-style="unikrew"] .btn.primary:active:not(:disabled) { transform: none; box-shadow: none; }
 :root[data-style="unikrew"] :where(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]), select, textarea) { border-radius: var(--radius-sm); }
@@ -445,5 +440,4 @@
 :root[data-style="unikrew"] .pxl-apps { border-top: 1px solid rgb(255 255 255 / .10); }
 @media (prefers-reduced-motion: reduce) {
   :root[data-style="unikrew"] :where(.px-in, .px-in-2), :root[data-style="unikrew"] .fx-link.on::after { animation: none; }
-  :root[data-style="unikrew"] :where(.hm-part, .q-home-card, .report-card, .start-card, .own-card, .model-card, .delivery-card, .bi-dash-card, .col-card, .adm-tile, .fd-tile, .srv-card):hover { transform: none !important; }
 }

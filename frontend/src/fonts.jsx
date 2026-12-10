@@ -1,40 +1,14 @@
 // Own fonts of this server (e.g. Urdu ones): loaded for the canvas, offered in every font list, added and removed here.
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from './api.js';
 import { FONT_NAMES } from './designModel.js';
+import { isRightToLeft, setFonts, useFonts } from './fontStore.js';
 
-let fonts = [];
-let asked = false;
-const listeners = new Set();
-const loaded = new Set();                        // font ids the browser has
+export { isRightToLeft, useFonts };
+
 const STYLE_LABELS = { regular: 'Regular', bold: 'Bold', italic: 'Italic', boldItalic: 'Bold italic' };
 const MAX_BYTES = 15_000_000;
-
-function setFonts(list) {
-  fonts = list || [];
-  for (const font of fonts) {
-    if (loaded.has(font.id) || typeof FontFace === 'undefined') continue;
-    loaded.add(font.id);
-    const face = new FontFace(font.family, `url(/api/admin/fonts/${font.id}/file)`, {
-      weight: font.style.startsWith('bold') ? '700' : '400', style: /italic/i.test(font.style) ? 'italic' : 'normal' });
-    face.load().then((ready) => document.fonts.add(ready)).catch(() => loaded.delete(font.id));
-  }
-  listeners.forEach((tell) => tell());
-}
-const subscribe = (tell) => { listeners.add(tell); return () => listeners.delete(tell); };
-
-/** A right-to-left own font (Nastaliq needs taller lines than 1.2, as in the PDF). */
-export const isRightToLeft = (family) => fonts.some((font) => font.family === family && font.rightToLeft);
-
-export function useFonts() {
-  useEffect(() => {
-    if (asked) return;
-    asked = true;
-    api.fonts().then((data) => setFonts(data.fonts)).catch(() => { asked = false; });
-  }, []);
-  return useSyncExternalStore(subscribe, () => fonts);
-}
 
 const readFile = (file) => new Promise((resolve, reject) => {
   const reader = new FileReader();

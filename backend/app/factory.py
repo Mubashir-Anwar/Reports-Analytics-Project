@@ -54,6 +54,7 @@ from backend.app.security.headers import add_security_headers, is_https, set_ses
 from backend.app.security.tokens import REFRESH_COOKIE, needs_refresh
 from backend.app.services import versions
 from backend.app.services.request_log import RequestLog
+from backend.app.traffic import TrafficGuard
 
 
 def use_cookie(request: Request, name: str, value: str) -> None:
@@ -176,6 +177,8 @@ def make_app() -> FastAPI:
         except Exception:  # noqa: BLE001 - recording must never break a request
             HTTP_LOG.exception("Could not record the request")
         return response
+
+    app.add_middleware(TrafficGuard)                    # added last = the first to see a request
 
     # every area's endpoints; registration order = route matching order (same as the old make_app())
     pages.register(app, ctx)

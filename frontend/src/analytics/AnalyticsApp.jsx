@@ -314,6 +314,8 @@ Type the ID of the data adapter to use: ${info.adapters.map((a) => a.id).join(',
 }
 
 function Home({ info, datasets, dashboards, queries, relationships, onNew, notify, onSamples }) {
+  const [findDash, setFindDash] = useState('');
+  const foundDash = dashboards.filter((d) => findDash.toLowerCase().split(/\s+/).every((word) => `${d.name} ${d.folder || ''}`.toLowerCase().includes(word)));
   const ready = datasets.filter((d) => d.status === 'ready');
   const rows = ready.reduce((n, d) => n + (d.rowCount || 0), 0);
   const busy = datasets.filter((d) => d.status === 'queued' || d.status === 'refreshing').length;
@@ -340,13 +342,29 @@ function Home({ info, datasets, dashboards, queries, relationships, onNew, notif
           {info.mayModel && <a className="btn" href="#ds/new">＋ Dataset</a>}
           <a className="btn" href="#model">⇄ Model</a>
         </div></div>
-        <span className="bi-hero-art bi-hero-pixels" aria-hidden="true"><Voxel3D bars={8} rows={3} label="Analytics: a turning 3D chart made of pixels" /></span>
+        <span className="bi-hero-art bi-hero-pixels" aria-hidden="true"><Voxel3D bars={8} rows={3} label="Analytics: a 3D chart made of pixels" /></span>
       </div>
       <div className="bi-kpis">
         {kpis.map(([label, value, note, tint], i) => (
           <div key={label} className={`bi-kpi tint-${tint}`} style={{ '--i': i }}><small>{label}</small><strong><CountUp value={value} /></strong><span>{note}</span></div>
         ))}
       </div>
+      {dashboards.length > 0 && (
+        <section className="bi-recent">
+          <div className="bi-recent-head"><h2>Your dashboards</h2>
+            {dashboards.length > 4 && <input type="search" aria-label="Find a dashboard" placeholder="Find a dashboard" value={findDash} onChange={(e) => setFindDash(e.target.value)} />}
+          </div>
+          {findDash.trim() && !foundDash.length && <p className="muted">No dashboard matches “{findDash.trim()}”.</p>}
+          <div className="bi-recent-grid">
+            {foundDash.map((d, i) => (
+              <a key={d.id} href={`#dash/${d.id}`} className="bi-dash-card" style={{ '--i': i }}>
+                <span className="bi-dash-art" aria-hidden="true">{Array.from({ length: Math.max(1, Math.min(d.tiles || 1, 6)) }, (_, k) => <i key={k} />)}</span>
+                <b>{d.name}</b><small className="muted">{d.tiles} visual{d.tiles === 1 ? '' : 's'}{d.folder ? ` · ${d.folder}` : ''}</small>
+              </a>
+            ))}
+          </div>
+        </section>
+      )}
       <ol className="bi-steps">
         {steps.map((step, i) => (
           <li key={step.title} className={`tint-${step.tint} ${step.done ? 'done' : ''}`} style={{ '--i': i }}>
@@ -355,19 +373,6 @@ function Home({ info, datasets, dashboards, queries, relationships, onNew, notif
           </li>
         ))}
       </ol>
-      {dashboards.length > 0 && (
-        <section className="bi-recent">
-          <h2>Your dashboards</h2>
-          <div className="bi-recent-grid">
-            {dashboards.slice(0, 8).map((d, i) => (
-              <a key={d.id} href={`#dash/${d.id}`} className="bi-dash-card fx-tilt" data-tilt="7" style={{ '--i': i }}>
-                <span className="bi-dash-art" aria-hidden="true">{Array.from({ length: Math.max(1, Math.min(d.tiles || 1, 6)) }, (_, k) => <i key={k} />)}</span>
-                <b>{d.name}</b><small className="muted">{d.tiles} visual{d.tiles === 1 ? '' : 's'}{d.folder ? ` · ${d.folder}` : ''}</small>
-              </a>
-            ))}
-          </div>
-        </section>
-      )}
       <SamplesPanel mayModel={info.mayModel} notify={notify} onInstalled={onSamples} />
       <p className="muted small">Limits on this server: imports up to {info.limits.importMaxRows.toLocaleString()} records per dataset; a visual returns up to {info.limits.queryMaxRows.toLocaleString()} rows and stops after {info.limits.queryTimeoutSeconds} s.</p>
     </div>

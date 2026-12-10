@@ -1,0 +1,68 @@
+/* the Format ribbon of a visual (FormatPane.jsx) and the rows of the Theme tab */
+.fmt-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 32px; height: 32px; padding: 0 7px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--text); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
+.fmt-btn:hover:not(:disabled) { background: var(--soft); border-color: var(--line-strong); }
+.fmt-btn:focus-visible, .fmt-shadow:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.fmt-btn.on { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, transparent); color: var(--accent); }
+.fmt-btn:disabled { opacity: .38; cursor: default; }
+.fmt-btn.danger { color: var(--danger); }
+.fmt-btn.danger:hover { background: var(--danger-soft); border-color: var(--danger); }
+.fmt-btn svg { flex: none; }
+.fmt-it { font-family: Georgia, serif; font-weight: 700; }
+.fmt-num { font-variant-numeric: tabular-nums; }
+.fmt-sep { width: 1px; height: 20px; margin: 0 3px; background: var(--line); }
+.fmt-row { display: flex; align-items: center; gap: 4px; }
+.fmt-items { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.fmt-label { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.fmt-field { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
+.fmt-field > span:first-child { color: var(--muted); white-space: nowrap; }
+select.dash-font { height: 30px; min-height: 0; min-width: 0; padding: 0 22px 0 7px; font-size: 12px; border-radius: 6px; }
+.fmt-shadow { display: grid; justify-items: center; gap: 5px; min-width: 46px; padding: 6px 2px 3px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--text); font: inherit; font-size: 10.5px; cursor: pointer; }
+.fmt-shadow:hover { background: var(--soft); border-color: var(--line-strong); }
+.fmt-shadow.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 650; }
+.fmt-shadow i { width: 24px; height: 17px; border: 1px solid var(--line-strong); border-radius: 4px; background: var(--panel); }
+.fmt-shadow .st { border-style: dashed; }
+.fmt-shadow .s1 { box-shadow: 0 1px 2px rgb(15 23 42 / .25); }
+.fmt-shadow .s2 { box-shadow: 0 3px 5px rgb(15 23 42 / .35); }
+.fmt-shadow .s3 { box-shadow: 0 5px 8px rgb(15 23 42 / .5); }
+.fmt-shadow .s4 { box-shadow: 3px 3px 0 rgb(15 23 42 / .85); }
+
+/* in the pane: cards under each other, the name of the group on top */
+.fmt.pane { display: grid; gap: 8px; }
+.fmt.pane .fmt-group { display: flex; flex-direction: column-reverse; gap: 6px; padding: 8px 10px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.fmt.pane .fmt-label { font-weight: 650; color: var(--text); font-size: 12px; }
+.fmt.pane .fmt-field, .fmt.pane .fmt-title, .fmt.pane .fmt-row { width: 100%; }
+.fmt.pane .fmt-title { height: 32px; min-height: 0; }
+.fmt.pane .dash-font { flex: 1; }
+.fmt.pane .fmt-shadows, .th .fmt-shadows { display: grid; grid-template-columns: repeat(6, 1fr); width: 100%; }
+.fmt.pane .fmt-shadow, .th .fmt-shadow { min-width: 0; }
+
+/* in the ribbon: a strip, the name of the group under it */
+.fmt-slot { display: flex; align-items: stretch; }
+.fmt.ribbon { display: flex; align-items: stretch; }
+.fmt.ribbon .fmt-group { display: flex; flex: none; flex-direction: column; justify-content: space-between; gap: 3px; padding: 2px 10px; border-right: 1px solid var(--line); }
+.fmt.ribbon .fmt-group:last-child { border-right: 0; }
+.fmt.ribbon .fmt-items { display: grid; grid-template-rows: repeat(2, 32px); grid-auto-flow: column; align-content: center; justify-content: start; gap: 2px 4px; }
+.fmt.ribbon .fmt-items > .fmt-btn { justify-content: flex-start; }
+.fmt.ribbon .fmt-label { text-align: center; }
+.fmt.ribbon .fmt-shadows { grid-row: 1 / -1; display: flex; align-items: center; }
+.fmt.ribbon .dash-font { width: 140px; }
+
+/* Theme tab */
+.th-group { border: 1px solid var(--line); border-radius: 10px; padding: 0 10px; background: var(--panel); }
+.th-group[open] { padding-bottom: 10px; }
+.th-group > summary { padding: 9px 0; }
+.th-group > :not(summary) + * { margin-top: 8px; }
+.th-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 32px; font-size: 12.5px; }
+.th-row > .dash-font { width: 150px; }
+.th-seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
+.th-seg button { padding: 6px 8px; border: 0; border-radius: 6px; background: none; color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
+.th-seg button.on { background: var(--accent); color: var(--on-accent); font-weight: 650; }
+.th-strip { display: grid; grid-template-columns: repeat(8, 1fr); height: 26px; overflow: hidden; border-radius: 6px; border: 1px solid var(--line); }
+.th-colors { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+.th-colors .cp-btn { width: 100%; justify-content: space-between; padding: 0 8px; }
+
+/* what they set on the dashboard */
+.dash[style*="--dash-body-size"] :is(.viz-table, .viz-slicer, .viz-kpi span, .viz-kpi small) { font-size: var(--dash-body-size); }
+.dash[style*="--dash-text"] :is(.viz-kpi strong, .viz-table td) { color: var(--dash-text); }
+.dash-undo { display: inline-flex; gap: 4px; padding-right: 8px; margin-right: 2px; border-right: 1px solid var(--line); }
+.dash[style*="--dash-font"] .tile :is(h3, strong, th, td, label, button, input) { font-family: inherit; }

@@ -11,9 +11,9 @@
   --px-steps: steps(3, end);
 }
 
-@keyframes px-wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
-@keyframes px-rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
-@keyframes px-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
+@keyframes px-wipe { from { } }
+@keyframes px-rise { from { } }
+@keyframes px-blink { 0%, 100% { opacity: 1; } }
 @keyframes px-step { 0%, 100% { transform: translateY(0); opacity: .35; } 50% { transform: translateY(calc(var(--px) * -2)); opacity: 1; } }
 
 /* the canvas of PixelField fills its box */
@@ -30,7 +30,7 @@
 
 /* buttons: a hard pixel shadow appears in steps on hover; pressed = flat */
 .btn.primary, .btn.danger { transition: transform .12s var(--px-steps), box-shadow .12s var(--px-steps), background-color .15s; }
-.btn.primary:hover:not(:disabled), .btn.danger:hover:not(:disabled) { transform: translate(calc(var(--px) * -.5), calc(var(--px) * -.5)); box-shadow: var(--px) var(--px) 0 0 var(--px-shadow); }
+.btn.primary:hover:not(:disabled), .btn.danger:hover:not(:disabled) { box-shadow: var(--px) var(--px) 0 0 var(--px-shadow); }
 .btn.primary:active:not(:disabled), .btn.danger:active:not(:disabled) { transform: translate(0, 0); box-shadow: 0 0 0 0 var(--px-shadow); }
 
 /* focus: a dashed pixel outline everywhere (keyboard only) */
@@ -42,7 +42,6 @@
   border-radius: var(--radius-sm) !important;
 }
 :where(.hm-part, .q-home-card, .report-card, .start-card, .own-card, .model-card, .delivery-card, .bi-dash-card, .col-card, .adm-tile, .fd-tile, .srv-card):hover {
-  transform: translate(calc(var(--px) * -1), calc(var(--px) * -1)) !important;
   box-shadow: calc(var(--px) * 1.5) calc(var(--px) * 1.5) 0 0 var(--accent) !important;
   border-color: var(--text) !important;
   transition: transform .14s var(--px-steps), box-shadow .14s var(--px-steps), border-color .1s !important;

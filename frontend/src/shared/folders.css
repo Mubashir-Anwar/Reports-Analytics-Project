@@ -33,7 +33,7 @@
 
 .fd-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; margin-bottom: 12px; }
 .fd-tile { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--soft); color: var(--text); cursor: pointer; text-align: left; font: inherit; transition: border-color .15s, transform .1s, box-shadow .15s; }
-.fd-tile:hover { border-color: var(--accent); box-shadow: var(--shadow-sm); transform: translateY(-1px); }
+.fd-tile:hover { border-color: var(--accent); box-shadow: var(--shadow-sm); }
 .fd-tile b { display: block; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fd-tile small { color: var(--muted); font-size: 11.5px; }
 .fd-tile > span { min-width: 0; }
@@ -81,7 +81,7 @@
 .fd-pick-button i { color: var(--muted); font-style: normal; transition: transform .25s var(--spring); }
 .fd-pick.open .fd-pick-button i { transform: rotate(180deg); }
 .fd-pick-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px; border: 1.5px solid var(--line); border-radius: 16px; background: var(--panel); box-shadow: var(--shadow); animation: fd-pick-in .2s var(--ease); }
-@keyframes fd-pick-in { from { opacity: 0; transform: translateY(-6px); } }
+@keyframes fd-pick-in { from { opacity: 0; } }
 .fd-pick-panel > input { width: 100%; height: 40px; padding: 0 14px; border: 1px solid var(--line); border-radius: 99px; background: var(--soft); color: var(--text); font: inherit; font-size: 13.5px; }
 .fd-pick-panel > input:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus); }
 .fd-pick-list { max-height: 220px; overflow: auto; overscroll-behavior: contain; }

@@ -34,7 +34,6 @@
   background: var(--text); color: var(--bg); }
 .pxl-inner .btn.primary:hover:not(:disabled) { background: var(--text); box-shadow: 4px 4px 0 0 var(--accent); }
 .pxl-inner .btn.primary span[aria-hidden] { transition: transform .15s steps(2, end); }
-.pxl-inner .btn.primary:hover span[aria-hidden] { transform: translateX(4px); }
 .pxl-forgot { align-self: flex-start; padding-left: 0; font-weight: 600; }
 .pxl-help { font-size: 13px; color: var(--muted); border-top: 1px dashed var(--line-strong); padding-top: 12px; }
 .pxl-help summary { cursor: pointer; font-weight: 600; color: var(--text); min-height: 32px; display: flex; align-items: center; }
@@ -81,7 +80,7 @@
 .pxl-drain { display: block; height: 6px; border: 2px solid currentColor; }
 .pxl-drain i { display: block; height: 100%; background: currentColor; transition: width .25s linear; }
 .pxl-tries small { text-transform: none; letter-spacing: 0; font-family: inherit; opacity: .85; }
-@keyframes pxl-block-in { from { transform: scale(0); } }
+@keyframes pxl-block-in { from { } }
 @keyframes pxl-tick { 50% { opacity: .75; } }
 @media (prefers-reduced-motion: reduce) { .pxl-tries-blocks i, .pxl-tries.locked .pxl-clock { animation: none; } }
 

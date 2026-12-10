@@ -1,7 +1,7 @@
 """Build the Postman collection and environment for every API of the reporting service.
 
     python tools/postman/build_collection.py            -> postman/Reporting-Service.postman_collection.json
-                                                           postman/Local.postman_environment.json
+                                                           postman/{Local,Staging,Production}.postman_environment.json
 
 The collection is a complete end-to-end run (create -> use -> clean up), so it can be run as a whole in Postman
 ("Run collection") or from the command line:
@@ -147,6 +147,8 @@ req("Save data adapter pm_mongo", "POST", "/api/data-sources",
     body={"id": "pm_mongo", "name": "Postman Mongo", "type": "mongodb", "uri": "{{mongoUri}}", "database": "rs_postman_demo", "folder": ""})
 req("List data adapters", "GET", "/api/data-sources")
 req("List data adapters (the old Admin path still works)", "GET", "/api/admin/connections")
+req("Web API: a connection that cannot be read", "POST", "/api/data-sources/webapi", body={"uri": "webapi://api.example.com/api?c=x"}, expect=(422,),
+    description="Another system's REST API as a data source: the wizard (Server, Designer or Analytics → Add data source → Web API) builds the uri.")
 req("Test saved adapter", "POST", "/api/data-sources/pm_mongo/test")
 req("Move adapter to a folder", "PUT", "/api/data-sources/pm_mongo/folder", body={"folder": "Postman"})
 req("Save a data source only for Query", "POST", "/api/data-sources",
@@ -189,6 +191,8 @@ req("Saved format patterns", "GET", "/api/admin/patterns", checks="pm.test('a li
 req("Save a pattern: only one that formats something", "POST", "/api/admin/patterns", body={"name": "Not a pattern", "pattern": "???"}, expect=(422,))
 req("Change a pattern that is not there", "PUT", "/api/admin/patterns/00000000000000000000000000000000", body={"name": "X", "pattern": "0.00"}, expect=(404,))
 req("Remove a pattern that is not there", "DELETE", "/api/admin/patterns/00000000000000000000000000000000", body={}, expect=(404,))
+req("Fonts anybody signed in may use", "GET", "/api/fonts", checks="pm.test('a list', function () { pm.expect(pm.response.json().fonts).to.be.an('array'); });")
+req("A font for everybody: only TrueType (.ttf) files", "POST", "/api/fonts", body={"file": "aGVsbG8=", "fileName": "not-a-font.ttf", "family": "Not a font"}, expect=(422,))
 req("Own fonts", "GET", "/api/admin/fonts", checks="pm.test('a list', function () { pm.expect(pm.response.json().fonts).to.be.an('array'); });")
 req("Add a font: only TrueType (.ttf) files", "POST", "/api/admin/fonts", body={"file": "aGVsbG8=", "fileName": "not-a-font.ttf", "family": "Not a font"}, expect=(422,))
 req("A font file that is not there", "GET", "/api/admin/fonts/000000000000000000000000/file", expect=(404,))
@@ -652,6 +656,11 @@ req("Logo: an SVG with a script is refused (the logo is not changed)", "PUT", "/
     body={"name": "{{brandName}}", "tagline": "{{brandTagline}}", "logo": "data:image/svg+xml;base64,PHN2Zz48c2NyaXB0Pjwvc2NyaXB0Pjwvc3ZnPg=="},
     expect=(422,), description='A logo is sent as a data: URL (PNG, JPEG, WebP or SVG, up to 300 KB). "logo": "" puts the built-in mark back; '
     'leaving "logo" out keeps the current one.')
+req("Traffic: who calls the server, how often, what is blocked", "GET", "/api/admin/traffic",
+    checks="pm.test('lists callers', function () { pm.expect(pm.response.json().callers).to.be.an('array'); });")
+req("Traffic: block an address (a documentation address)", "POST", "/api/admin/traffic/blocks", body={"address": "203.0.113.9", "minutes": 5, "reason": "Postman"})
+req("Traffic: the proxy or the server itself cannot be blocked", "POST", "/api/admin/traffic/blocks", body={"address": "127.0.0.1"}, expect=(422,))
+req("Traffic: remove the block", "DELETE", "/api/admin/traffic/blocks", body={"address": "203.0.113.9/32"})
 req("Limits: every limit, its value and where it comes from", "GET", "/api/admin/limits",
     save={"limitRestore": "(function (l) { return l.source === 'admin' ? String(l.value) : 'null'; })"
                           "(pm.response.json().limits.find(l => l.key === 'REPORT_MAX_CONCURRENT'))"},
@@ -779,21 +788,42 @@ req("Delete data adapter", "DELETE", "/api/data-sources/pm_mongo")
 req("Sign out", "POST", "/api/server/logout", body={})
 
 
+# Production and staging never run a request that changes something by mistake: with stage = production only reads
+# (GET) are sent, unless allowChanges is set to true by hand. A report run by an API key (/api/v1) is a read too.
+GUARD = [
+    "if (pm.environment.get('stage') === 'production' && pm.environment.get('allowChanges') !== 'true') {",
+    "  const method = pm.request.method, path = pm.request.url.getPath();",
+    "  const read = method === 'GET' || /^\\/api\\/v1\\/reports\\//.test(path) || path === '/api/server/login' || path === '/api/server/logout';",
+    "  if (!read) { console.warn('Skipped on production: ' + method + ' ' + path); pm.execution.skipRequest(); }",
+    "}",
+]
+
+
+def environments() -> dict[str, list[tuple[str, str, str]]]:
+    """One file per stage, the same variables in the same order; secrets are always empty (type them in Postman)."""
+    def stage(name: str, url: str, user: str, mongo: str, changes: str) -> list[tuple[str, str, str]]:
+        return [("stage", name, "default"), ("allowChanges", changes, "default"), ("baseUrl", url, "default"),
+                ("username", user, "default"), ("password", "", "secret"), ("adminToken", "", "secret"),
+                ("apiKey", "", "secret"), ("apiKeyId", "", "default"), ("mongoUri", mongo, "secret" if not mongo else "default")]
+    return {"Local": stage("local", "http://127.0.0.1:8000", "admin", "mongodb://127.0.0.1:27017", "true"),
+            "Staging": stage("staging", "https://staging.example.com", "", "", "true"),
+            "Production": stage("production", "https://reports.example.com", "", "", "false")}
+
+
 def main() -> None:
     OUT.mkdir(exist_ok=True)
     collection = {
         "info": {"_postman_id": str(uuid.uuid5(uuid.NAMESPACE_URL, "mongo-reporting-service")), "name": "Analysis — all APIs",
                  "description": __doc__, "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
         "item": ITEMS,
+        "event": [{"listen": "prerequest", "script": {"type": "text/javascript", "exec": GUARD}}],
     }
     (OUT / "Reporting-Service.postman_collection.json").write_text(json.dumps(collection, indent=2, ensure_ascii=False), encoding="utf-8")
-    environment = {"id": str(uuid.uuid5(uuid.NAMESPACE_URL, "mongo-reporting-local")), "name": "Analysis — local",
-                   "values": [{"key": key, "value": value, "type": kind, "enabled": True} for key, value, kind in (
-                       ("baseUrl", "http://127.0.0.1:8000", "default"), ("username", "admin", "default"),
-                       ("password", "", "secret"), ("adminToken", "", "secret"),
-                       ("mongoUri", "mongodb://127.0.0.1:27017", "default"), ("apiKey", "", "secret"), ("apiKeyId", "", "default"))],
-                   "_postman_variable_scope": "environment"}
-    (OUT / "Local.postman_environment.json").write_text(json.dumps(environment, indent=2), encoding="utf-8")
+    for name, values in environments().items():
+        environment = {"id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"mongo-reporting-{name.lower()}")), "name": f"Analysis — {name.lower()}",
+                       "values": [{"key": key, "value": value, "type": kind, "enabled": True} for key, value, kind in values],
+                       "_postman_variable_scope": "environment"}
+        (OUT / f"{name}.postman_environment.json").write_text(json.dumps(environment, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     count = sum(len(group["item"]) for group in ITEMS)
     print(f"{count} requests in {len(ITEMS)} folders -> {OUT}")
 

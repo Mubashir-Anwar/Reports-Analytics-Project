@@ -23,8 +23,7 @@
 * `frontend/src/shared/Voxel3D.jsx`: a 3D bar chart made of pixels on a canvas, with its own projection. It grows,
   changes its values every few seconds, swings slowly, and turns with the mouse. It is on Home, Query, Analytics, the
   Designer's start page and the sign-in page. Colours come from the theme.
-* `frontend/src/shared/motion3d.js`: cards marked `fx-tilt` (or `data-tilt="degrees"`) turn toward the mouse with a
-  pixel spotlight; `fx-rise` cards fold into place the first time they are seen.
+* `frontend/src/shared/motion3d.css`: calm motion. Nothing moves or tilts under the mouse; dialogs only fade in.
 * Everything stops with the system setting "reduce motion"; the tilt is off on touch screens; the chart stops drawing
   while it is off screen or the tab is hidden.
 * Page-to-page 3D transitions were tried and left out: while a page swings in, it does not take clicks.

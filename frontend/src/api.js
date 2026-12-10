@@ -98,6 +98,7 @@ export const api = {
   sourceFiles: (id) => request(`/api/data-sources/${encodeURIComponent(id)}/files`),
   uploadSourceFile: (id, payload) => request(`/api/data-sources/${encodeURIComponent(id)}/files`, { method: 'POST', body: payload }),
   deleteSourceFile: (id, name) => request(`/api/data-sources/${encodeURIComponent(id)}/files/${encodeURIComponent(name)}`, { method: 'DELETE' }),
+  readWebApi: (uri) => request('/api/data-sources/webapi', { method: 'POST', body: { uri } }),
   readSheet: (link) => request('/api/data-sources/sheet', { method: 'POST', body: { link } }),
   deleteConnection: (id) => request(`/api/data-sources/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   /** A .jrxml and the pictures it uses ({ 'logo.png': dataURL }): image elements get the matching file. */
@@ -105,14 +106,14 @@ export const api = {
   /** What a .jrxml import converts, partly converts and leaves out: { title, sections: [{ title, items }] }. */
   jrxmlSupported: () => request('/api/admin/jrxml/supported'),
   /** Own fonts of this server (TrueType files): used on the canvas, in PDF and Excel. */
-  fonts: () => request('/api/admin/fonts'),
-  addFont: (payload) => request('/api/admin/fonts', { method: 'POST', body: payload }),
+  fonts: () => request('/api/fonts'),
+  addFont: (payload) => request('/api/fonts', { method: 'POST', body: payload }),
   /** Saved format patterns, shared by everyone who designs reports. */
   patterns: () => request('/api/admin/patterns'),
   addPattern: (payload) => request('/api/admin/patterns', { method: 'POST', body: payload }),
   changePattern: (id, payload) => request(`/api/admin/patterns/${encodeURIComponent(id)}`, { method: 'PUT', body: payload }),
   deletePattern: (id) => request(`/api/admin/patterns/${encodeURIComponent(id)}`, { method: 'DELETE', body: {} }),
-  deleteFont: (id) => request(`/api/admin/fonts/${encodeURIComponent(id)}`, { method: 'DELETE', body: {} }),
+  deleteFont: (id) => request(`/api/fonts/${encodeURIComponent(id)}`, { method: 'DELETE', body: {} }),
   /** Query workspace (/query): browse a data adapter and run read-only queries. */
   /** one page of the collections: { collections, total, more }; search = part of the name */
   mongoCollections: (connectionId, { search = '', offset = 0, limit = 50 } = {}) =>

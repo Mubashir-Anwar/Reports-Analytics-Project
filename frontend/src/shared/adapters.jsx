@@ -43,6 +43,7 @@ export const DB_STYLE = {
   duckdb: { label: 'DuckDB file', color: '#C9A200', text: 'Dk' },
   files: { label: 'Files (CSV, Excel, JSON)', color: '#1D6F42', text: 'XL' },
   gsheets: { label: 'Google Sheets', color: '#0F9D58', text: 'GS' },
+  webapi: { label: 'Web API (JSON)', color: '#4F46E5', text: '{ }' },
   analytics: { label: 'Analytics model (datasets from several adapters)', color: '#0E7490', text: '⋈' },
 };
 export function DbLogo({ type = 'mongodb', size = 14 }) {
@@ -94,11 +95,12 @@ export const ADAPTER_TYPES = [
   { id: 'redis', group: 'nosql', name: 'Redis', text: 'Key prefixes as tables (hashes and JSON values become columns); queried with SQL.' },
   { id: 'files', group: 'files', name: 'Files: CSV, Excel, JSON', text: 'Upload CSV, Excel, JSON or Parquet files; every file and sheet becomes a table for SQL.' },
   { id: 'gsheets', group: 'files', name: 'Google Sheets', text: 'A shared Google Sheet; every tab becomes a table, read again every 5 minutes.' },
+  { id: 'webapi', group: 'api', name: 'Web API (JSON)', text: 'Another system’s REST API: every address becomes a table for SQL; read again after a minute.' },
   { id: 'sqlite', group: 'files', name: 'SQLite file', text: 'Upload a SQLite database file; opened read-only.' },
   { id: 'duckdb', group: 'files', name: 'DuckDB file', text: 'Upload a DuckDB database file; opened read-only.' },
 ];
 export const TYPE_GROUPS = [
-  ['sql', 'Relational databases'], ['cloud', 'Cloud & warehouses'], ['nosql', 'NoSQL & search'], ['files', 'Files & Sheets'],
+  ['sql', 'Relational databases'], ['cloud', 'Cloud & warehouses'], ['nosql', 'NoSQL & search'], ['api', 'Other systems (API)'], ['files', 'Files & Sheets'],
 ];
 /** Services that speak the protocol of one of the types above: the same driver with the usual port and SSL. */
 export const PRESETS = [
@@ -227,7 +229,7 @@ export function AdapterWizard({ initial, folders = [], existingIds = [], area: o
         </div>
         {step === 1 && (
           <div className="wizard-pick">
-            <input className="wizard-search" type="search" value={search} autoFocus onChange={(e) => setSearch(e.target.value)} placeholder="Search 26 sources: postgres, excel, redis, snowflake…" aria-label="Search data source types" />
+            <input className="wizard-search" type="search" value={search} autoFocus onChange={(e) => setSearch(e.target.value)} placeholder="Search 27 sources: postgres, excel, redis, snowflake…" aria-label="Search data source types" />
             {TYPE_GROUPS.map(([group, title]) => {
               const words = search.toLowerCase().split(/\s+/).filter(Boolean);
               const hit = (text) => words.every((w) => text.toLowerCase().includes(w));
@@ -258,7 +260,7 @@ export function AdapterWizard({ initial, folders = [], existingIds = [], area: o
         )}
         {step === 2 && (
           <div className="wizard-form">
-            <label className="aw-field">Name<input autoFocus value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={own ? ({ files: 'Sales sheets', gsheets: 'Budget sheet', sqlite: 'Branch SQLite', duckdb: 'Warehouse DuckDB' }[type] || `Finance ${typeInfo.name.split(' ')[0]}`) : isSql ? `Finance ${(presetInfo?.name || typeInfo.name).split(' ')[0]}` : 'KMBL UAT MongoDB'} /></label>
+            <label className="aw-field">Name<input autoFocus value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={own ? ({ files: 'Sales sheets', gsheets: 'Budget sheet', webapi: 'Orders API', sqlite: 'Branch SQLite', duckdb: 'Warehouse DuckDB' }[type] || `Finance ${typeInfo.name.split(' ')[0]}`) : isSql ? `Finance ${(presetInfo?.name || typeInfo.name).split(' ')[0]}` : 'KMBL UAT MongoDB'} /></label>
             {!editing && id && <small className={duplicateId ? 'err' : 'muted'}>ID: {id}{duplicateId ? ' — already used, choose another name' : ''}</small>}
             {own ? (
               <>

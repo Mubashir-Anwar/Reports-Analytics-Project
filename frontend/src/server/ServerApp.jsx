@@ -1,6 +1,6 @@
 import PasswordInput from '../shared/PasswordInput.jsx';
 import SiteFooter from '../shared/SiteFooter.jsx';
-import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ContextMenu from '../ContextMenu.jsx';
 import { Notice, Topbar } from '../portal/Shell.jsx';
 import DataSourcesPanel from '../shared/DataSourcesPanel.jsx';
@@ -15,7 +15,7 @@ import { RunsList, SchedulesList } from './Schedules.jsx';
 import LogsView from './LogsView.jsx';
 import UploadDialog from './UploadDialog.jsx';
 import ExportDialog from './ExportDialog.jsx';
-import { DashboardCard, KIND_FILTERS, KindChips, ReportCard, RunningStrip, reportFacts, useActivity } from './ReportCard.jsx';
+import { DashboardCard, ItemRow, KIND_FILTERS, KindChips, ReportCard, RunningStrip, SORTS, matches, moveInList, reportFacts, sortItems, useActivity } from './ReportCard.jsx';
 
 const DashboardViewer = lazy(() => import('./DashboardViewer.jsx'));     // charts load only when a dashboard is opened
 import { safeNext } from '../shared/session.js';
@@ -270,7 +270,7 @@ function LoginShell({ children }) {
           <h2>Every number,<br />in its place<span className="px-caret" aria-hidden="true" /></h2>
         </div>
         <figure className="pxl-chart px-in-2">
-          <Voxel3D bars={10} rows={3} label="A sample 3D chart made of pixels, turning slowly" />
+          <Voxel3D bars={10} rows={3} label="A sample 3D chart made of pixels" />
           <figcaption className="px-kicker">Sample chart · not your data</figcaption>
         </figure>
         <ol className="pxl-apps">
@@ -439,6 +439,19 @@ function Repository({ user, onUser }) {
   const [newFolder, setNewFolder] = useState(null); // parent path while the New folder dialog is open
   const [guideHidden, setGuideHidden] = useState(readGuideHidden);
   const [kind, setKind] = useState('all'); // the filter chips over the cards
+  const [look, setLook] = useState(readLook);       // { view: 'list' | 'cards', sort }
+  const changeLook = (change) => setLook((now) => { const next = { ...now, ...change }; try { localStorage.setItem(LOOK_KEY, JSON.stringify(next)); } catch { /* private mode */ } return next; });
+  const list = useRef(null);
+  const find = useRef(null);
+  useEffect(() => {                                 // "/" jumps to the search box
+    const onKey = (event) => {
+      if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || event.target.closest?.('input, textarea, select, [contenteditable="true"], [role="dialog"]') || !find.current) return;
+      event.preventDefault();
+      find.current.focus();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const activity = useActivity(`${runsVersion}-${version}-${view}`);
   useEffect(() => { serverApi.scheduleInfo().then(setScheduleInfo).catch(() => setScheduleInfo(null)); }, []);
   const showMessage = useCallback((m) => setMessage(m), []);
@@ -469,11 +482,11 @@ function Repository({ user, onUser }) {
   const visible = useMemo(() => {
     const needle = search.trim().toLowerCase();
     // a folder shows its own reports (subfolders are tiles); searching looks inside the subfolders too
-    return reports.filter((r) => (!folder || (needle ? inFolder(r, folder) : r.folder === folder)) && (!needle || `${r.title} ${r.id} ${r.description}`.toLowerCase().includes(needle)));
+    return reports.filter((r) => (!folder || (needle ? inFolder(r, folder) : r.folder === folder)) && (!needle || matches(needle, r.title, r.id, r.description, r.folder)));
   }, [reports, folder, search]);
   const visibleDashboards = useMemo(() => {
     const needle = search.trim().toLowerCase();
-    return dashboards.filter((d) => (!folder || (needle ? inFolder(d, folder) : d.folder === folder)) && (!needle || `${d.name} ${d.description}`.toLowerCase().includes(needle)));
+    return dashboards.filter((d) => (!folder || (needle ? inFolder(d, folder) : d.folder === folder)) && (!needle || matches(needle, d.name, d.description, d.folder, 'dashboard')));
   }, [dashboards, folder, search]);
 
   const items = useMemo(() => [
@@ -481,7 +494,7 @@ function Repository({ user, onUser }) {
     ...visibleDashboards.map((d) => ({ kind: 'dashboard', d })),
   ], [visible, visibleDashboards, activity]);
   const kindTest = (KIND_FILTERS.find(([id]) => id === kind) || KIND_FILTERS[0])[2];
-  const shownItems = items.filter(kindTest);
+  const shownItems = sortItems(items.filter(kindTest), look.sort);
 
   const done = async (text, select) => {
     await load();
@@ -614,7 +627,7 @@ function Repository({ user, onUser }) {
     <main className="page srv-new">
       <div className="page-head">
         <div><p className="eyebrow">Report server</p><h1>{{ repository: 'Reports and dashboards', schedules: 'Schedules', runs: 'Runs and outputs', logs: 'Logs' }[view]}</h1>
-          <p className="muted">{{ repository: 'Right-click a report, a dashboard or a folder for its actions. Reports are published from the Designer, dashboards are made in Analytics; both can be uploaded as files.', schedules: 'Reports that run by themselves at set times. Create one from a report → Schedules.', runs: 'Background runs and scheduled outputs. Files are kept on the server until they are replaced or deleted.', logs: 'Every request that reached the server (kept in the system database), report runs, the service log and the audit trail.' }[view]}</p></div>
+          <p className="muted">{{ repository: 'Click one to run it, double-click to go straight to Run, right-click for everything else.', schedules: 'Reports that run by themselves at set times. Create one from a report → Schedules.', runs: 'Background runs and scheduled outputs. Files are kept on the server until they are replaced or deleted.', logs: 'Every request that reached the server (kept in the system database), report runs, the service log and the audit trail.' }[view]}</p></div>
         <div className="row">
           <div className="segmented view-switch" role="tablist">
             {[['repository', '🗄 Repository'], ['sources', '🔌 Data sources'], ['schedules', '⏰ Schedules'], ['runs', '⟳ Runs'], ...(admin ? [['logs', '📜 Logs']] : [])].map(([id, label]) => (
@@ -646,12 +659,11 @@ function Repository({ user, onUser }) {
       {view === 'repository' && !openDash && <div className={`server-grid ${selectedId ? 'has-selection' : ''}`} style={{ marginTop: 14, ...(sideWidth ? { '--side-w': `min(${sideWidth}px, 45vw)` } : {}) }}>
         <aside className="card" onContextMenu={showMenu(folderMenu(''))}>
           <div className="card-head"><div><p className="eyebrow">Folders</p><h2>Repository</h2></div>{designer && <button className="btn sm quiet" onClick={() => createFolder()}>+ Folder</button>}</div>
-          <input type="search" placeholder="⌕  Find a report or dashboard" value={search} onChange={(e) => setSearch(e.target.value)} style={{ marginBottom: 10 }} />
           <FolderTree folders={folders} selected={folder} onSelect={setFolder} count={countIn} rootLabel="Everything" rootCount={reports.length + dashboards.length}
             onMenu={(event, path) => showMenu(folderMenu(path))(event)} storageKey="server-folders-open" />
           <SideResizer width={sideWidth} onWidth={setSideWidth} />
         </aside>
-        <section className="card" onContextMenu={showMenu(folderMenu(folder))}>
+        <section className="card srv-list" onContextMenu={showMenu(folderMenu(folder))}>
           <div className="card-head">
             <div><Breadcrumbs path={folder} onSelect={setFolder} rootLabel="Everything" /><h2>{folder ? folder.split('/').pop() : 'Everything'}</h2></div>
             <div className="row">
@@ -661,9 +673,20 @@ function Repository({ user, onUser }) {
               {admin && folder && <button className="btn danger sm" onClick={() => deleteFolder()}>Delete folder</button>}
             </div>
           </div>
+          <div className="srv-find" onKeyDown={(e) => moveInList(e, list.current)}>
+            <input ref={find} type="search" aria-label="Find a report or dashboard" placeholder={folder ? `Find in /${folder}` : 'Find a report or dashboard'} value={search}
+              onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setSearch(''); if (e.key === 'Enter') list.current?.querySelector('button.report-card')?.click(); }} />
+            <select aria-label="Sort" value={look.sort} onChange={(e) => changeLook({ sort: e.target.value })}>{SORTS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>
+            <div className="srv-look" role="group" aria-label="Show as">
+              {[['list', '☰', 'List: one line each'], ['cards', '▦', 'Cards']].map(([id, icon, label]) => (
+                <button key={id} type="button" className={look.view === id ? 'on' : ''} aria-pressed={look.view === id} aria-label={label} title={label} onClick={() => changeLook({ view: id })}>{icon}</button>
+              ))}
+            </div>
+          </div>
           {!search.trim() && <SubfolderTiles folders={folders} parent={folder} count={countIn} itemWord="item" onOpen={setFolder} onMenu={(event, path) => showMenu(folderMenu(path))(event)} />}
           {!loading && items.length > 0 && <KindChips items={items} value={kind} onChange={setKind} />}
-          <div className="stack srv-cards">
+          <div className="srv-scroll" ref={list} onKeyDown={(e) => moveInList(e, list.current)}>
+          <div className={`stack ${look.view === 'cards' ? 'srv-cards' : 'srv-rows'}`}>
             {loading && <div className="empty">Loading…</div>}
             {!loading && !visible.length && !visibleDashboards.length && (
               <div className="empty">
@@ -681,7 +704,16 @@ function Repository({ user, onUser }) {
                 )}
               </div>
             )}
-            {shownItems.map((item, index) => (item.kind === 'report' ? (
+            {look.view === 'list' && shownItems.map((item) => (item.kind === 'report' ? (
+              <ItemRow key={item.r.ref} item={item} needle={search} showFolder={!folder || Boolean(search.trim())} selected={item.r.ref === selectedId}
+                cut={clipboard?.mode === 'cut' && clipboard.id === item.r.ref}
+                onClick={() => open(item.r.ref, tab)} onDoubleClick={() => open(item.r.ref, 'run')}
+                onContextMenu={(e) => { setSelectedId(item.r.ref); showMenu(reportMenu(item.r))(e); }} />
+            ) : (
+              <ItemRow key={item.d.id} item={item} needle={search} showFolder={!folder || Boolean(search.trim())} cut={clipboard?.mode === 'cut' && clipboard.id === item.d.id}
+                onClick={() => setOpenDash(item.d)} onContextMenu={showMenu(dashboardMenu(item.d))} />
+            )))}
+            {look.view === 'cards' && shownItems.map((item, index) => (item.kind === 'report' ? (
               <ReportCard key={item.r.ref} r={item.r} facts={item.facts} index={index} selected={item.r.ref === selectedId}
                 cut={clipboard?.mode === 'cut' && clipboard.id === item.r.ref}
                 onClick={() => open(item.r.ref, tab)} onDoubleClick={() => open(item.r.ref, 'run')}
@@ -692,24 +724,13 @@ function Repository({ user, onUser }) {
             )))}
             {!loading && items.length > 0 && !shownItems.length && <div className="empty">Nothing here is {kind === 'failed' ? 'failing' : kind}. <button type="button" className="linkish" onClick={() => setKind('all')}>Show all</button></div>}
           </div>
+          </div>
         </section>
         {selectedId
           ? <ResourcePanel key={`${selectedId}-${version}`} reportId={selectedId} tab={tab} setTab={setTab} onChanged={load}
               scheduleInfo={scheduleInfo} onBackground={() => setRunsVersion((n) => n + 1)} onBack={() => setSelectedId('')}
               menu={(event, info) => setMenu({ x: event.clientX, y: event.clientY, items: reportMenu(reports.find((r) => r.ref === info.ref) || info) })} />
-          : (
-            <section className="card resource hide-mobile choose-hint">
-              <div className="choose-icon" aria-hidden="true">▤</div>
-              <h2>Choose a report</h2>
-              <p className="muted">Click a report in the middle. Then you can:</p>
-              <ul>
-                <li><b>▶ Run</b> it now and download PDF / Excel / CSV <small>(double-click does this too)</small></li>
-                <li><b>⏰ Schedule</b> it: every morning, every Monday, month end…</li>
-                <li>See its <b>parameters</b>, <b>data source</b>, <b>query</b>, <b>versions</b> and <b>history</b></li>
-                <li><b>Right-click</b> it to copy, move, download or delete</li>
-              </ul>
-            </section>
-          )}
+          : null}
       </div>}
       <ContextMenu menu={menu} onClose={() => setMenu(null)} />
       {newFolder !== null && <NewFolderDialog folders={folders} parent={newFolder} onCreate={saveNewFolder} onClose={() => setNewFolder(null)} title="New folder on the server" />}
@@ -745,6 +766,8 @@ function leaveLogin(user) {
 }
 
 
+const LOOK_KEY = 'server-list-look';
+const readLook = () => { try { return { view: 'list', sort: 'name', ...JSON.parse(localStorage.getItem(LOOK_KEY) || '{}') }; } catch { return { view: 'list', sort: 'name' }; } };
 const SIDE_KEY = 'server-folders-width';
 const SIDE_MIN = 180;
 const sideMax = () => Math.max(SIDE_MIN, Math.min(560, Math.round(window.innerWidth * 0.45)));
@@ -781,7 +804,7 @@ function SideResizer({ width, onWidth }) {
 }
 
 export default function ServerApp() {
-  useShortcuts('Server', [['Ctrl + C', 'Copy the chosen report'], ['Ctrl + X', 'Cut the chosen report'], ['Ctrl + V', 'Paste it into the open folder'], ['← →', 'Resize the side panel (on its handle)']]);
+  useShortcuts('Server', [['Ctrl + C', 'Copy the chosen report'], ['Ctrl + X', 'Cut the chosen report'], ['Ctrl + V', 'Paste it into the open folder'], ['/', 'Find a report or dashboard'], ['↑ ↓', 'Move through the list'], ['← →', 'Resize the side panel (on its handle)']]);
   const [user, setUser] = useState(undefined); // undefined = checking, null = signed out
   const [loginMessage, setLoginMessage] = useState(() => (new URLSearchParams(window.location.search).get('reason') === 'elsewhere'
     ? { text: 'You were signed out here because your account signed in on another browser (one account works in one browser at a time). Sign in again to continue here; the other browser will then be signed out.', kind: 'error' }

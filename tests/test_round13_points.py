@@ -43,6 +43,6 @@ def test_dashboard_theme_keeps_only_checked_values():
                          "border": False, "text": "#0A1A34", "unknown": "dropped"})
     assert theme == {"palette": "custom", "font": "serif", "radius": 28, "gap": 4, "text": "#0a1a34", "border": False,
                      "colors": ["#aabbcc", "#112233"]}
-    for bad in ({"font": "comic"}, {"text": "red"}, {"colors": ["#123456"] * 9}, {"shadow": "deep"}, "dark"):
+    for bad in ({"font": "a;b{"}, {"text": "red"}, {"colors": ["#123456"] * 9}, {"shadow": "deep"}, "dark"):
         with pytest.raises(ValueError):
             clean_theme(bad)

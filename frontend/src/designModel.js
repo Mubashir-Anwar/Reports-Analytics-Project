@@ -409,7 +409,7 @@ export function pagePreset(page) {
   return found ? found[0] : 'custom';
 }
 
-export const PAGE_LIMITS = { min: 100, max: 14400 };
+export const PAGE_LIMITS = { min: 100, max: 60000 };   // validate.py MAX_PAGE
 
 /** The CSS of a font name: a built-in one, or an own font by its name. */
 export const cssFont = (name) => (!name ? undefined : CSS_FONT[name] || `"${name}", Arial, sans-serif`);

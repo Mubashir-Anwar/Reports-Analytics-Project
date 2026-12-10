@@ -25,6 +25,7 @@ const Group = ({ label, children }) => (
     <div className="rb-label">{label}</div>
   </div>
 );
+const formatSlot = (element) => send('bi-format-slot', element);
 const Stack = ({ children }) => <div className="rb-stack">{children}</div>;
 
 export default function AnalyticsRibbon({ info, view, go, onNewDashboard, onImport, onSupported, onRefreshAll, onReload, readyCount, dashName, onDownload, datasets = [] }) {
@@ -72,14 +73,18 @@ export default function AnalyticsRibbon({ info, view, go, onNewDashboard, onImpo
   const model = info.mayModel;
   const onDash = view.kind === 'dash' && dash.open;
   const onQuery = view.kind === 'q';
-  const tabs = [['home', 'Home', 'b'], ['insert', 'Insert', 'g'], ['query', 'Query', 'v'], ['data', 'Data', 'c'], ['etl', 'ETL & Python', 'v'], ['view', 'View', 'a']];
+  const tabs = [['home', 'Home', 'b'], ['insert', 'Insert', 'g'], ['query', 'Query', 'v'], ['data', 'Data', 'c'], ['etl', 'ETL & Python', 'v'], ['view', 'View', 'a'],
+    ...(dash.editing && dash.selected ? [['format', 'Format', 'b']] : [])];
   const pipelines = datasets.filter((d) => d.sourceKind === 'pipeline').slice(0, 4);
   const scripts = datasets.filter((d) => d.sourceKind === 'python').slice(0, 4);
   const noPipelines = info.mayPipelines ? undefined : 'Needs the Pipelines (ETL) right (ask an administrator)';
   const noPython = info.mayPython ? undefined : 'Needs the Python scripts right (ask an administrator)';
+  const shown = tabs.some(([id]) => id === ui.tab) ? ui.tab : 'insert';      // Format goes away with the selection
   const pick = (tab) => setUi((u) => ({ tab, collapsed: u.tab === tab ? !u.collapsed : false }));
 
   const body = {
+    // the Dashboard draws the selected visual's tools into this element
+    format: <div className="fmt-slot" ref={formatSlot} />,
     home: (
       <>
         <Group label="New">
@@ -97,8 +102,12 @@ export default function AnalyticsRibbon({ info, view, go, onNewDashboard, onImpo
         <Group label="Dashboard">
           <Big icon="canvas" label={dash.editing ? 'Editing' : 'Edit'} onClick={() => send('bi-command', { cmd: 'edit' })} disabled={!onDash || dash.editing || !dash.mayChange} />
           <Stack>
+            <Small icon="undo" label="Undo" title="Undo (Ctrl+Z)" onClick={() => send('bi-command', { cmd: 'undo' })} disabled={!dash.editing || !dash.canUndo} />
+            <Small icon="redo" label="Redo" title="Redo (Ctrl+Y)" onClick={() => send('bi-command', { cmd: 'redo' })} disabled={!dash.editing || !dash.canRedo} />
+          </Stack>
+          <Stack>
             <Small icon="save" label="Save" onClick={() => send('bi-command', { cmd: 'save' })} disabled={!onDash || !dash.editing} />
-            <Small icon="undo" label="Cancel" onClick={() => send('bi-command', { cmd: 'cancel' })} disabled={!onDash || !dash.editing} />
+            <Small label="Cancel" onClick={() => send('bi-command', { cmd: 'cancel' })} disabled={!onDash || !dash.editing}><b className="rb-txt">✕</b></Small>
             <Small icon="reset" label="Reload data" onClick={() => send('bi-command', { cmd: 'reload' })} disabled={!onDash} />
           </Stack>
           <Big icon="fullscreen" label="Full screen" onClick={() => send('bi-command', { cmd: 'fullscreen' })} disabled={!onDash || dash.editing} />
@@ -246,7 +255,7 @@ export default function AnalyticsRibbon({ info, view, go, onNewDashboard, onImpo
         </div>
         <div className="rb-tabs" role="tablist" aria-label="Ribbon">
           {tabs.map(([id, label, tint]) => (
-            <button key={id} type="button" role="tab" aria-selected={ui.tab === id} className={`tint-${tint} ${ui.tab === id ? 'on' : ''}`} onClick={() => pick(id)}>{label}</button>
+            <button key={id} type="button" role="tab" aria-selected={shown === id} className={`tint-${tint} ${shown === id ? 'on' : ''}`} onClick={() => pick(id)}>{label}</button>
           ))}
         </div>
         <div className="rb-quickbar">
@@ -254,7 +263,7 @@ export default function AnalyticsRibbon({ info, view, go, onNewDashboard, onImpo
             onClick={() => setUi((u) => ({ ...u, collapsed: !u.collapsed }))}><RIcon name={ui.collapsed ? 'chevronDown' : 'chevronUp'} /></button>
         </div>
       </div>
-      {!ui.collapsed && <div className={`rb-body tint-${(tabs.find(([id]) => id === ui.tab) || tabs[0])[2]}`} role="tabpanel">{body[ui.tab]}</div>}
+      {!ui.collapsed && <div className={`rb-body tint-${(tabs.find(([id]) => id === shown) || tabs[0])[2]}`} role="tabpanel">{body[shown]}</div>}
     </header>
   );
 }

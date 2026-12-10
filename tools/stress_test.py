@@ -93,6 +93,7 @@ def server_env(folder: Path, admin_token: str, memory_mb: int, protected: bool) 
                 "REPORTING_ADMIN_TOKEN": admin_token, "REPORTING_SINGLE_SESSION": "false", "REPORTING_ACCESS_MINUTES": "1",
                 "REPORTING_MEMORY_LIMIT_MB": str(memory_mb), "REPORTING_LOGIN_MAX_FAILURES": "100",
                 "REPORTING_LOAD_SHEDDING": "true" if protected else "false",
+                "REPORTING_TRAFFIC_GUARD": "off",
                 "REPORTING_QUERY_MAX_MB": "16" if protected else "1024", "PYTHONUNBUFFERED": "1"})
     return env
 

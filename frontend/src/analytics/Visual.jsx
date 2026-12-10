@@ -2,7 +2,8 @@
 // Colours: the validated categorical palette (separate light and dark steps), assigned in fixed order by entity.
 // Text uses the theme's text colours, never a series colour; one value axis only; a legend from 2 series on.
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { PaletteContext } from './DashTheme.jsx';
+import { PaletteContext, TextContext } from './DashTheme.jsx';
+import { useFonts } from '../fontStore.js';
 import { columnIndex, linkHref } from './links.js';
 import { loadEcharts, needsMaps } from './echartsLoader.js';
 import { useLook } from '../shared/ThemeMenu.jsx';
@@ -202,14 +203,30 @@ function animated(option, type) {
     animationEasingUpdate: 'cubicInOut', animationThreshold: 4000, series };
 }
 
+/** The chart's small texts in the size of the theme (they are 10 to 12 px otherwise). */
+function sized(option, size) {
+  if (!size) return option;
+  const walk = (value) => {
+    if (!value || typeof value !== 'object') return value;
+    if (Array.isArray(value)) return value.map(walk);
+    return Object.fromEntries(Object.entries(value).map(([key, v]) => [key, key === 'fontSize' && typeof v === 'number' ? size : key === 'data' ? v : walk(v)]));
+  };
+  return walk(option);
+}
+
 function Chart({ tile, result, selected, onPick, onHover }) {
   const box = useRef(null);
   const chart = useRef(null);
   const [look] = useLook();
   const dark = look.mode === 'dark' || (look.mode === 'system' && window.ReportingLook.isDark());
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- look: the theme's CSS colours changed
   const palette = useContext(PaletteContext);       // the dashboard's own series colours (Theme tab), if it has them
-  const option = useMemo(() => animated(chartOption(tile, result, { ...themeColors(dark), ...(palette ? { series: palette } : {}) }, dark), tile.type), [tile, result, dark, look, palette]);
+  const words = useContext(TextContext);           // and its text: font, colour, size
+  const fonts = useFonts(false);                   // an own font that has just loaded: draw again
+  const option = useMemo(() => {
+    const colors = { ...themeColors(dark), ...(palette ? { series: palette } : {}), ...(words?.color ? { text: words.color, muted: words.color } : {}) };
+    const drawing = animated(chartOption(tile, result, colors, dark), tile.type);
+    return words ? { ...sized(drawing, words.size), ...(words.font ? { textStyle: { fontFamily: words.font } } : {}) } : drawing;
+  }, [tile, result, dark, look, palette, words, fonts]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [ready, setReady] = useState(false);     // the chart library arrives on the first chart (echartsLoader.js)
   const withMaps = useRef(needsMaps(option));

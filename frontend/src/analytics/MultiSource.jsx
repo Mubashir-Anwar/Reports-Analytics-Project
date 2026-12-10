@@ -270,7 +270,7 @@ export function SamplesPanel({ mayModel, notify, onInstalled }) {
       <p className="muted small">Made-up records, so they open on a new server without any database. Each shows a way to use Analytics; open one, then change it or copy its ideas.</p>
       <div className="bi-sample-grid">
         {list.map((s) => (
-          <article key={s.key} className="bi-sample fx-tilt fx-rise" data-tilt="6">
+          <article key={s.key} className="bi-sample">
             <b>{s.name}</b>
             <p className="small">{s.description.replace(/ Demo data \(synthetic\).*$/, '')}</p>
             <p className="small muted">Datasets: {s.datasets.join(', ')}<br />Sources: {s.adapters.join(' + ')}</p>

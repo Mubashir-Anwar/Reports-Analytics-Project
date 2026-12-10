@@ -1,47 +1,7 @@
-/* PixelFX motion (motion3d.js). No glass, no gradients in purple: a hard pixel shadow and a pixel spotlight. */
+/* Calm motion for every app: nothing turns, jumps or folds under the pointer. A card answers a hover with its border
+   and shadow only (the cards' own rules); a dialog and the report page fade in once. */
 
-/* 3D tilt: the card turns toward the pointer; a square-pixel spotlight follows it */
-.fx-tilt, [data-tilt] {
-  transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateZ(0);
-  transform-style: preserve-3d;
-  transition: transform .5s cubic-bezier(.2, .9, .25, 1), box-shadow .3s;
-  will-change: transform;
-}
-.fx-tilt.fx-tilting, [data-tilt].fx-tilting { transition: transform .08s linear, box-shadow .3s; }
-/* stronger than a card's own :hover lift, and keeps that lift */
-.fx-tilt.fx-tilting.fx-tilting, [data-tilt].fx-tilting.fx-tilting { transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(-3px) !important; }
-.fx-tilt.fx-tilting, [data-tilt].fx-tilting { box-shadow: 6px 8px 0 0 color-mix(in srgb, var(--accent, #3355ff) 22%, transparent); }
-.fx-tilt::after, [data-tilt]::after {
-  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity .3s;
-  /* a 4px dot grid, lit only round the pointer */
-  background: radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--accent, #3355ff) 55%, transparent) 1px, transparent 1.6px) 0 0 / 6px 6px;
-  -webkit-mask: radial-gradient(160px circle at var(--mx, 50%) var(--my, 50%), #000 0, transparent 70%);
-  mask: radial-gradient(160px circle at var(--mx, 50%) var(--my, 50%), #000 0, transparent 70%);
-}
-.fx-tilt.fx-tilting::after, [data-tilt].fx-tilting::after { opacity: 1; }
-.fx-tilt, [data-tilt] { position: relative; }
-/* parts of a card can float above it while it turns */
-.fx-tilting .fx-pop { transform: translateZ(28px); transition: transform .3s; }
-
-/* rise: cards fold up into place the first time they are seen */
-.fx-rise { opacity: 0; transform: perspective(900px) rotateX(18deg) translateY(18px); transform-origin: 50% 100%; }
-.fx-rise.fx-risen { opacity: 1; transform: none;
-  transition: opacity .45s ease calc(var(--rise-i, 0) * 55ms), transform .6s cubic-bezier(.2, .9, .25, 1.15) calc(var(--rise-i, 0) * 55ms); }
-
-/* (cross-page view transitions were tried and removed: during the swing the page does not take clicks) */
-
-/* the cards of every app (AUTO_TILT in motion3d.js): they turn only while the pointer is on them, so at rest they
-   are plain boxes (no 3D layer that could cover a menu). Stronger than the PixelFX hover lift, and keeps a lift. */
-.fx-auto.fx-tilting {
-  transform: perspective(1000px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(-3px) !important;
-  transition: transform .08s linear, box-shadow .3s !important;
-  box-shadow: 6px 8px 0 0 color-mix(in srgb, var(--accent, #3355ff) 22%, transparent) !important;
-  will-change: transform;
-}
-.fx-auto.fx-settling { transition: transform .5s cubic-bezier(.2, .9, .25, 1), box-shadow .3s !important; }
-
-/* the report page on the Design canvas and the filled report in Preview: a sheet with depth (pixel layers under it)
-   that folds down onto the desk when it first appears. At rest it has no transform, so the canvas maths is plain. */
+/* the report page on the Design canvas and the filled report in Preview: a sheet with depth */
 .viewer:has(> .pdf-frame) { padding: 14px 22px 24px 14px; }
 .page:has(> .page-size), .viewer .pdf-frame {
   box-shadow:
@@ -49,33 +9,13 @@
     5px 5px 0 0 color-mix(in srgb, var(--text, #12131a) 9%, transparent),
     10px 10px 0 0 color-mix(in srgb, var(--accent, #3355ff) 16%, transparent),
     0 26px 50px -12px rgb(0 0 0 / .35) !important;
-  animation: fx-paper .7s cubic-bezier(.2, .9, .25, 1.08) both;
-  transform-origin: 50% 0;
-}
-@keyframes fx-paper {
-  from { opacity: 0; transform: perspective(1400px) rotateX(28deg) translateY(36px) scale(.96); }
-  to { opacity: 1; transform: none; }
 }
 
-/* dialogs of every app open with a short 3D fold-in (dialogs with their own entry animation keep it) */
-:where(.modal, .fd-modal, .pbi-dialog, .pat-dialog, .error-dialog, .pop) {
-  animation: fx-fold-in .34s cubic-bezier(.2, .9, .25, 1.12) both;
-  transform-origin: 50% 0;
-}
-@keyframes fx-fold-in {
-  from { opacity: 0; transform: perspective(1000px) rotateX(-16deg) translateY(14px) scale(.97); }
-  to { opacity: 1; transform: none; }
-}
+/* dialogs of every app (dialogs with their own entry keep it) */
+:where(.modal, .fd-modal, .pbi-dialog, .pat-dialog, .error-dialog, .pop) { animation: fx-fade .16s ease-out both; }
+@keyframes fx-fade { from { opacity: 0; } }
 
 /* the 3D pixel chart (Voxel3D.jsx) fills its box */
 canvas.vx3d { display: block; width: 100%; height: 100%; touch-action: pan-y; }
 
-@media (prefers-reduced-motion: reduce) {
-  .fx-tilt, [data-tilt] { transform: none !important; transition: none; }
-  .fx-tilt::after, [data-tilt]::after { display: none; }
-  .fx-rise { opacity: 1; transform: none; }
-  .fx-auto.fx-tilting { transform: none !important; }
-  .page:has(> .page-size), .viewer .pdf-frame, :where(.modal, .fd-modal, .pbi-dialog, .pat-dialog, .error-dialog, .pop) { animation: none !important; }
-}
-@media (hover: none) { .fx-tilt::after, [data-tilt]::after { display: none; } }
-@media print { .fx-rise { opacity: 1 !important; transform: none !important; } }
+@media (prefers-reduced-motion: reduce) { :where(.modal, .fd-modal, .pbi-dialog, .pat-dialog, .error-dialog, .pop) { animation: none !important; } }

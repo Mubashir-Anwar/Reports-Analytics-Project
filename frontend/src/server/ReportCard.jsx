@@ -107,6 +107,65 @@ function RunBars({ runs }) {
   );
 }
 
+/* ---------------------------------------------------------------- the list: find, sort, rows */
+/** Every word that was typed is in the name, ID, folder or description ("karachi sales" finds "Sales report" in /Karachi). */
+export function matches(needle, ...texts) {
+  const hay = texts.join(' ').toLowerCase().replace(/[_-]+/g, ' ');
+  return needle.toLowerCase().replace(/[_-]+/g, ' ').split(/\s+/).filter(Boolean).every((word) => hay.includes(word));
+}
+
+const itemName = (item) => (item.kind === 'report' ? item.r.title : item.d.name) || '';
+const itemFolder = (item) => { const path = (item.kind === 'report' ? item.r.folder : item.d.folder) || ''; return path === 'General' ? '' : path; };
+const itemRun = (item) => { const last = item.facts?.last; const at = last && (last.finishedAt || last.queuedAt); return at ? new Date(at).getTime() : 0; };
+const byName = (a, b) => itemName(a).localeCompare(itemName(b), undefined, { sensitivity: 'base', numeric: true });
+export const SORTS = [['name', 'Name (A–Z)'], ['run', 'Last run first'], ['folder', 'By folder']];
+const ORDER = { name: byName, run: (a, b) => itemRun(b) - itemRun(a) || byName(a, b), folder: (a, b) => itemFolder(a).localeCompare(itemFolder(b)) || byName(a, b) };
+export const sortItems = (items, sort) => [...items].sort(ORDER[sort] || byName);
+
+/** The part of a name that was searched for, marked. */
+function Marked({ text, needle }) {
+  const words = needle.trim().split(/\s+/).filter(Boolean).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  if (!words.length) return text;
+  const parts = String(text).split(new RegExp(`(${words.join('|')})`, 'ig'));
+  return parts.map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : part));
+}
+
+/** One line per report or dashboard: name, folder, status, last run, formats. ↑ ↓ move between the lines. */
+export function ItemRow({ item, needle, selected, cut, showFolder, onClick, onDoubleClick, onContextMenu }) {
+  const report = item.kind === 'report';
+  const r = report ? item.r : item.d;
+  const facts = item.facts;
+  const folder = itemFolder(item);
+  const title = report ? r.title : r.name;
+  const last = report ? (facts.status === 'Running' ? 'Running now…' : facts.last ? when(facts.last.finishedAt || facts.last.queuedAt) : 'Not run yet')
+    : `${r.tiles} visual${r.tiles === 1 ? '' : 's'}`;
+  const tag = report ? facts.status : 'Dashboard';
+  return (
+    <button type="button" className={`report-card srv-row ${selected ? 'on' : ''} ${cut ? 'cut' : ''}`} aria-pressed={selected} title={[title, r.description].filter(Boolean).join('\n')}
+      onClick={onClick} onDoubleClick={onDoubleClick} onContextMenu={onContextMenu}>
+      <span className={`srv-mark tint-${report ? tintOf(r.id) : 'v'}`} aria-hidden="true">{report ? initials(title) : '📊'}</span>
+      <span className="srv-row-name"><strong><Marked text={title} needle={needle} /></strong>
+        <small>{[showFolder && (folder ? `/${folder}` : 'Top level'), report ? r.id !== title && r.id : r.owner && `by ${r.owner}`].filter(Boolean).join(' · ')}</small></span>
+      <span className="srv-row-last">{last}</span>
+      <span className="srv-row-formats srv-formats">{report && r.formats.map((f) => <em key={f}>{f.toUpperCase()}</em>)}</span>
+      <span className={`srv-tag ${report ? tag.toLowerCase() : 'dash'}`}><i aria-hidden="true" />{tag}</span>
+    </button>
+  );
+}
+
+/** ↑ ↓ Home End between the rows of a list (and from the search box into it). */
+export function moveInList(event, list) {
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) || !list) return;
+  const rows = [...list.querySelectorAll('button.report-card')];
+  if (!rows.length) return;
+  const at = rows.indexOf(document.activeElement);
+  if (at < 0 && event.key !== 'ArrowDown') return;
+  event.preventDefault();
+  const next = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: rows.length - 1 }[event.key];
+  if (next < 0) { document.querySelector('.srv-find input')?.focus(); return; }
+  rows[Math.min(next, rows.length - 1)].focus();
+}
+
 export function ReportCard({ r, facts, index, selected, cut, onClick, onDoubleClick, onContextMenu }) {
   const meta = useMemo(() => {
     const parts = [];
@@ -117,7 +176,7 @@ export function ReportCard({ r, facts, index, selected, cut, onClick, onDoubleCl
     return parts.join(' · ');
   }, [facts]);
   return (
-    <button type="button" className={`report-card srv-card fx-tilt ${selected ? 'on' : ''} ${cut ? 'cut' : ''}`} style={{ '--i': Math.min(index, 12) }}
+    <button type="button" className={`report-card srv-card ${selected ? 'on' : ''} ${cut ? 'cut' : ''}`} style={{ '--i': Math.min(index, 12) }}
       onClick={onClick} onDoubleClick={onDoubleClick} onContextMenu={onContextMenu}>
       <span className="srv-card-top">
         <span className={`srv-mark tint-${tintOf(r.id)}`} aria-hidden="true">{initials(r.title)}</span>
@@ -137,7 +196,7 @@ export function ReportCard({ r, facts, index, selected, cut, onClick, onDoubleCl
 
 export function DashboardCard({ d, index, cut, onClick, onContextMenu }) {
   return (
-    <button type="button" className={`report-card dashboard-card srv-card fx-tilt ${cut ? 'cut' : ''}`} style={{ '--i': Math.min(index, 12) }} onClick={onClick} onContextMenu={onContextMenu}>
+    <button type="button" className={`report-card dashboard-card srv-card ${cut ? 'cut' : ''}`} style={{ '--i': Math.min(index, 12) }} onClick={onClick} onContextMenu={onContextMenu}>
       <span className="srv-card-top">
         <span className="srv-mark tint-v" aria-hidden="true">📊</span>
         <span className="srv-card-name"><strong>{d.name}</strong><small>{!d.folder || d.folder === 'General' ? 'Top level' : d.folder}</small></span>

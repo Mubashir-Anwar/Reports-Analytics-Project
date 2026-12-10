@@ -22,6 +22,7 @@ event flows again (no loops); automations still hear about them.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import secrets
@@ -329,10 +330,53 @@ def next_time(flow: dict[str, Any], after: datetime | None = None) -> datetime |
 
 
 # ----------------------------------------------------------------------------------------------- starting
-def start(flow: dict[str, Any], trigger_type: str, trigger_data: dict[str, Any], info: str = "") -> str | None:
-    """Queue a run of the flow. Returns its run id, or None when too many flows are waiting."""
+MAX_OF_ONE_FLOW = 12                 # running or waiting at once: one busy flow never fills the whole queue
+_waiting: dict[str, int] = {}
+
+
+def over_limit(flow: dict[str, Any], trigger_type: str) -> int:
+    """0 when the flow may start, else the seconds to wait: runs per minute asked for by others (Admin → Limits)."""
+    if trigger_type not in ("webhook", "event"):
+        return 0
+    from backend.app import limits  # noqa: PLC0415
+    from backend.app.security import rate_store  # noqa: PLC0415
+    return rate_store.hit(f"flow:{flow['id']}"[:64], int(limits.value("REPORTING_FLOW_PER_MINUTE")))
+
+
+def repeated_run(flow: dict[str, Any], caller: str, message_id: str) -> tuple[str, dict[str, Any] | None]:
+    """(run id for this message, the run it already started): the same message sent twice runs once."""
+    ent = _entities()
+    digest = hashlib.sha256(f"{flow['id']}|{caller}|{message_id}".encode()).hexdigest()
+    run_id = f"fr_{digest[:20]}"
+    return run_id, ent.get_entities().get(ent.FLOW_RUNS, run_id)
+
+
+def start(flow: dict[str, Any], trigger_type: str, trigger_data: dict[str, Any], info: str = "", run_id: str = "") -> str | None:
+    """Queue a run of the flow. Returns its run id, or None when too many flows (or runs of this one) are waiting."""
+    with _lock:
+        if _waiting.get(flow["id"], 0) >= MAX_OF_ONE_FLOW:
+            LOG.warning("Flow %s not started: %d of its runs are running or waiting", flow.get("name"), MAX_OF_ONE_FLOW)
+            return None
+        _waiting[flow["id"]] = _waiting.get(flow["id"], 0) + 1
+    try:
+        started = _start(flow, trigger_type, trigger_data, info, run_id or f"fr_{secrets.token_hex(10)}")
+    except BaseException:
+        _done(flow["id"])
+        raise
+    if started is None:
+        _done(flow["id"])
+    return started
+
+
+def _done(flow_id: str) -> None:
+    with _lock:
+        _waiting[flow_id] = max(0, _waiting.get(flow_id, 0) - 1)
+        if not _waiting[flow_id]:
+            _waiting.pop(flow_id)
+
+
+def _start(flow: dict[str, Any], trigger_type: str, trigger_data: dict[str, Any], info: str, run_id: str) -> str | None:
     from backend.app.db import model  # noqa: PLC0415
-    run_id = f"fr_{secrets.token_hex(10)}"
     ent = _entities()
     db = ent.get_entities()
     db.put(ent.FLOW_RUNS, {
@@ -359,6 +403,9 @@ def on_event(event: str, data: dict[str, Any]) -> int:
     for flow in _active():
         trigger = flow.get("trigger") or {}
         if trigger.get("type") == "event" and event in (trigger.get("events") or []) and automations._in_folders(trigger, data):
+            if over_limit(flow, "event"):
+                LOG.warning("Flow %s not started for %s: more than its runs per minute (Admin → Limits)", flow.get("name"), event)
+                continue
             if start(flow, "event", {"event": event, "data": dict(data)}, event):
                 started += 1
     return started
@@ -406,6 +453,7 @@ def _run_safely(flow: dict[str, Any], run_id: str, trigger_type: str, trigger_da
             LOG.exception("Flow run %s could not be marked failed", run_id)
     finally:
         _local.flow = None
+        _done(flow["id"])
 
 
 def execute(flow: dict[str, Any], run_id: str, trigger_type: str, trigger_data: dict[str, Any]) -> dict[str, Any]:

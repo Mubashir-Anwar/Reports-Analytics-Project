@@ -1,39 +1,34 @@
 /* The Report Server's new look (light and bright, Gen Z): pill view tabs, big heading, soft cards that rise in,
    report cards with a status tag and a bar chart of their last runs, a "Running now" strip. Scoped to .srv-new. */
-@keyframes srv-up { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+@keyframes srv-up { from { } }
 @keyframes srv-rise { from { transform: scaleY(0); } to { transform: scaleY(1); } }
 @keyframes srv-ping { 0% { transform: scale(1); opacity: .6; } 100% { transform: scale(2.6); opacity: 0; } }
 @keyframes srv-slide { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
-@keyframes srv-in-right { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
+@keyframes srv-in-right { from { } }
 
 body:has(.srv-new) { background: var(--bg); }
-.srv-new { animation: srv-up .45s var(--ease) both; }
+
 
 /* heading */
-.srv-new .page-head { align-items: center; padding: 22px 24px; margin-bottom: 14px; border-radius: var(--radius-lg); background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); position: relative; overflow: hidden; }
-.srv-new .page-head::after { content: ""; position: absolute; right: 0; top: 0; width: 112px; height: 112px; pointer-events: none;
-  background: var(--accent); opacity: .16; border-radius: 0; clip-path: polygon(0 0, 100% 0, 100% 100%, 75% 100%, 75% 75%, 50% 75%, 50% 50%, 25% 50%, 25% 25%, 0 25%); }
+.srv-new .page-head { align-items: center; padding: 14px 20px; margin-bottom: 14px; border-radius: var(--radius-lg); background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); position: relative; overflow: hidden; }
 .srv-new .page-head > * { position: relative; z-index: 1; }
 .srv-new .page-head .eyebrow { display: inline-block; padding: 3px 10px; border-radius: var(--radius-pill); background: var(--tint-b); color: var(--tint-b-tx); font-weight: 800; letter-spacing: .06em; }
-.srv-new .page-head h1 { font-family: var(--font-head); font-size: 32px; letter-spacing: -.02em; margin: 8px 0 4px; }
+.srv-new .page-head h1 { font-family: var(--font-head); font-size: 26px; letter-spacing: -.02em; margin: 4px 0 2px; }
 .srv-new .page-head p.muted { max-width: 68ch; }
 
 /* view tabs as pills */
 .srv-new .view-switch { gap: 4px; padding: 4px; border: 0; border-radius: var(--radius-pill); background: var(--soft); }
 .srv-new .view-switch button { border-radius: var(--radius-pill); padding: 8px 16px; font-size: 13px; font-weight: 700; background: transparent; color: var(--muted);
   transition: background .2s, color .2s, transform .25s var(--spring); }
-.srv-new .view-switch button:hover { color: var(--text); transform: translateY(-1px); }
+.srv-new .view-switch button:hover { color: var(--text); }
 .srv-new .view-switch button.on { background: var(--panel); color: var(--accent); box-shadow: var(--shadow-sm); }
 .srv-new .btn { border-radius: var(--radius); transition: transform .25s var(--spring), background .15s, border-color .15s; }
-.srv-new .btn:hover:not(:disabled) { transform: translateY(-2px); }
 .srv-new .btn.primary { box-shadow: 0 8px 20px color-mix(in srgb, var(--accent) 30%, transparent); }
 
 /* columns: soft cards that rise in one after another */
 .srv-new .card { border-radius: var(--radius-lg); border-color: var(--line); box-shadow: var(--shadow-sm); }
-.srv-new .server-grid > * { animation: srv-up .5s var(--ease) both; }
-.srv-new .server-grid > :nth-child(2) { animation-delay: .06s; }
-.srv-new .server-grid > :nth-child(3) { animation-delay: .12s; }
-.srv-new .server-grid > .resource:not(.choose-hint) { animation: srv-in-right .35s var(--ease) both; }
+
+
 .srv-new .card-head h2 { font-family: var(--font-head); letter-spacing: -.01em; }
 .srv-new input[type="search"] { border-radius: var(--radius-pill); padding-left: 14px; }
 
@@ -42,7 +37,7 @@ body:has(.srv-new) { background: var(--bg); }
 .srv-chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 8px 6px 12px; border: 1px solid var(--line); border-radius: var(--radius-pill); background: var(--panel); color: var(--text);
   font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; transition: background .2s, color .2s, transform .25s var(--spring), border-color .2s; }
 .srv-chip small { min-width: 20px; padding: 1px 6px; border-radius: var(--radius-pill); background: var(--soft); color: var(--muted); font-size: 11px; text-align: center; }
-.srv-chip:hover { transform: translateY(-2px); border-color: var(--line-strong); }
+.srv-chip:hover { border-color: var(--line-strong); }
 .srv-chip.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .srv-chip.on small { background: rgb(255 255 255 / .25); color: inherit; }
 .srv-chip.bad:not(.on) small { background: var(--tint-c); color: var(--tint-c-tx); }
@@ -54,7 +49,7 @@ body:has(.srv-new) { background: var(--bg); }
 .srv-new .report-card.srv-card { gap: 10px; padding: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); color: var(--text);
   animation: srv-up .5s var(--ease) both; animation-delay: calc(var(--i, 0) * 45ms + .1s);
   transition: transform .35s var(--spring), box-shadow .25s, border-color .2s, background .2s; }
-.srv-new .report-card.srv-card:hover { transform: translateY(-5px) rotate(-.5deg); box-shadow: 0 18px 40px color-mix(in srgb, var(--accent) 16%, transparent); border-color: var(--accent); background: var(--panel); }
+.srv-new .report-card.srv-card:hover { box-shadow: 0 18px 40px color-mix(in srgb, var(--accent) 16%, transparent); border-color: var(--accent); background: var(--panel); }
 .srv-new .report-card.srv-card.on { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 3px var(--accent-soft); }
 .srv-new .report-card.srv-card.cut { opacity: .5; border-style: dashed; }
 .srv-card-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
@@ -117,3 +112,39 @@ body:has(.srv-new) { background: var(--bg); }
 /* Large exports in slices (Overview of a report) */
 .slice-row { flex-wrap: wrap; gap: 6px; margin: 6px 0 4px; }
 .slice-row select { max-width: 220px; }
+
+/* the list: the search stays on top, the reports scroll in their own box, one line each */
+.srv-new .server-grid { grid-template-columns: var(--side-w, 230px) minmax(0, 1fr); }
+.srv-new .server-grid.has-selection { grid-template-columns: var(--side-w, 230px) minmax(0, 1fr) minmax(340px, 1.1fr); }
+.srv-new .server-grid > .resource { grid-column: auto !important; }
+.srv-new .srv-list { grid-column: auto !important; container: srv-list / inline-size; min-width: 0; }
+.srv-find { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.srv-find input { flex: 1 1 200px; min-width: 0; min-height: 40px; font-size: 14.5px; }
+.srv-find select { flex: none; width: auto; min-height: 40px; border-radius: var(--radius-pill); }
+.srv-look { flex: none; display: flex; border: 1px solid var(--line); border-radius: var(--radius-pill); overflow: hidden; }
+.srv-look button { width: 42px; min-height: 38px; border: 0; background: none; color: var(--muted); font-size: 16px; cursor: pointer; }
+.srv-look button.on { background: var(--accent-soft); color: var(--accent); }
+.srv-rows { display: grid !important; gap: 2px !important; }
+.srv-new .report-card.srv-row { display: grid; grid-template-columns: 34px minmax(0, 1fr) 130px 128px 104px; align-items: center; gap: 12px; min-height: 48px; padding: 5px 10px; border: 1px solid transparent; border-radius: 10px; background: none; color: var(--text); animation: none; }
+.srv-new .report-card.srv-row:hover { background: var(--soft); border-color: transparent; box-shadow: none; }
+.srv-new .report-card.srv-row.on { background: var(--accent-soft); border-color: var(--accent); }
+.srv-new .report-card.srv-row.cut { opacity: .5; border-style: dashed; border-color: var(--line-strong); }
+.srv-row .srv-mark { width: 34px; height: 34px; border-radius: 10px; font-size: 12.5px; }
+.srv-row-name { min-width: 0; display: grid; }
+.srv-row-name > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.srv-row-name strong { font-size: 14px; }
+.srv-row-name mark { padding: 0; border-radius: 3px; background: var(--warn-soft); color: inherit; }
+.srv-row-last { color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.srv-row .srv-tag { justify-self: start; }
+@container srv-list (max-width: 700px) { .srv-new .report-card.srv-row { grid-template-columns: 34px minmax(0, 1fr) 100px auto; } .srv-row-formats { display: none; } }
+@container srv-list (max-width: 470px) { .srv-new .report-card.srv-row { grid-template-columns: 34px minmax(0, 1fr) auto; gap: 9px; } .srv-row-last { display: none; }
+  .srv-new .srv-row .srv-tag { padding: 3px 7px; } }
+@container srv-list (max-width: 330px) { .srv-new .srv-row .srv-tag { padding: 4px; font-size: 0; } .srv-find select { display: none; } }
+@media (min-width: 1201px) {                        /* three columns: each one scrolls by itself, so search and the open report stay in view */
+  .srv-new .srv-scroll { max-height: max(320px, calc(100dvh - 290px)); overflow-y: auto; overscroll-behavior: auto; margin: 0 -8px; padding: 2px 8px; scrollbar-gutter: stable; }
+  .srv-new .server-grid > aside, .srv-new .server-grid > .srv-list, .srv-new .server-grid > .resource { position: sticky; top: 64px; }
+  .srv-new .server-grid > .resource { max-height: calc(100dvh - 84px); overflow-y: auto; }
+}
+@media (min-width: 761px) { .srv-list .fd-tiles { display: none; } }          /* the folders are in the tree on the left */
+@media (max-width: 1200px) { .srv-new .server-grid.has-selection { grid-template-columns: var(--side-w, 220px) minmax(0, 1fr); } .srv-new .server-grid > .resource { grid-column: 1 / -1 !important; order: -1; } }
+@media (max-width: 760px) { .srv-new .server-grid, .srv-new .server-grid.has-selection { grid-template-columns: minmax(0, 1fr); } .srv-find input { font-size: 16px; } }

@@ -3,9 +3,13 @@
 | File | What it is |
 |---|---|
 | `Reporting-Service.postman_collection.json` | 299 requests in 19 folders (incl. the public API, embedding, analytics and the Query workspace; only the system-database switch is left out, because it changes where the server keeps its data), in an order that runs end to end (create → use → clean up). Every request checks its status; IDs, the API key and links are passed on through environment variables. |
-| `Local.postman_environment.json` | The variables. Fill in `password` and `adminToken`; the rest has local defaults. |
+| `Local.postman_environment.json` | Your own machine. Fill in `password` and `adminToken`; the rest has local defaults. |
+| `Staging.postman_environment.json` | A test server: the same variables; change `baseUrl` and fill in the login. |
+| `Production.postman_environment.json` | The real server: the same variables. `stage` is `production` and `allowChanges` is `false`, so every request that changes something is skipped and only reads are sent. |
 
-Regenerate both after changing the API: `python tools/postman/build_collection.py`.
+Passwords, tokens and keys are always empty in these files: type them in Postman, under **Current value**.
+
+Regenerate them after changing the API: `python tools/postman/build_collection.py`.
 
 ## In Postman
 

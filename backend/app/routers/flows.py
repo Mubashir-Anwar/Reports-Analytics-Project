@@ -153,7 +153,8 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
 
     @app.post("/api/v1/flows/{flow_id}/trigger", status_code=202, tags=["Public API v1"])
     async def v1_flow_trigger(flow_id: str, request: Request) -> JSONResponse:
-        """Start a flow whose trigger is "webhook", with an API key that flow allows. The JSON body is {{trigger.body}}."""
+        """Start a flow whose trigger is "webhook", with an API key that flow allows. The JSON body is {{trigger.body}}.
+        An Idempotency-Key header (any text that is new for each message) makes a message sent twice run only once."""
         ctx.require_report_access(request, scope="flows")
         scope = getattr(request.state, "report_scope", None)
         if scope is None or scope[0] != "key":
@@ -175,8 +176,17 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
             raise HTTPException(status_code=422, detail="The body must be JSON") from None
         if not isinstance(body, dict):
             raise HTTPException(status_code=422, detail="The body must be a JSON object")
+        message_id = request.headers.get("Idempotency-Key", "").strip()[:200]
+        run_id = ""
+        if message_id:
+            run_id, earlier = flows.repeated_run(item, key["id"], message_id)
+            if earlier is not None:
+                return JSONResponse(status_code=202, content={"runId": run_id, "status": earlier.get("status"), "repeated": True})
+        wait = flows.over_limit(item, "webhook")
+        if wait:
+            raise HTTPException(status_code=429, detail=f"This flow is started too often; try again in {wait} s", headers={"Retry-After": str(wait)})
         run_id = flows.start(item, "webhook", {"key": key.get("name") or key["id"], "keyId": key["id"], "body": body},
-                             f"API key {key.get('name') or key['id']}")
+                             f"API key {key.get('name') or key['id']}", run_id)
         if run_id is None:
             raise HTTPException(status_code=429, detail="Too many flows are waiting; try again in a minute")
         return JSONResponse(status_code=202, content={"runId": run_id, "status": "running"})

@@ -9,6 +9,7 @@ const GROUP_LOOK = {
   reports: { icon: '📄', tint: 'b', hint: 'Protect the server when many people run reports at once.' },
   downloads: { icon: '📦', tint: 'g', hint: 'Files asked for with X-Deliver: later.' },
   analytics: { icon: '📊', tint: 'c', hint: 'Dataset imports and dashboard queries (DuckDB).' },
+  traffic: { icon: '🚦', tint: 'a', hint: 'Bots, wrong keys and bulk calls. Who is calling now: Admin → Traffic.' },
   api: { icon: '🔑', tint: 'v', hint: 'API keys and request sizes.' },
 };
 const SOURCE_LABEL = { admin: 'Set here', environment: 'From .env', default: 'Default' };

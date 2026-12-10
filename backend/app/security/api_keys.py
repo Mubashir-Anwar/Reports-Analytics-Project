@@ -24,6 +24,7 @@ import hmac
 import logging
 import re
 import secrets
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -251,10 +252,38 @@ def rate_limit(item: dict[str, Any]) -> int:
     return int(limits.value("REPORTING_API_RATE_PER_MINUTE"))
 
 
-def check_limits(item: dict[str, Any]) -> tuple[int, str]:
-    """(0, "") when the call may go ahead, else (seconds to wait, why): the per-minute rate limit (a sliding minute,
-    0 = off), then the daily quota (calls per UTC day, 0 = none)."""
+_bursts: dict[str, list[float]] = {}
+_bursts_lock = threading.Lock()
+
+
+def burst_limit(item: dict[str, Any]) -> int:
+    """Calls in one second (each server process); a key with a high limit per minute may send twice its share. 0 = off."""
+    from backend.app import limits  # noqa: PLC0415
+    most = int(limits.value("REPORTING_API_BURST_PER_SECOND"))
+    return max(most, rate_limit(item) // 30) if most else 0
+
+
+def _over_burst(item: dict[str, Any]) -> bool:
+    most = burst_limit(item)
+    if not most:
+        return False
+    now = time.monotonic()
+    with _bursts_lock:
+        times = [moment for moment in _bursts.get(item["id"], []) if now - moment < 1.0]
+        over = len(times) >= most
+        if not over:
+            times.append(now)
+        _bursts[item["id"]] = times
+    return over
+
+
+def check_limits(item: dict[str, Any], *, burst: bool = False) -> tuple[int, str]:
+    """(0, "") when the call may go ahead, else (seconds to wait, why): the calls of this second (burst=True: a call
+    with the key itself, not a visitor of an embedded page), the per-minute rate limit (a sliding minute, 0 = off),
+    then the daily quota (calls per UTC day, 0 = none)."""
     from backend.app.security import rate_store  # noqa: PLC0415
+    if burst and _over_burst(item):
+        return 1, f"Too many requests in one second for this API key (at most {burst_limit(item)}); send them more slowly"
     wait = rate_store.hit(item["id"], rate_limit(item))
     if wait:
         return wait, f"Too many requests for this API key; try again in {wait} s"

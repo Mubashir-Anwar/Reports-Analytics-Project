@@ -106,6 +106,7 @@ def require_report_access(ctx: SimpleNamespace, request: Request, report_file: s
         )
     report_token = request.headers.get("X-Report-Token", "")
     if secret and report_token and secrets.compare_digest(report_token, secret):
+        request.state.traffic_who = ("token", "report token")
         return "report-token"
     admin_token = os.getenv("REPORTING_ADMIN_TOKEN", "")
     admin_header = request.headers.get("X-Admin-Token", "")
@@ -118,10 +119,11 @@ def require_report_access(ctx: SimpleNamespace, request: Request, report_file: s
         if key is None:
             LOG.warning("Unknown, disabled or expired API key used for %s", request.url.path)
             raise HTTPException(status_code=401, detail="The API key is not valid, disabled, expired or not allowed from this address")
+        request.state.traffic_who = ("key", str(key.get("name") or key["id"]))   # for traffic.py, also when refused below
         refusal = api_keys.scope_refusal(key, scope)
         if refusal:
             raise key_refused(request, key, 403, refusal)
-        wait, why = api_keys.check_limits(key)
+        wait, why = api_keys.check_limits(key, burst=True)
         if wait:
             raise key_refused(request, key, 429, why, {"Retry-After": str(wait)})
         request.state.report_scope = ("key", key)
@@ -266,6 +268,8 @@ def current_session(ctx: SimpleNamespace, request: Request) -> dict[str, Any] | 
     if user is None or user.get("disabled") or is_expired(user) or int(user.get("sessionVersion", 0)) != int(body.get("v", -1)):
         return None
     rights, super_admin = user_rights(user), is_super_admin(user)
+    if hasattr(request, "state"):
+        request.state.session_user = user["username"]           # for traffic.py: this caller is signed in
     return {"username": user["username"], "role": derived_role(rights, super_admin), "rights": rights, "superAdmin": super_admin,
             "nonce": body.get("n"), "temporary": is_temporary(user), "expiresAt": (user.get("expiresAt") or "") if is_temporary(user) else ""}
 
