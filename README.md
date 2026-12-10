@@ -5,16 +5,17 @@
 ![Python](https://img.shields.io/badge/python-3.11%2B-3776ab)
 ![React](https://img.shields.io/badge/react-19-149eca)
 ![Databases](https://img.shields.io/badge/data%20sources-26%20kinds-16a34a)
+[![License](https://img.shields.io/badge/license-AGPL--3.0%20or%20commercial-4f46e5)](#license)
 
 **Analysis** connects to your databases and files, lets people **design reports** that look the same every time,
 **explore numbers on dashboards**, and **run, schedule and share** both, all in the browser, behind one sign-in and one
 set of rights. It only ever reads your data.
 
-![Home: the next step, quick actions, one card per part and the Style menu](docs/screenshots/11-styles.jpg)
+![Home: quick actions, one card per part, and what happened lately](docs/screenshots/home.jpg)
 
 **Contents:** [What it does](#what-it-does) · [Screenshots](#screenshots) · [Highlights](#highlights) ·
 [Quick start](#quick-start) · [Project layout](#project-layout) · [Documentation](#documentation) ·
-[Quality](#quality) · [Project status and tasks](#project-status-and-tasks) · [Contributing](#contributing)
+[Quality](#quality) · [Project status and tasks](#project-status-and-tasks) · [Contributing](#contributing) · [License](#license)
 
 ---
 
@@ -36,12 +37,18 @@ set of rights. It only ever reads your data.
 
 | | |
 |---|---|
-| ![A dashboard with its contents, header buttons and visuals](docs/screenshots/02-dashboard.jpg) | ![The Filters pane: every visual shows only the chosen cities](docs/screenshots/04-filters-pane.jpg) |
+| ![A dashboard over two databases](docs/screenshots/analytics-dashboard.jpg) | ![The Filters pane: every visual shows only the chosen cities](docs/screenshots/analytics-filters.jpg) |
 | **Analytics:** a dashboard over SQL and MongoDB data | **Filters pane:** lists, ranges and text filters on any column |
-| ![Designer: the ribbon, panels and layout gallery](docs/screenshots/08-designer-design.jpg) | ![Query: data sources, SQL and rows with the Query helper](docs/screenshots/06-query.jpg) |
-| **Designer:** bands, fields and a gallery of layouts | **Query:** read-only SQL or MongoDB pipelines |
-| ![Report Server: folders, reports and runs](docs/screenshots/09-server.jpg) | ![Admin: the control room](docs/screenshots/10-admin.jpg) |
-| **Server:** run, schedule and share | **Admin:** people, keys, data sources, AI and audit |
+| ![Designer: an invoice on the page, with the ribbon and the panels](docs/screenshots/designer-invoice.jpg) | ![Designer: the gallery of ready-made layouts](docs/screenshots/designer-gallery.jpg) |
+| **Designer:** bands, fields and a ribbon | **Layouts:** invoices, letters, certificates and more |
+| ![Query: SQL on top, the rows and the Query helper below](docs/screenshots/query.jpg) | ![The model: datasets from several databases and how they relate](docs/screenshots/analytics-model.jpg) |
+| **Query:** look inside a database, read-only | **Model:** relate data from different databases |
+| ![Report Server: folders, reports and dashboards](docs/screenshots/server-repo.jpg) | ![A new schedule for a report](docs/screenshots/server-schedules.jpg) |
+| **Server:** run and share | **Schedules:** every morning, by e-mail or to a server |
+| ![Admin: the control room](docs/screenshots/admin-overview.jpg) | ![Admin: who is calling the server](docs/screenshots/admin-traffic.jpg) |
+| **Admin:** people, keys, data sources and health | **Traffic:** who is calling, how often, and who is blocked |
+
+Every screen, explained: [docs/COMPLETE_GUIDE.md](docs/COMPLETE_GUIDE.md). The pictures show made-up data on a test server.
 
 Short demonstration videos of every part are made with `tools/demo_video.py` (see [Demonstration videos](#demonstration-videos)).
 
@@ -61,9 +68,11 @@ Short demonstration videos of every part are made with `tools/demo_video.py` (se
   [Analytics benchmark](docs/ANALYTICS_BENCHMARK.md).
 - **Know how old the data is:** "Data as of 2 hours ago" under each dashboard, and an *out of date* warning when a
   refresh failed or was missed.
-- **Your own look:** PixelFX, Studio or Bold, day or night, chosen per person.
+- **Your own look:** Unikrew, PixelFX, Studio or Bold, day or night, chosen per person.
 - **Scales out:** web and worker instances share one PostgreSQL system database; rate limits, sessions and the job
-  queue are shared. Docker compose with nginx (HTTPS) or a Cloudflare tunnel.
+  queue are shared. Docker compose with nginx (HTTPS) or a Cloudflare tunnel, or [Kubernetes](docs/KUBERNETES.md).
+- **Holds up under load:** a traffic guard refuses floods before any work is done, and heavy work waits or is turned away
+  before memory runs out.
 - **Safe by default:** Python scripts run apart with no network and hard limits, a secret scan runs on every change,
   and API keys have their own limits, expiry and audit.
 
@@ -76,6 +85,10 @@ python deploy/make_env.py                                                      #
 docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
 docker compose -f deploy/docker-compose.yml exec worker python -m backend.app.setup   # prints the first sign-in
 ```
+
+A published release needs no build: put `ANALYSIS_IMAGE=ghcr.io/mubashir-anwar/analysis:<version>` in `deploy/.env`, then
+`docker compose … pull` and `up -d --no-build`. On Kubernetes: `kubectl apply -k deploy/kubernetes`, after the few
+steps in [docs/KUBERNETES.md](docs/KUBERNETES.md).
 
 ### For development
 
@@ -119,8 +132,8 @@ frontend/src/       Designer (top level), server/, admin/, analytics/, query/, p
 ui/                 Served as is: app/ (built React pages), the /ui runner, embed/ (embed SDK), brand/
 tests/              pytest suite (unit and integration); frontend/tests/browser/ holds the browser tests
 postman/            Collection and environment for every endpoint
-tools/              docs_to_pdf, analytics_benchmark, demo_video, load and security tests, secret_scan, Postman builder
-deploy/             docker-compose (PostgreSQL, web and worker instances, nginx HTTPS), Cloudflare tunnel variant
+tools/              docs_to_pdf, analytics_benchmark, demo_video, load and security tests, secret_scan, licence list, Postman builder
+deploy/             docker-compose (PostgreSQL, web and worker instances, nginx HTTPS), Cloudflare tunnel variant, Kubernetes
 docs/               Guides, settings, PDFs and screenshots
 Dockerfile          Multi-stage image (frontend build, then the Python service; no data inside)
 data/               Runtime data (local only: never in git or the image)
@@ -131,9 +144,12 @@ data/               Runtime data (local only: never in git or the image)
 | Document | For |
 |---|---|
 | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | Everyone: what each part does, where and why, with step-by-step tasks |
+| [docs/COMPLETE_GUIDE.md](docs/COMPLETE_GUIDE.md) | Everyone: every screen with a picture, and the features that are easy to miss |
 | [docs/TECHNICAL_GUIDE.md](docs/TECHNICAL_GUIDE.md) | Developers: each part defined (code, API, storage, rights) |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Backend and frontend teams: the layers and how the parts work together |
 | [DEPLOYMENT.md](DEPLOYMENT.md) | Operations: settings, security, storage, several instances, API keys, embedding |
+| [docs/KUBERNETES.md](docs/KUBERNETES.md) | Operations: the same stack on Kubernetes |
+| [docs/CI_CD.md](docs/CI_CD.md) | Maintainers: the checks on every change, and how to publish a release |
 | [docs/SETTINGS.md](docs/SETTINGS.md) | Every setting and its default |
 | [docs/AI_AND_DATA_ACCESS.md](docs/AI_AND_DATA_ACCESS.md) | Administrators: who the assistant reads for, what goes to the model, the audit chain |
 | [docs/ASK_AI_AND_MCP.md](docs/ASK_AI_AND_MCP.md) | The assistant on a local model, with rights, and MCP both ways |
@@ -158,9 +174,11 @@ python tools/demo_video.py demo-frames docs/videos
 
 ## Quality
 
-- **CI on every push and pull request:** lint (`ruff`), the unit tests, the integration tests against real database
-  servers, the browser tests and a secret scan. See the badge above.
-- **897 unit tests**, over 1,000 with the databases switched on, and 48 browser tests in a real browser.
+- **CI on every push and pull request:** lint (`ruff`), a secret scan, the unit tests, the integration tests against real
+  database servers, the browser tests, the Docker image, and the Kubernetes files started on a real cluster. See the
+  badge above and [docs/CI_CD.md](docs/CI_CD.md).
+- **A release publishes itself:** a version tag runs everything again, and only then puts the Docker image on ghcr.io.
+- **About 1,300 backend tests** with the databases switched on, and 48 browser tests in a real browser.
 - Every test has its own time limit and the slowest are listed on each run: [docs/TESTING.md](docs/TESTING.md).
 
 ```bash
@@ -181,3 +199,15 @@ AI audit chain. Work is tracked on the GitHub **Project board**; the task list a
 
 Issues and pull requests are welcome: read [CONTRIBUTING.md](CONTRIBUTING.md) first. Found a security problem? Do
 not open a public issue: see [SECURITY.md](SECURITY.md).
+
+## License
+
+Analysis is offered under two licenses; choose the one that fits.
+
+- **[GNU AGPL-3.0](LICENSE):** free. Use and change it inside your organisation; if people outside use your changed version
+  over a network, offer them its source.
+- **[Commercial license](COMMERCIAL_LICENSE.md):** to embed it in a closed product or sell it as a service, or for support
+  and a warranty.
+
+The packages it is built with, and their licenses: [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+Copyright (C) 2026 Mubashir Anwar.

@@ -1,7 +1,9 @@
 [project]
 name = "analysis"
 version = "0.3.0"
-description = "Analysis: Jaspersoft-style report designer and report server with Power BI-style analytics (FastAPI + React)"
+description = "Analysis: design, run and share reports and dashboards in the browser (FastAPI + React)"
+license = "AGPL-3.0-only"
+license-files = ["LICENSE", "COMMERCIAL_LICENSE.md", "THIRD_PARTY_LICENSES.md"]
 requires-python = ">=3.11"
 
 [tool.ruff]

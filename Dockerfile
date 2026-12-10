@@ -28,6 +28,13 @@ RUN pip install --no-cache-dir -r requirements.txt -c constraints.txt && pip che
 # ---- 4) the service
 FROM python:3.12-slim-bookworm
 
+ARG REVISION=""
+LABEL org.opencontainers.image.title="Analysis" \
+      org.opencontainers.image.description="Reports and dashboards in the browser, behind one sign-in" \
+      org.opencontainers.image.source="https://github.com/Mubashir-Anwar/Reports-Analytics-Project" \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
+      org.opencontainers.image.revision="$REVISION"
+
 ENV PATH=/opt/venv/bin:$PATH \
     HOME=/tmp \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -48,6 +55,8 @@ COPY ui/brand ./ui/brand
 COPY --from=frontend /src/ui/app ./ui/app
 # Admin → Tools offers the Postman collection for this server
 COPY postman ./postman
+# the licences travel with the program
+COPY LICENSE COMMERCIAL_LICENSE.md THIRD_PARTY_LICENSES.md ./
 
 # API docs (/docs, /openapi.json) are off in the image; add "docs" to REPORTING_ENABLED_AREAS to show them.
 # Nothing from data/ is baked in: reports, adapters, users, secrets and analytics datasets live on the /data volume.

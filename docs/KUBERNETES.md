@@ -26,16 +26,30 @@ code changes between Docker and Kubernetes.
 - The **metrics server** for the web autoscaler (most managed clusters have it).
 - A container **registry** the cluster can pull from.
 
-## 1. Build and push the image
+## 1. The image
+
+Each release publishes the image on `ghcr.io/mubashir-anwar/analysis` (docs/CI_CD.md), and `kustomization.yaml` already
+names it with the version of this copy of the code:
+
+```yaml
+images:
+  - name: analysis
+    newName: ghcr.io/mubashir-anwar/analysis
+    newTag: "0.3.0"
+```
+
+Before the first release there is nothing there yet, and a package on ghcr.io starts private: make it public on its page
+(Package settings → Change visibility), or give the cluster a pull secret.
+
+**Your own registry** instead (a changed version, or a cluster with no way out):
 
 ```bash
 docker build -t registry.example.com/analysis:0.3.0 .
 docker push registry.example.com/analysis:0.3.0
 ```
 
-Then set it in `deploy/kubernetes/kustomization.yaml` under `images:` (`newName: registry.example.com/analysis`,
-`newTag: "0.3.0"`). A private registry also needs an `imagePullSecrets` entry on the pods (or on the namespace's
-default service account).
+Then set `newName: registry.example.com/analysis` in `kustomization.yaml`. A private registry also needs an
+`imagePullSecrets` entry on the pods (or on the namespace's default service account).
 
 ## 2. Storage
 
@@ -104,8 +118,9 @@ start. Open your address, sign in with the setup admin the last command printed,
 - Only web and worker pods may reach the system database; only web pods may reach the worker. People reach only the
   web pods, and only through the ingress controller (namespace `ingress-nginx`; another one: change the label in
   `network-policies.yaml`).
-- `tests/test_kubernetes_manifests.py` checks these rules on every change, and CI renders the manifests with
-  `kubectl kustomize`.
+- `tests/test_kubernetes_manifests.py` checks these rules on every change, and CI starts the whole stack on a real
+  (one-machine) cluster, waits until every part is ready, and checks that the Python runner cannot reach the database.
+  `deploy/kubernetes-ci/` holds the small sizes it uses; it is not for real use.
 
 ## Scaling
 
@@ -151,7 +166,7 @@ docs/ARCHITECTURE_LOAD_AND_TOKENS.md.
 
 ## Upgrades
 
-1. Build and push the new image with a new tag, and set it in `kustomization.yaml`.
+1. Set the new version in `kustomization.yaml` (`newTag`), or take the new release's files.
 2. `kubectl apply -k deploy/kubernetes`.
 3. The worker is replaced first-stop-then-start (`Recreate`): the new one writes a backup of the system database to
    the `backups` folder, then updates the tables. The web pods roll one at a time and never drop below the current

@@ -5,14 +5,21 @@ on:
     branches: [main]
   pull_request:
   workflow_call:          # release.yml runs every check below before a release
+  workflow_dispatch:      # by hand: Actions → CI → Run workflow
 
 permissions:
   contents: read
+
+# A new push to a pull request stops the checks of the push before it. Runs on main and of a release always finish.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   backend:
     name: Backend (lint + tests)
     runs-on: ubuntu-latest
+    timeout-minutes: 55     # takes about 10; every job has a limit, so a stuck one never runs on for 6 hours
     services:
       postgres:  # real PostgreSQL for tests/test_sql_reports.py (read-only, time limit, parameters)
         image: postgres:16
@@ -87,6 +94,7 @@ jobs:
   system-db:
     name: System database on SQL Server and Oracle
     runs-on: ubuntu-latest
+    timeout-minutes: 35     # takes about 4
     services:
       sqlserver:
         image: mcr.microsoft.com/mssql/server:2022-latest
@@ -140,6 +148,7 @@ jobs:
   frontend:
     name: Frontend build
     runs-on: ubuntu-latest
+    timeout-minutes: 10     # takes under 1
     defaults:
       run:
         working-directory: frontend
@@ -156,6 +165,7 @@ jobs:
   browser:
     name: Frontend behaviour (browser tests)
     runs-on: ubuntu-latest
+    timeout-minutes: 15     # takes about 2
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -191,14 +201,15 @@ jobs:
   docker:
     name: Docker image
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     needs: [backend, frontend, system-db, browser]
     steps:
       - uses: actions/checkout@v5
-      - name: Build the image (not pushed)
-        run: docker build -t mongo-reporting:ci .
+      - name: Build the image (not pushed; release.yml publishes it)
+        run: docker build --build-arg REVISION="$GITHUB_SHA" -t analysis:ci .
       - name: Start it and wait for an HTTP answer
         run: |
-          docker run -d --name svc -p 8000:8000 -e REPORTING_ADMIN_TOKEN=ci-admin-token-0123456789-abcdef mongo-reporting:ci
+          docker run -d --name svc -p 8000:8000 -e REPORTING_ADMIN_TOKEN=ci-admin-token-0123456789-abcdef analysis:ci
           for i in $(seq 1 30); do
             code=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8000/health || true)
             if [ "$code" != "000" ]; then echo "health answered $code"; break; fi
@@ -206,15 +217,62 @@ jobs:
           done
           docker logs svc | tail -20
           test "$code" != "000"
-      - name: Packages, fonts and folders inside the image
+      - name: Packages, fonts, folders and licences inside the image
         run: |
           docker exec svc python -m backend.app.setup --check
           docker exec svc python -c "from backend.app.fonts import right_to_left_family as f; assert f(), 'no font with Urdu letters'"
           docker exec svc sh -c 'touch /data/analytics/x /data/exports/x && rm /data/analytics/x /data/exports/x'
-      - name: Compose file
-        run: python3 deploy/make_env.py && docker compose -f deploy/docker-compose.yml --env-file deploy/.env config --quiet
-      - name: Kubernetes manifests render (kubectl kustomize; tests/test_kubernetes_manifests.py checks the rules)
+          docker exec svc sh -c 'test -s /app/LICENSE && test -s /app/COMMERCIAL_LICENSE.md && test -s /app/THIRD_PARTY_LICENSES.md'
+          test "$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.licenses"}}' analysis:ci)" = "AGPL-3.0-only"
+      - name: Compose files
+        run: |
+          python3 deploy/make_env.py
+          docker compose -f deploy/docker-compose.yml --env-file deploy/.env config --quiet
+          ANALYSIS_IMAGE=registry.example.com/analysis:0.0.0 docker compose -f deploy/docker-compose.yml --env-file deploy/.env config --images | grep -q '^registry.example.com/analysis:0.0.0$'
+
+  kubernetes:
+    name: Kubernetes (started on a real cluster)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [backend, frontend, system-db, browser]
+    steps:
+      - uses: actions/checkout@v5
+      - name: The manifests render (tests/test_kubernetes_manifests.py checks the rules)
         run: |
           kubectl kustomize deploy/kubernetes > /tmp/analysis-k8s.yaml
           grep -c "^kind:" /tmp/analysis-k8s.yaml
           ! grep -n "namespace: default" /tmp/analysis-k8s.yaml
+      - name: A cluster on this machine, and the image in it
+        run: |
+          docker build -t analysis:ci .
+          kind create cluster --wait 180s
+          kind load docker-image analysis:ci
+      - name: Install Analysis (deploy/kubernetes with the small sizes of deploy/kubernetes-ci)
+        run: |
+          python3 deploy/make_env.py --file deploy/kubernetes/secrets.env > /dev/null
+          kubectl apply -f deploy/kubernetes/namespace.yaml
+          kubectl -n analysis create secret generic analysis-secrets --from-env-file=deploy/kubernetes/secrets.env
+          kubectl apply -k deploy/kubernetes-ci
+      - name: Every part starts
+        run: |
+          kubectl -n analysis rollout status statefulset/analysis-db --timeout=300s
+          kubectl -n analysis rollout status deploy/analysis-worker --timeout=420s
+          kubectl -n analysis rollout status deploy/analysis-web --timeout=420s
+          kubectl -n analysis rollout status deploy/analysis-python-runner --timeout=180s
+      - name: It answers, and the network rules hold
+        run: |
+          kubectl -n analysis exec deploy/analysis-worker -- python -m backend.app.setup > /dev/null    # prints a password: not into the log
+          kubectl -n analysis exec deploy/analysis-web -c web -- python -c "import urllib.request as u; assert u.urlopen('http://127.0.0.1:8000/ready', timeout=10).status == 200"
+          reach='import socket; socket.create_connection(("analysis-db", 5432), 5); print("reached")'
+          kubectl -n analysis exec deploy/analysis-web -c web -- python -c "$reach"                     # the service reaches its database
+          if kubectl -n analysis exec deploy/analysis-python-runner -- python -c "$reach" 2> /dev/null; then
+            echo "::error::the Python runner reached the system database: its network policy does not hold"; exit 1
+          fi
+      - name: What went wrong
+        if: failure()
+        run: |
+          kubectl -n analysis get pods,pvc -o wide || true
+          kubectl -n analysis get events --sort-by=.lastTimestamp | tail -40 || true
+          for part in statefulset/analysis-db deploy/analysis-worker deploy/analysis-web deploy/analysis-python-runner; do
+            echo "--- $part"; kubectl -n analysis logs "$part" --all-containers --tail=40 || true
+          done

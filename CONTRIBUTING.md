@@ -38,13 +38,20 @@ cd frontend && npm run test:browser
 python tools/secret_scan.py --staged
 ```
 
-CI runs the same checks, plus the integration tests and the Docker image, on every pull request.
+CI runs the same checks, plus the integration tests, the Docker image and Kubernetes, on every pull request:
+[docs/CI_CD.md](docs/CI_CD.md). When a screen changes, take its picture again (`cd frontend && node tests/browser/screenshots.mjs
+../docs/screenshots <name>`); when a package changes, run `python tools/third_party_licenses.py`.
 
 ## Pull requests
 
 - One topic per pull request, with a title that says what changes.
 - Fill in the template: what and why, how it was tested, screenshots for anything visible.
 - A pull request is merged when CI is green and it has been reviewed.
+
+## The licence of your contribution
+
+Analysis is offered under the [AGPL-3.0](LICENSE) and under a [commercial license](COMMERCIAL_LICENSE.md). By opening a
+pull request you say that the work is yours to give, and that the maintainer may release it under both.
 
 ## Writing the docs
 

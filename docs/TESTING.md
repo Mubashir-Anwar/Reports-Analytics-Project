@@ -1,6 +1,6 @@
 # Running the tests
 
-The backend has about 1,100 tests in `tests/`, in two groups:
+The backend has about 1,400 tests in `tests/`, in two groups:
 
 | Group | What it needs | How long (a laptop) | Run it with |
 |---|---|---|---|

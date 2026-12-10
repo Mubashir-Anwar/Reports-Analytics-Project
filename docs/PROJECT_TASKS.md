@@ -34,10 +34,10 @@ The work on Analysis is tracked on a GitHub **Project** board with four columns:
 
 | Task | Description | Area | Priority |
 |---|---|---|---|
-| Release 0.4.0 | Tag a release with notes from the merged pull requests (the version is still 0.3.0). `release.yml` runs the checks only: it builds and publishes no Docker image, so that step has to be added. | Deploy | Low |
+| First published release | Push a version tag (docs/CI_CD.md): the checks run, the Docker image goes to ghcr.io and a GitHub release is made. Then make the package public on its page. | Deploy | Medium |
 | Watch the recovery browser test | `recovery.test.mjs` timed out once on a busy machine. All its waits already follow the page (`waitFor`, `waitForText`, at most 15 s) and it has passed in every full run since. Close this when it stays so. | Tests | Low |
 | Labels for issues | Add `bug`, `enhancement`, `testing`, `docs`, `security`, `good first issue` in **Issues → Labels** (the templates already use the first three). | Docs | Low |
-| Screenshots in Studio and Bold | The README shows PixelFX; add a picture of each other style. | Docs | Low |
+| Screenshots in the other styles | The pictures show Unikrew, the default; add one of PixelFX, Studio and Bold. | Docs | Low |
 
 ### Waiting for a look on GitHub
 

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import os
 import re
 import threading
 import time
@@ -16,6 +17,7 @@ from backend.app.constants import BRAND_NAME, BRAND_TAGLINE
 from backend.app.storage.store import get_store
 
 KEY = "settings/branding.json"
+SOURCE_URL = "https://github.com/Mubashir-Anwar/Reports-Analytics-Project"
 NAME_RE = re.compile(r"^[\w &.\-'()+]{2,40}$")
 _CACHE: dict[str, Any] = {"at": 0.0, "value": None}
 _LOCK = threading.Lock()
@@ -32,8 +34,16 @@ def _saved() -> dict[str, Any]:
         return {}
 
 
+def source_url() -> str:
+    """Where the "Source code" link of every page goes (AGPL-3.0, section 13): REPORTING_SOURCE_URL (https), "" = no link."""
+    own = os.getenv("REPORTING_SOURCE_URL", "").strip()
+    if own.lower() == "off":
+        return ""
+    return own if own.startswith("https://") else SOURCE_URL
+
+
 def branding() -> dict[str, str]:
-    """{"name", "tagline", "logo"}: the saved choice, else the defaults (read again at most every 30 seconds).
+    """{"name", "tagline", "logo", "source"}: the saved choice, else the defaults (read again at most every 30 seconds).
     logo is the address of the own logo (with a version, so browsers fetch a new one at once), or "" for the built-in one."""
     with _LOCK:
         if _CACHE["value"] is not None and time.monotonic() - _CACHE["at"] < TTL_SECONDS:
@@ -41,7 +51,7 @@ def branding() -> dict[str, str]:
     saved = _saved()
     logo = saved.get("logo") or {}
     value = {"name": str(saved.get("name") or BRAND_NAME), "tagline": str(saved.get("tagline") or BRAND_TAGLINE),
-             "logo": f"/brand/logo?v={logo['version']}" if logo.get("version") else ""}
+             "logo": f"/brand/logo?v={logo['version']}" if logo.get("version") else "", "source": source_url()}
     with _LOCK:
         _CACHE.update(at=time.monotonic(), value=value)
     return dict(value)

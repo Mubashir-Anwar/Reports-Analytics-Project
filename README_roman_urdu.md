@@ -2,11 +2,13 @@
 
 **Analysis** browser mein reports banane, chalane aur dashboards dekhne ka product hai: band wala report designer, report server,
 aur apne dashboards khud banane wali Analytics. Product ka naam default "Analysis" hai; super admin **Admin →
-Branding** mein naam aur logo badal sakta hai.
+Name & look** mein naam aur logo badal sakta hai.
 
 Backend: Python (FastAPI), `backend/app/`. Frontend: React (Vite), `frontend/` (build `ui/app/` mein jata hai). Har
 hissa kya karta hai aur kyun: [ARCHITECTURE.md](ARCHITECTURE.md). Server par lagana: [DEPLOYMENT.md](DEPLOYMENT.md).
-Khud test karna: [TESTING.md](TESTING.md). English mein mukhtasar: [README.md](README.md).
+Khud test karna: [TESTING.md](TESTING.md). English mein mukhtasar: [README.md](README.md). Har screen tasveer ke saath:
+[docs/COMPLETE_GUIDE.md](docs/COMPLETE_GUIDE.md). Release aur checks: [docs/CI_CD.md](docs/CI_CD.md). Licence: [AGPL-3.0](LICENSE) ya
+[commercial](COMMERCIAL_LICENSE.md).
 
 ## Hisse (har user ko sirf woh hissa nazar aata hai jis ka right ho)
 

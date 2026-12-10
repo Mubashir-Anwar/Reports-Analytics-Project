@@ -1,0 +1,39 @@
+name: Dependency check
+
+# Known security problems in the packages the product ships, every Monday and whenever the package lists change.
+# On its own, not part of CI: a problem published today must not block a pull request that has nothing to do with it.
+on:
+  schedule:
+    - cron: "0 5 * * 1"
+  push:
+    branches: [main]
+    paths: [requirements.txt, constraints.txt, frontend/package-lock.json, .github/workflows/dependencies.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Python packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install pip-audit
+      - run: pip-audit --disable-pip --no-deps -r constraints.txt
+
+  web:
+    name: Web packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - run: npm audit --audit-level=high
+        working-directory: frontend

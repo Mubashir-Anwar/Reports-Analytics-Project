@@ -520,6 +520,9 @@ docker build -t analysis .
 docker run -d --name analysis -p 8000:8000 -v analysis-data:/data --env-file .env analysis
 ```
 
+Or a published release, with nothing to build: `ghcr.io/mubashir-anwar/analysis:<version>` (how it is made: [docs/CI_CD.md](docs/CI_CD.md)).
+The licences are in the image, in `/app` (`LICENSE`, `COMMERCIAL_LICENSE.md`, `THIRD_PARTY_LICENSES.md`).
+
 * The `default` data adapter comes from `MONGODB_URI` / `MONGODB_DATABASE`; add more on `/admin → Data sources`.
 * The packages are exactly the tested versions (`constraints.txt`; the ranges are in `requirements.txt`).
 * The image carries Noto Naskh Arabic, so Urdu / Arabic text prints in a PDF even when the report's font has no such
@@ -668,6 +671,8 @@ uploads):
 python deploy/make_env.py --url https://reports.example.com   # deploy/.env with random secrets; run again: values stay
 mkdir -p deploy/certs                        # fullchain.pem + privkey.pem
 docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+# a published release instead of --build: ANALYSIS_IMAGE=ghcr.io/mubashir-anwar/analysis:<version> in deploy/.env, then
+#   docker compose … pull   and   docker compose … up -d --no-build
 # more people: more instances, nothing else changes (Admin → Capacity says how many)
 docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --scale web=14 --scale worker=4
 ```

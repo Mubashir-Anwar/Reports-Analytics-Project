@@ -13,8 +13,11 @@ symbols such as ✓ may show as a box). Rebuild the PDFs whenever a document cha
 from __future__ import annotations
 
 import argparse
+import atexit
 import re
+import shutil
 import sys
+import tempfile
 from datetime import date
 from pathlib import Path
 from xml.sax.saxutils import escape
@@ -49,12 +52,14 @@ ROOT = Path(__file__).resolve().parents[1]
 # The documents, in the order of the handbook: (file, title, one line on who it is for)
 DOCS = [
     ("docs/USER_GUIDE.md", "User guide", "What Analysis does, where and why: every part, for the people who use it"),
+    ("docs/COMPLETE_GUIDE.md", "Complete guide", "Every part, screen by screen, and the features that are easy to miss"),
     ("docs/TECHNICAL_GUIDE.md", "Technical guide", "Each part defined: code, API, storage and rights"),
     ("README.md", "Overview", "The product, the quick start and the project layout"),
     ("README_roman_urdu.md", "Overview (Roman Urdu)", "The same overview in Roman Urdu"),
     ("ARCHITECTURE.md", "Architecture", "The layers, the rules for new code and the details of each area"),
     ("DEPLOYMENT.md", "Deployment", "Settings, security, storage, several instances, API keys, embedding"),
     ("docs/KUBERNETES.md", "Kubernetes", "Running Analysis on Kubernetes: image, storage, secrets, scaling, upgrades"),
+    ("docs/CI_CD.md", "Checks and releases", "What is checked on every change, and how to publish a release"),
     ("docs/SETTINGS.md", "Settings", "Every setting and its default"),
     ("TESTING.md", "Testing by hand", "Testing the product step by step"),
     ("docs/TESTING.md", "Running the tests", "The automated tests: unit, database, browser, and how to run them"),
@@ -327,12 +332,30 @@ def make_table(rows: list[list[str]], s: dict, f: dict, glyphs: Glyphs) -> Table
     return KeepTogether([table, Spacer(1, 8)]) if len(rows) <= 8 else [table, Spacer(1, 8)]
 
 
+SMALL = Path(tempfile.mkdtemp(prefix="docs_to_pdf_"))          # pictures at print size; removed when the tool ends
+atexit.register(shutil.rmtree, SMALL, ignore_errors=True)
+PRINT_WIDTH = 1100                                            # pixels across the page: sharp on paper (160 dpi), small in the file
+
+
+def print_size(path: Path) -> Path:
+    """A smaller copy of a screenshot: the documents hold sixty of them, and the PDFs live in the repository."""
+    from PIL import Image as Photo  # noqa: PLC0415
+    small = SMALL / f"{path.stem}.jpg"
+    if not small.is_file():
+        with Photo.open(path) as photo:
+            if photo.width <= PRINT_WIDTH:
+                return path
+            photo.convert("RGB").resize((PRINT_WIDTH, round(photo.height * PRINT_WIDTH / photo.width)), Photo.LANCZOS).save(small, quality=72, optimize=True)
+    return small
+
+
 def picture(path: Path, caption: str, s: dict, f: dict, glyphs: Glyphs) -> list:
     """An image at the text width (or smaller), with its caption under it, kept on one page."""
     if not path.is_file():
         return [Paragraph(f'<font color="#9f1239">[missing picture: {escape(path.name)}]</font>', s["body"])]
     from reportlab.lib.utils import ImageReader  # noqa: PLC0415
     w, h = ImageReader(str(path)).getSize()
+    path = print_size(path)
     width = min(A4[0] - 40 * mm, w * 0.75)                            # never blown up beyond 96 dpi
     height = width * h / w
     if height > 150 * mm:

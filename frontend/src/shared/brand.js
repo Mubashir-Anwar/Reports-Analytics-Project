@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react';
 
 const KEY = 'reporting-brand';
-const DEFAULT = { name: 'Analysis', tagline: 'Design · Publish · Deliver', logo: '' };
+const DEFAULT = { name: 'Analysis', tagline: 'Design · Publish · Deliver', logo: '', source: '' };
 
 function split(name) {
   const words = name.trim().split(/\s+/);
@@ -14,7 +14,8 @@ function split(name) {
 function make(value) {
   const name = String(value?.name || DEFAULT.name);
   const logo = String(value?.logo || '');
-  return { name, tagline: String(value?.tagline || DEFAULT.tagline), logo: logo.startsWith('/brand/logo') ? logo : '', ...split(name) };
+  return { name, tagline: String(value?.tagline || DEFAULT.tagline), logo: logo.startsWith('/brand/logo') ? logo : '',
+    source: String(value?.source || '').startsWith('https://') ? value.source : '', ...split(name) };
 }
 
 function cached() {
@@ -29,7 +30,7 @@ const listeners = new Set();
 
 function publish(value) {
   BRAND = make(value);
-  try { localStorage.setItem(KEY, JSON.stringify({ name: BRAND.name, tagline: BRAND.tagline, logo: BRAND.logo })); } catch { /* private mode */ }
+  try { localStorage.setItem(KEY, JSON.stringify({ name: BRAND.name, tagline: BRAND.tagline, logo: BRAND.logo, source: BRAND.source })); } catch { /* private mode */ }
   retitle();
   refavicon();
   listeners.forEach((listener) => listener(BRAND));
