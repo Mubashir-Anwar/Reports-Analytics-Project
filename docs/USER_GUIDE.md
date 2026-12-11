@@ -326,6 +326,7 @@ Pipelines), embedding a dashboard on a website, and importing `.pbit` / `.pbix` 
 - **Run** a report with its parameters, as PDF, Excel or CSV.
 - **Schedules:** run every day, week or month and send the result.
 - **Versions:** every publish is kept; go back to an older one.
+- **Who and when:** the list shows who **last modified** each report or dashboard and who **deployed** it, with the dates.
 - Export a folder as a ZIP.
 - People without other rights can run reports by a link (right: **Run reports by URL**).
 

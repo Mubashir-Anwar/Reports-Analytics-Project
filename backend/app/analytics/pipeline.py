@@ -24,7 +24,6 @@ import math
 import re
 import secrets
 import shutil
-import tempfile
 import threading
 import time
 from pathlib import Path
@@ -32,6 +31,7 @@ from typing import Any, Callable
 
 from backend.app.analytics import importer, settings
 from backend.app.analytics.queries import _STRIP, check_sql, lit, q
+from backend.app.connectors import tempfiles
 
 CONNECTION, LANGUAGE = "pipeline", "steps"        # what a pipeline dataset has as its data adapter and query language
 KINDS = ("source", "filter", "select", "dedupe", "fill", "cast", "column", "join", "group", "sort", "union", "sql", "python")
@@ -348,7 +348,7 @@ def run(steps: list[dict[str, Any]], find: Callable[[str], dict[str, Any] | None
     started = time.monotonic()
     deadline = started + timeout_seconds()
     max_rows = settings.import_max_rows()
-    work = Path(tempfile.mkdtemp(prefix="rs-pl-"))
+    work = Path(tempfiles.make_folder("rs-pl-"))
     report: dict[str, Any] = {"ok": False, "error": "", "failedStep": "", "steps": [], "columns": [], "rowCount": 0, "rows": []}
     con = importer.connect()
     try:

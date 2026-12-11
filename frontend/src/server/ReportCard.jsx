@@ -42,6 +42,27 @@ export function useActivity(version) {
   return { ...activity, running };
 }
 
+/** Who put an item on the server and who changed it last: ["Deployed", who, when] and ["Last modified", who, when]. */
+export const deployFacts = (r) => [['Last modified', r.modifiedBy, r.modifiedAt], ['Deployed', r.deployedBy, r.deployedAt]];
+const dateTime = (value) => (value ? new Date(value).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '');
+export const deployText = (r) => deployFacts(r).filter(([, who, at]) => who || at)
+  .map(([label, who, at]) => `${label}${who ? ` by ${who}` : ''}${at ? ` on ${dateTime(at)}` : ''}`);
+
+function Who({ who, at, label }) {
+  if (!who && !at) return <span className="srv-who muted" title={`${label}: not known`}>—</span>;
+  return <span className="srv-who"><b>{who || 'not known'}</b>{at && <small>{dateTime(at)}</small>}</span>;
+}
+
+/** The names of the list's columns. */
+export function ListHead() {
+  return (
+    <div className="srv-row srv-head" aria-hidden="true">
+      <span /><span>Name</span><span className="srv-who">Last modified</span><span className="srv-who">Deployed</span>
+      <span className="srv-row-last">Last run</span><span className="srv-row-formats">Formats</span><span>Status</span>
+    </div>
+  );
+}
+
 /** What the cards need per report: its runs (a run knows only the report ID), schedules and a status. */
 export function reportFacts(activity, r) {
   const runs = activity.runs.filter((run) => run.reportId === r.id);
@@ -118,8 +139,10 @@ const itemName = (item) => (item.kind === 'report' ? item.r.title : item.d.name)
 const itemFolder = (item) => { const path = (item.kind === 'report' ? item.r.folder : item.d.folder) || ''; return path === 'General' ? '' : path; };
 const itemRun = (item) => { const last = item.facts?.last; const at = last && (last.finishedAt || last.queuedAt); return at ? new Date(at).getTime() : 0; };
 const byName = (a, b) => itemName(a).localeCompare(itemName(b), undefined, { sensitivity: 'base', numeric: true });
-export const SORTS = [['name', 'Name (A–Z)'], ['run', 'Last run first'], ['folder', 'By folder']];
-const ORDER = { name: byName, run: (a, b) => itemRun(b) - itemRun(a) || byName(a, b), folder: (a, b) => itemFolder(a).localeCompare(itemFolder(b)) || byName(a, b) };
+export const SORTS = [['name', 'Name (A–Z)'], ['deployed', 'Last deployed first'], ['modified', 'Last modified first'], ['run', 'Last run first'], ['folder', 'By folder']];
+const itemTime = (item, name) => { const at = (item.kind === 'report' ? item.r : item.d)[name]; return at ? new Date(at).getTime() : 0; };
+const newest = (name) => (a, b) => itemTime(b, name) - itemTime(a, name) || byName(a, b);
+const ORDER = { deployed: newest('deployedAt'), modified: newest('modifiedAt'), name: byName, run: (a, b) => itemRun(b) - itemRun(a) || byName(a, b), folder: (a, b) => itemFolder(a).localeCompare(itemFolder(b)) || byName(a, b) };
 export const sortItems = (items, sort) => [...items].sort(ORDER[sort] || byName);
 
 /** The part of a name that was searched for, marked. */
@@ -141,11 +164,12 @@ export function ItemRow({ item, needle, selected, cut, showFolder, onClick, onDo
     : `${r.tiles} visual${r.tiles === 1 ? '' : 's'}`;
   const tag = report ? facts.status : 'Dashboard';
   return (
-    <button type="button" className={`report-card srv-row ${selected ? 'on' : ''} ${cut ? 'cut' : ''}`} aria-pressed={selected} title={[title, r.description].filter(Boolean).join('\n')}
+    <button type="button" className={`report-card srv-row ${selected ? 'on' : ''} ${cut ? 'cut' : ''}`} aria-pressed={selected} title={[title, r.description, ...deployText(r)].filter(Boolean).join('\n')}
       onClick={onClick} onDoubleClick={onDoubleClick} onContextMenu={onContextMenu}>
       <span className={`srv-mark tint-${report ? tintOf(r.id) : 'v'}`} aria-hidden="true">{report ? initials(title) : '📊'}</span>
       <span className="srv-row-name"><strong><Marked text={title} needle={needle} /></strong>
         <small>{[showFolder && (folder ? `/${folder}` : 'Top level'), report ? r.id !== title && r.id : r.owner && `by ${r.owner}`].filter(Boolean).join(' · ')}</small></span>
+      {deployFacts(r).map(([label, who, at]) => <Who key={label} label={label} who={who} at={at} />)}
       <span className="srv-row-last">{last}</span>
       <span className="srv-row-formats srv-formats">{report && r.formats.map((f) => <em key={f}>{f.toUpperCase()}</em>)}</span>
       <span className={`srv-tag ${report ? tag.toLowerCase() : 'dash'}`}><i aria-hidden="true" />{tag}</span>
@@ -190,6 +214,7 @@ export function ReportCard({ r, facts, index, selected, cut, onClick, onDoubleCl
       </span>
       {r.parameters.length > 0 && <small className="srv-q">{r.parameters.length} question{r.parameters.length > 1 ? 's' : ''} before it runs</small>}
       {r.description && <small className="srv-desc">{r.description}</small>}
+      {deployText(r).map((line) => <small key={line} className="srv-by">{line}</small>)}
     </button>
   );
 }
@@ -205,6 +230,7 @@ export function DashboardCard({ d, index, cut, onClick, onContextMenu }) {
       <span className="srv-dash-art" aria-hidden="true">{Array.from({ length: Math.max(1, Math.min(d.tiles || 1, 6)) }, (_, i) => <i key={i} style={{ animationDelay: `${0.2 + i * 0.06}s` }} />)}</span>
       <span className="srv-card-foot"><small>{d.tiles} visual{d.tiles === 1 ? '' : 's'}{d.owner ? ` · by ${d.owner}` : ''}</small></span>
       {d.description && <small className="srv-desc">{d.description}</small>}
+      {deployText(d).map((line) => <small key={line} className="srv-by">{line}</small>)}
     </button>
   );
 }

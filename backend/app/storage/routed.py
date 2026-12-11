@@ -26,6 +26,7 @@ import re
 from datetime import datetime
 from typing import Any, Iterable
 
+from backend.app import who
 from backend.app.db import entities as ent, model
 
 _DEFINITION_KEY = re.compile(r"^(reports|workspace)/(.+)/([^/]+)\.json$")
@@ -110,7 +111,7 @@ class RoutedStore:
             row = self._folder(area, full)
             if row is None:
                 row = {"folderId": model.new_id(), "area": _AREA[area], "parentId": parent_id, "name": name[:64],
-                       "fullPath": full, "createdAt": model.now()}
+                       "fullPath": full, "createdBy": who.now(), "createdAt": model.now()}
                 self._entities().put(ent.FOLDER_TREE, row)
             parent_id = row["folderId"]
         return row["folderId"] if row else ""
@@ -166,6 +167,7 @@ class RoutedStore:
                         "versionNo": ((existing or {}).get("versionNo") or 0) + (0 if same else 1),
                         "publishedAt": _time(meta.get("publishedAt")), "updatedBy": str(meta.get("updatedBy") or "")[:100] or None,
                         "serverReportId": self._server_id(published_folder, code) if meta.get("publishedAt") else None,
+                        "createdBy": (existing or {}).get("createdBy") or str(meta.get("createdBy") or "")[:100] or None,
                         "createdAt": (existing or {}).get("createdAt") or _time(meta.get("createdAt")) or now})
         return row
 

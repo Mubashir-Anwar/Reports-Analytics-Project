@@ -11,6 +11,11 @@ updates:
     groups:
       python-minor:                   # small updates together in one pull request
         update-types: ["minor", "patch"]
+    ignore:                           # cannot be installed with our other pinned packages; take a line out once it can
+      - dependency-name: python-dateutil            # botocore needs a version below 3
+        versions: [">=3"]
+      - dependency-name: snowflake-connector-python # 5 needs protobuf below 7; constraints.txt has 7
+        versions: [">=5"]
 
   - package-ecosystem: npm            # the web pages (frontend/package-lock.json)
     directory: "/frontend"
@@ -25,6 +30,9 @@ updates:
     directory: "/"
     schedule:
       interval: monthly
+    ignore:
+      - dependency-name: node                       # a new major version is chosen by hand: long-term support ones only
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: "/"

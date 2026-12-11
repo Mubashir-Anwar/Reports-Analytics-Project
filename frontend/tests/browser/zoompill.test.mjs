@@ -4,13 +4,12 @@
 // works.
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
-import { launch } from './chrome.mjs';
-import { signIn, startService, withPage } from './harness.mjs';
+import { signIn, startAll, stopAll, withPage } from './harness.mjs';
 
 let service;
 let browser;
-before(async () => { [service, browser] = await Promise.all([startService(), launch()]); });
-after(async () => { await browser?.close(); await service?.stop(); });
+before(async () => { [service, browser] = await startAll(); });
+after(async () => { await stopAll(service, browser); });
 
 /** The Designer with a ready-made layout on the canvas (the zoom bar shows only with a page to zoom). */
 async function designerWithPage(page) {

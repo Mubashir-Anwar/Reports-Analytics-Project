@@ -12,7 +12,8 @@ from typing import Any
 from fastapi import HTTPException, Request
 
 from backend.app.db import get_records
-from backend.app.db.model import masked_parameters
+from backend.app.db.model import masked_parameters, private_name
+from backend.app.db.urls import redact
 from backend.app.logs import LOG
 from backend.app.security.access import client_address
 
@@ -23,8 +24,9 @@ _ACCESS = {"report-token": ("api", "token"), "admin-token": ("api", "token"), "o
 
 
 def sensitive_parameters(ctx: SimpleNamespace, definition: Any) -> set[str]:
-    """Parameters marked sensitive in the report (CNIC, account number): stored masked in the run log."""
-    return {spec.name for spec in getattr(definition, "parameters", ()) or () if getattr(spec, "sensitive", False)}
+    """Parameters marked sensitive in the report (CNIC, account number), and those whose name says so (a password, a PIN):
+    stored masked in the run log."""
+    return {spec.name for spec in getattr(definition, "parameters", ()) or () if getattr(spec, "sensitive", False) or private_name(spec.name)}
 
 
 def _plain(value: Any) -> Any:
@@ -46,7 +48,7 @@ def log_run(ctx: SimpleNamespace, *, channel: str, actor: str, actor_type: str, 
         "folder": editor.get("folder", ""), "dataSource": data_source or getattr(definition, "connection_id", ""),
         "format": output_format,
         "parameters": masked_parameters({k: _plain(v) for k, v in (parameters or {}).items()}, ctx.sensitive_parameters(definition)),
-        "status": status, "errorCode": error_code, "errorMessage": error_message, "rowCount": row_count,
+        "status": status, "errorCode": error_code, "errorMessage": redact(error_message) if error_message else error_message, "rowCount": row_count,
         "outputBytes": len(body) if body is not None else None,
         "outputSha256": hashlib.sha256(body).hexdigest() if body is not None else None,
         "clientIp": client_address(request) if request is not None else "", "requestPath": request.url.path if request is not None else "",

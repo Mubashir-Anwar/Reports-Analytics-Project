@@ -8,8 +8,7 @@
 // This is not a test (the runner only picks *.test.mjs).
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { launch } from './chrome.mjs';
-import { signIn, startService } from './harness.mjs';
+import { signIn, startAll, stopAll } from './harness.mjs';
 
 const out = resolve(process.argv[2] || 'demo-frames');
 mkdirSync(out, { recursive: true });
@@ -107,8 +106,7 @@ async function scene(browser, service, id, title, account, path, body) {
   console.log(`${id}: ${record.frames.length} frames, ${record.captions.length} captions${record.problems.length ? ' (with a problem)' : ''}`);
 }
 
-const service = await startService();
-const browser = await launch();
+const [service, browser] = await startAll();
 const { boss, dina, sam } = service.accounts;
 try {
   await scene(browser, service, '01-home', 'Home and the look', boss, '/home', async (page, say) => {
@@ -277,6 +275,5 @@ try {
   });
 } finally {
   writeFileSync(join(out, 'scenes.json'), JSON.stringify({ width: WIDTH, height: HEIGHT, scenes }, null, 1));
-  await browser.close();
-  await service.stop();
+  await stopAll(service, browser);
 }

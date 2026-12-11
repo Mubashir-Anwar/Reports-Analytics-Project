@@ -30,6 +30,7 @@ MAX_AUTOMATIONS = 50
 KEEP_DELIVERIES = 100
 RETRY_SECONDS = 10
 SECRET_NAME = "signingSecret"
+URL_NAME = "url"               # the whole address is a secret too; the row keeps webhooks.shown_url()
 POOL = "automations"
 
 _lock = threading.Lock()
@@ -44,20 +45,44 @@ def _entities() -> Any:
     return ent
 
 
+def _with_urls(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The rows with their whole addresses (a row from before addresses were secrets has it in itself)."""
+    if not items:
+        return items
+    from backend.app.security.secrets import _load_private_secrets  # noqa: PLC0415
+    every = _load_private_secrets().get("automation_secrets") or {}
+    return [{**item, "url": (every.get(item["id"]) or {}).get(URL_NAME) or item.get("url") or ""} for item in items]
+
+
 def load() -> list[dict[str, Any]]:
     ent = _entities()
-    return sorted(ent.get_entities().find(ent.AUTOMATIONS), key=lambda item: str(item.get("createdAt") or ""))
+    return _with_urls(sorted(ent.get_entities().find(ent.AUTOMATIONS), key=lambda item: str(item.get("createdAt") or "")))
 
 
 def get(automation_id: str) -> dict[str, Any] | None:
     ent = _entities()
-    return ent.get_entities().get(ent.AUTOMATIONS, automation_id)
+    found = ent.get_entities().get(ent.AUTOMATIONS, automation_id)
+    return _with_urls([found])[0] if found else None
 
 
 def save(record: dict[str, Any]) -> None:
+    from backend.app.security import webhooks  # noqa: PLC0415
     ent = _entities()
-    ent.get_entities().put(ent.AUTOMATIONS, record)
+    shown = webhooks.shown_url(record["url"])
+    _keep(record["id"], URL_NAME, record["url"] if shown != record["url"] else None)
+    ent.get_entities().put(ent.AUTOMATIONS, {**record, "url": shown})
     forget_cache()
+
+
+def hide_addresses() -> int:
+    """At start-up: rows from before addresses were secrets. Returns how many were changed."""
+    from backend.app.security import webhooks  # noqa: PLC0415
+    ent = _entities()
+    old = [item for item in ent.get_entities().find(ent.AUTOMATIONS)
+           if "/…" not in str(item.get("url")) and webhooks.shown_url(item.get("url") or "") != item.get("url")]
+    for item in old:
+        save(item)
+    return len(old)
 
 
 def delete(automation_id: str) -> None:
@@ -105,11 +130,26 @@ def set_secret(automation_id: str, value: str | None) -> None:
     private = _load_private_secrets()
     every = dict(private.get("automation_secrets") or {})
     if value:
-        every[automation_id] = {SECRET_NAME: value}
+        every[automation_id] = {**(every.get(automation_id) or {}), SECRET_NAME: value}
     elif automation_id in every:
         every.pop(automation_id)
     else:
         return
+    private["automation_secrets"] = every
+    _save_private_secrets(private)
+
+
+def _keep(automation_id: str, name: str, value: str | None) -> None:
+    from backend.app.security.secrets import _load_private_secrets, _save_private_secrets  # noqa: PLC0415
+    private = _load_private_secrets()
+    every = dict(private.get("automation_secrets") or {})
+    before = dict(every.get(automation_id) or {})
+    after = {**{k: v for k, v in before.items() if k != name}, **({name: value} if value else {})}
+    if after == before:
+        return
+    every.pop(automation_id, None)
+    if after:
+        every[automation_id] = after
     private["automation_secrets"] = every
     _save_private_secrets(private)
 

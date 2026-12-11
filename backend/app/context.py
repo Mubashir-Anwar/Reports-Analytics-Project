@@ -20,7 +20,7 @@ from backend.app.definitions import discover_reports
 from backend.app.jobs.runner import JobRunner
 from backend.app.logs import LOG, configure_file_logging
 from backend.app.security.access import enabled_areas
-from backend.app.security.secrets import ensure_admin_token
+from backend.app.security.secrets import close_old_document, ensure_admin_token
 from backend.app.services import bind_services
 from backend.app.storage.files import (
     data_directory,
@@ -72,7 +72,7 @@ def create_context() -> SimpleNamespace:
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         set_worker_threads()
-        from backend.app import background, cluster, flows  # noqa: PLC0415 - background: automations, flows, API-key webhooks
+        from backend.app import automations, background, cluster, flows  # noqa: PLC0415 - background: automations, flows, API-key webhooks
         from backend.app.services.deliveries import DELIVERIES  # noqa: PLC0415
         cluster.add_stats("reports", ctx.run_gate.stats)          # what this instance reports in its heartbeat
         cluster.add_stats("downloads", DELIVERIES.stats)
@@ -94,6 +94,13 @@ def create_context() -> SimpleNamespace:
             alone = True
         cluster.start()                    # this instance's heartbeat (cluster.py)
         flows.recover()                    # flow runs cut off by a restart (only this instance's)
+        try:                               # records from before addresses and sensitive values were kept encrypted
+            close_old_document()
+            hidden = automations.hide_addresses() + flows.hide_addresses() + ctx.job_runner.seal_schedules()
+            if hidden:
+                LOG.info("%d automations, flows and schedules now keep their addresses and sensitive values encrypted", hidden)
+        except Exception:  # noqa: BLE001 - never stops the service from starting; tried again at the next start
+            LOG.exception("Older automations, flows and schedules could not be changed")
         if alone:                          # another instance may be importing right now: leave its imports alone
             ctx.analytics_refresher.recover()  # imports cut off by a restart
         ctx.job_runner.start()  # scheduled reports and background runs (its loop also starts due dataset refreshes)

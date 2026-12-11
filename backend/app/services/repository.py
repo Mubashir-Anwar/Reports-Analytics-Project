@@ -12,6 +12,7 @@ from typing import Any
 
 from fastapi import HTTPException
 
+from backend.app import deployed
 from backend.app.connectors.profiles import load_connection_profiles
 from backend.app.constants import ANALYTICS_MODEL_ID, OUTPUT_FORMATS, REPORT_ID_PATTERN
 from backend.app.definitions import AmbiguousReport, ReportDefinition, _dynamic_report, clean_folder, discover_reports, resolve_default, run_form_rules
@@ -72,11 +73,12 @@ def model_query_texts(definition: ReportDefinition, config: dict[str, Any]) -> l
 
 
 def save_report_payload(ctx: SimpleNamespace, payload: Any, expected_id: str | None = None, *, previous: ReportDefinition | None = None,
-                        action: str = "saved", user: str = "") -> ReportDefinition:
+                        action: str = "saved", user: str = "", modified: tuple[str, str] | None = None) -> ReportDefinition:
     """Publish a definition into its folder. A report is <folder>/<ID>: the same ID may be in another folder.
 
     expected_id = this replaces a report with this ID; previous = the report being replaced (it may be in another
-    folder: a move). Without expected_id a report already in the target folder is a 409."""
+    folder: a move). Without expected_id a report already in the target folder is a 409.
+    modified = (who, when) the draft that is published was last saved (see deployed.py)."""
     if not isinstance(payload, dict):
         raise HTTPException(status_code=400, detail="The report definition must be a JSON object")
     try:
@@ -110,6 +112,7 @@ def save_report_payload(ctx: SimpleNamespace, payload: Any, expected_id: str | N
         except ValueError as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from None
     store = get_store()
+    before = deployed.of_report(ctx, existing.report_id, existing.folder) if existing is not None else None
     key = report_definition_key(definition.report_id, definition.editor_config["folder"])
     config = definition.editor_config or payload
     previous_key = report_definition_key(existing.report_id, normalize_folder_path(existing.editor_config.get("folder", "General"))) \
@@ -121,6 +124,9 @@ def save_report_payload(ctx: SimpleNamespace, payload: Any, expected_id: str | N
     if existing is not None and existing.ref != definition.ref:
         ctx.move_versions(existing.report_id, existing.folder, definition.folder)     # its versions and history go with it
     ctx.save_version(definition.report_id, config, action, user)
+    if existing is not None and existing.ref != definition.ref:
+        deployed.forget("report", existing.ref)
+    deployed.write("report", definition.ref, deployed.changed(before, action, user, modified))
     ctx.bump_revision()
     if existing is not None:
         ctx.reports_by_id.discard(existing)
@@ -265,6 +271,7 @@ def delete_published_report(ctx: SimpleNamespace, report_id: str, folder: str | 
     key = report_definition_key(report_id, definition.folder)
     if not get_store().delete(key):
         raise HTTPException(status_code=404, detail="Saved report definition not found")
+    deployed.forget("report", definition.ref)
     ctx.bump_revision()
     refreshed = discover_reports()
     ctx.reports_by_id.clear()
@@ -356,7 +363,7 @@ def resource_details(ctx: SimpleNamespace, definition: ReportDefinition, session
         "design": ctx.design_summary(config.get("design")),
         "file": {"name": f"{definition.report_id}.mrd", "size": size,
                  "modifiedAt": modified.isoformat() if modified else ""},
-        "usedBy": used_by,
+        "usedBy": used_by, **deployed.of_report(ctx, definition.report_id, definition.folder),
         "history": list(reversed(ctx.read_history(definition.report_id, definition.folder)))[:50],
         "canEdit": designer, "canDelete": role_at_least(session["role"], "admin"),
         "canLink": ctx.report_level(session, definition, rules) >= MANAGE,       # may link another data source

@@ -8,8 +8,7 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join, resolve } from 'node:path';
-import { launch } from './chrome.mjs';
-import { openQuerySource, signIn, startService } from './harness.mjs';
+import { openQuerySource, signIn, startAll, stopAll } from './harness.mjs';
 
 const [outArg, ...wanted] = process.argv.slice(2);
 if (!outArg) { console.error('node tests/browser/screenshots.mjs <out folder> [name …]'); process.exit(2); }
@@ -19,8 +18,7 @@ const WIDTH = 1440;
 const HEIGHT = 900;
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
-const service = await startService();
-const browser = await launch();
+const [service, browser] = await startAll();
 const { boss } = service.accounts;
 
 // ---------------------------------------------------------------- made-up data
@@ -32,6 +30,8 @@ const call = (page, method, path, body) => page.eval(`fetch(${JSON.stringify(pat
 async function prepare(page) {
   const tries = {
     folder: () => call(page, 'POST', '/api/server/folders', { path: 'Finance', name: 'Finance' }),
+    // published by a person, so "Deployed by" shows a name
+    publish: () => call(page, 'POST', '/api/admin/workspace/SALES1/publish', { replace: true }),
     samples: async () => {
       await page.goto(`${service.url}/analytics`);
       await page.waitForText('Sample dashboards', { timeout: 30000 });
@@ -56,7 +56,7 @@ async function prepare(page) {
       }
     },
   };
-  for (const [name, run] of Object.entries(tries)) await run().catch((error) => console.error(`prepare ${name}: ${String(error.message).split('\n')[0]}`));
+  for (const [name, run] of Object.entries(tries)) await run().catch((error) => console.error(`prepare ${name}: ${String(error.message).slice(0, 400)}`));
 }
 
 // ---------------------------------------------------------------- what each picture needs
@@ -277,8 +277,7 @@ try {
     }
   }
 } finally {
-  await browser.close();
-  await service.stop();
+  await stopAll(service, browser);
   rmSync(join(out, 'certificate.png'), { force: true });
 }
 if (missed.length) { console.error(`\n${missed.length} not taken`); process.exitCode = 1; }

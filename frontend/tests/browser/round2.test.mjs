@@ -2,13 +2,12 @@
 // a dashboard goes full screen and fits the screen, and an administrator adds many users from pasted cells.
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
-import { launch } from './chrome.mjs';
-import { openQuerySource, signIn, startService, withPage } from './harness.mjs';
+import { openQuerySource, signIn, startAll, stopAll, withPage } from './harness.mjs';
 
 let service;
 let browser;
-before(async () => { [service, browser] = await Promise.all([startService(), launch()]); });
-after(async () => { await browser?.close(); await service?.stop(); });
+before(async () => { [service, browser] = await startAll(); });
+after(async () => { await stopAll(service, browser); });
 
 const settle = (page) => page.waitFor(`document.readyState === 'complete' && !document.body.innerText.includes('Loading…')`, { what: 'the page to finish loading' });
 

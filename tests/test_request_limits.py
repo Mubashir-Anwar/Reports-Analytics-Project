@@ -90,9 +90,26 @@ def test_a_spreadsheet_with_too_many_cells_is_refused(monkeypatch):
 
 
 # ---------------------------------------------------------------- a script's result
-@pytest.mark.parametrize("name", ["result.json", "out.ndjson"])
-def test_a_link_is_not_taken_for_a_scripts_result(tmp_path, name):
+def _link(kind, secret, target):
+    """A hard or a symbolic link; a system that lets this account make none skips the test (only that: whatever else
+    goes wrong, and anything the service itself does, still fails)."""
+    import errno
     import os
+    refused = {errno.EPERM, errno.EACCES, errno.ENOSYS, errno.ENOTSUP, errno.EOPNOTSUPP, errno.EXDEV, errno.EMLINK}
+    try:
+        (os.link if kind == "hard" else os.symlink)(secret, target)
+    except NotImplementedError as exc:
+        pytest.skip(f"this system has no {kind} links: {exc}")
+    except OSError as exc:
+        # 1314: Windows without "Create symbolic links" (Developer Mode); 1: a disk without links (FAT)
+        if exc.errno in refused or getattr(exc, "winerror", None) in (1, 5, 50, 1314):
+            pytest.skip(f"this account may not make {kind} links here: {exc}")
+        raise
+
+
+@pytest.mark.parametrize("kind", ["hard", "symbolic"])
+@pytest.mark.parametrize("name", ["result.json", "out.ndjson"])
+def test_a_link_is_not_taken_for_a_scripts_result(tmp_path, name, kind):
     import subprocess
 
     from backend.app.analytics import pyscript
@@ -102,9 +119,52 @@ def test_a_link_is_not_taken_for_a_scripts_result(tmp_path, name):
     secret = tmp_path / "secret.json"
     secret.write_text('{"ok": true, "output": "the service\'s own secret"}', encoding="utf-8")
     (work / name).unlink(missing_ok=True)
-    os.link(secret, work / name)                    # a hard link needs no right on Windows; a symbolic one is refused the same way
+    _link(kind, secret, work / name)
     report = pyscript._report(work, subprocess.CompletedProcess([], 0, b"", b""), 0.0)
     assert report["ok"] is False and report["produced"] is None and "secret" not in str(report)
+
+
+@pytest.mark.parametrize("name", ["result.json", "out.ndjson"])
+@pytest.mark.parametrize("what", ["hard", "symbolic", "folder"])
+def test_the_refusal_of_links_needs_no_right_to_make_one(tmp_path, monkeypatch, name, what):
+    """The same protection where the account may not make links: what the file system would say is put in its place."""
+    import os
+    import pathlib
+    import subprocess
+    import types
+
+    from backend.app.analytics import pyscript
+    (tmp_path / "result.json").write_text('{"ok": true, "output": "secret"}', encoding="utf-8")
+    (tmp_path / "out.ndjson").write_text('{"a": 1}', encoding="utf-8")
+    target = tmp_path / name
+    if what == "folder":
+        target.unlink()
+        target.mkdir()
+    elif what == "symbolic":
+        real = pathlib.Path.is_symlink
+        monkeypatch.setattr(pathlib.Path, "is_symlink", lambda self: self == target or real(self))
+    else:
+        real_stat = pathlib.Path.stat
+
+        def two_names(self, **keys):
+            found = real_stat(self, **keys)
+            if self != target:
+                return found
+            return types.SimpleNamespace(st_nlink=2, st_mode=found.st_mode, st_size=found.st_size)
+        monkeypatch.setattr(pathlib.Path, "stat", two_names)
+    assert os.path.lexists(target)
+    report = pyscript._report(tmp_path, subprocess.CompletedProcess([], 0, b"", b""), 0.0)
+    assert report["ok"] is False and report["produced"] is None and "secret" not in str(report)
+
+
+def test_ordinary_files_are_still_a_scripts_result(tmp_path):
+    import subprocess
+
+    from backend.app.analytics import pyscript
+    (tmp_path / "result.json").write_text('{"ok": true, "output": "fine"}', encoding="utf-8")
+    (tmp_path / "out.ndjson").write_text('{"a": 1}', encoding="utf-8")
+    report = pyscript._report(tmp_path, subprocess.CompletedProcess([], 0, b"", b""), 0.0)
+    assert report["ok"] is True and report["produced"] == tmp_path / "out.ndjson" and report["output"] == "fine"
 
 
 # ---------------------------------------------------------------- what counts as heavy

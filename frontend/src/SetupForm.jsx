@@ -114,7 +114,7 @@ export function QueryEditor({ state, dispatch, notify, refreshKey, markLine, mar
   const asked = (report.parameters || []).filter((p) => p.prompt !== false && p.name);
   /** The parameters a bare collection name is made of ($P{CollectionName}): publishing needs a list of their values. */
   const collectionParams = /\$P\{/.test(report.collection || '') && String(report.collection).replace(/\$P\{\w+\}/g, '').replace(/[^A-Za-z0-9]/g, '').length < 3
-    ? [...String(report.collection).matchAll(/\$P\{(\w+)\}/g)].map((m) => m[1]) : [];
+    ? [...String(report.collection).matchAll(/\$P\{(\w+)\}/g)].map((m) => m[1]).filter((name) => asked.some((p) => p.name === name)) : [];
 
   /** The report as a trial run needs it: the data can be looked at before the report has a name. */
   const trialPayload = (r) => reportPayload({ ...state, report: { ...r, id: r.id || 'DRAFT', title: r.title || 'Draft' } });
@@ -635,7 +635,7 @@ export function ParametersEditor({ state, dispatch }) {
   const inCollection = new Set([...String(report.collection || '').matchAll(/\$P\{(\w+)\}/g)].map((m) => m[1]));
   // With fixed text around it (Edith-…-PaymentPlans) the user may type the value; a bare $P{X} needs a list.
   const shaped = String(report.collection || '').replace(/\$P\{\w+\}/g, '').replace(/[^A-Za-z0-9]/g, '').length >= 3;
-  const missing = shaped ? [] : report.parameters.filter((p) => inCollection.has(p.name) && !(p.allowedValues || []).length);
+  const missing = shaped ? [] : report.parameters.filter((p) => p.prompt !== false && inCollection.has(p.name) && !(p.allowedValues || []).length);
   return (
     <>
       {missing.length > 0 && (

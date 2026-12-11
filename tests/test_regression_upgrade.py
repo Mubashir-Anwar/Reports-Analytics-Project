@@ -9,6 +9,7 @@ files and SQLite always run; MongoDB, PostgreSQL, MySQL, SQL Server and Oracle w
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
@@ -155,7 +156,8 @@ def test_a_clash_with_another_process_anywhere_in_an_attempt_is_tried_again(tmp_
             raise sa.exc.OperationalError("INSERT", {}, Exception("(1412, 'Table definition has changed, please retry transaction')"))
         return real(*args, **kwargs)
     monkeypatch.setattr(sql, "log_step", log_step)
-    monkeypatch.setattr(sql.time, "sleep", lambda _s: None)
+    # only this module's clock: time.sleep itself is everybody's, and MongoDB's background threads would spin without it
+    monkeypatch.setattr(sql, "time", SimpleNamespace(sleep=lambda _s: None))
     assert sql.apply_migrations(engine, "records", sql.MIGRATIONS) == sql.MIGRATIONS[-1][0] and clashes == [1]
 
     def broken(*_args, **_kwargs):

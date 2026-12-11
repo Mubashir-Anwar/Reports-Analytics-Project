@@ -15,8 +15,9 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from starlette.background import BackgroundTask
 
-from backend.app import limits
+from backend.app import deployed, limits
 from backend.app.analytics import bundle as analytics_bundle, store as analytics_store
+from backend.app.connectors import tempfiles
 from backend.app.connectors.profiles import profiles_in
 from backend.app.constants import OUTPUT_FORMATS, REPORT_ID_PATTERN, SESSION_COOKIE, WORKSPACE_META
 from backend.app.definitions import clean_folder
@@ -120,9 +121,11 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
                                     "admin account, or run 'python -m backend.app.setup' on the server for a new 24 hours")
             session_user, version = user["username"], int(user.get("sessionVersion", 0))
         if not session_user:
-            LOG.warning("Failed /server sign-in for user %r from %s", username[:64], client)
-            ctx.audit_event(request, "auth.login_failed", username[:64], {"reason": "wrong username or password"},
-                            actor=username[:64] or "?", actor_type="anonymous")
+            # A name that is no account is not written down: people type their password into the wrong box
+            named = str(user["username"])[:64] if user is not None else "(no such account)" if username else "?"
+            LOG.warning("Failed /server sign-in for user %r from %s", named, client)
+            ctx.audit_event(request, "auth.login_failed", named, {"reason": "wrong username or password"},
+                            actor=named, actor_type="anonymous")
             if not load_users():
                 raise HTTPException(status_code=401, detail="There are no accounts yet. On the server, in the project folder, run: "
                                     "python -m backend.app.setup")
@@ -245,10 +248,11 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
             raise HTTPException(status_code=500, detail=str(exc)) from None
         rules = permissions.load_rules()
         reports = []
+        known = deployed.every()
         for item in (published_report_summaries() if access.sees_reports(session) else []):   # reports: the Designer right
             have = permissions.level(session, item["folder"], rules)
             if have >= permissions.RUN:
-                reports.append({**item, "access": permissions.NAMES[have]})
+                reports.append({**item, "access": permissions.NAMES[have], **deployed.of_report(ctx, item["id"], item["folder"], known)})
         dashboards = []
         if "analytics" in enabled_areas() and access.sees_dashboards(session):   # dashboards: the Analytics right; same folders and permissions
             for item in analytics_store.dashboards():
@@ -259,7 +263,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
                 if have >= permissions.RUN:
                     dashboards.append({"id": item["id"], "name": item.get("name", ""), "folder": folder, "description": item.get("description") or "",
                                        "tiles": len(item.get("tiles") or []), "owner": item.get("owner"), "updatedAt": item.get("updatedAt"),
-                                       "access": permissions.NAMES[have]})
+                                       "access": permissions.NAMES[have], **deployed.of_dashboard(item, known)})
         seen_folders = {r["folder"] for r in reports} | {d["folder"] for d in dashboards}
         folders = sorted((set(folders) | {d["folder"] for d in dashboards}) - {"General"} - samples_only(seen_folders))   # General = the top level
         visible = [f for f in folders if permissions.level(session, f, rules) >= permissions.RUN
@@ -396,12 +400,12 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         sync_workspace_copy(saved, lambda data: data.update({k: copy.deepcopy(saved.editor_config.get(k)) for k in
                                                                 ("title", "description", "formats", "defaultFormat",
                                                                  "parameters", "querySource", "queryLanguage", "collection")
-                                                                if k in saved.editor_config}))
+                                                                if k in saved.editor_config}), by=session["username"])
         draft = ctx.find_workspace_entry(report_id, saved.folder) if "connectionId" in changes else None
         if draft is not None:                                  # the next publish of the draft keeps this link
             before = str(draft[1].get("connectionId") or "")
             if before and ctx.counterpart(saved.connection_id, "designer") == saved.connection_id:
-                sync_workspace_copy(saved, lambda data: data.update({"connectionId": saved.connection_id}))
+                sync_workspace_copy(saved, lambda data: data.update({"connectionId": saved.connection_id}), by=session["username"])
             elif before:
                 ctx.remember_counterpart(before, "server", saved.connection_id)
         record_history(report_id, "edited", session["username"], ", ".join(changed), folder=saved.folder)
@@ -481,7 +485,10 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
             for item in analytics_store.dashboards() if not item.get("sample") and wanted(item.get("folder") or "Analytics")]
         folders = sorted(({path for path in list_saved_folders() if wanted(path)} - samples_only({item["folder"] for item in (*report_items, *boards)}))
                          | {item["folder"] for item in (*report_items, *boards)})
-        handle = tempfile.NamedTemporaryFile(prefix="report-server-export-", suffix=".zip", delete=False)
+        try:
+            handle = tempfile.NamedTemporaryFile(prefix="report-server-export-", suffix=".zip", delete=False)
+        except OSError as exc:
+            raise HTTPException(status_code=503, detail=str(tempfiles.problem(exc))) from None
         try:
             with handle:
                 made = build_zip(handle, report_items, boards, folders, f"/{scope}" if scope else "Everything")
@@ -580,7 +587,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
             if meta:
                 data[WORKSPACE_META] = meta
             ctx.draft_connections(data)                        # the draft reads from data sources of the Designer
-        sync_workspace_copy(saved, replace_draft)
+        sync_workspace_copy(saved, replace_draft, by=session["username"])
         record_history(report_id, "restored", session["username"], f"version {number}", folder=saved.folder)
         return {"report": resource_details(saved, session), "versions": ctx.list_versions(report_id, saved.folder)}
 

@@ -19,6 +19,7 @@ from urllib.parse import quote, urlencode
 
 from fastapi import FastAPI, HTTPException, Request
 
+from backend.app import who
 from backend.app.constants import OUTPUT_FORMATS, SIGNED_LINK_KEYS
 from backend.app.db import get_records
 from backend.app.definitions import clean_folder, validate_parameters
@@ -83,6 +84,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
             if request.method not in ("GET", "HEAD"):
                 ctx.require_json_request(request)
             request.state.actor = session["username"]
+            who.note(request.state.actor)
             return {"admin": False, "session": session, "actor": session["username"]}
         require_admin(request)
         return {"admin": True, "session": ctx.current_session(request), "actor": request.state.actor}

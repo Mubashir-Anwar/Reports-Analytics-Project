@@ -17,7 +17,6 @@ from backend.app.constants import BRAND_NAME, BRAND_TAGLINE
 from backend.app.storage.store import get_store
 
 KEY = "settings/branding.json"
-SOURCE_URL = "https://github.com/Mubashir-Anwar/Reports-Analytics-Project"
 NAME_RE = re.compile(r"^[\w &.\-'()+]{2,40}$")
 _CACHE: dict[str, Any] = {"at": 0.0, "value": None}
 _LOCK = threading.Lock()
@@ -35,11 +34,10 @@ def _saved() -> dict[str, Any]:
 
 
 def source_url() -> str:
-    """Where the "Source code" link of every page goes (AGPL-3.0, section 13): REPORTING_SOURCE_URL (https), "" = no link."""
+    """Where the "Source code" link at the bottom of every page goes: REPORTING_SOURCE_URL (https). Not set = no link.
+    Whoever runs a changed version under the AGPL-3.0 sets it to their source (section 13)."""
     own = os.getenv("REPORTING_SOURCE_URL", "").strip()
-    if own.lower() == "off":
-        return ""
-    return own if own.startswith("https://") else SOURCE_URL
+    return own if own.startswith("https://") else ""
 
 
 def branding() -> dict[str, str]:

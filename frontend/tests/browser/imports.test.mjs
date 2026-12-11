@@ -4,13 +4,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { launch } from './chrome.mjs';
-import { ROOT, signIn, startService, withPage } from './harness.mjs';
+import { ROOT, signIn, startAll, stopAll, withPage } from './harness.mjs';
 
 let service;
 let browser;
-before(async () => { [service, browser] = await Promise.all([startService(), launch()]); });
-after(async () => { await browser?.close(); await service?.stop(); });
+before(async () => { [service, browser] = await startAll(); });
+after(async () => { await stopAll(service, browser); });
 
 const FIXTURE = readFileSync(join(ROOT, 'tests', 'fixtures', 'abpl_accounts_opened.jrxml'), 'utf-8');
 const WITH_A_CHART = FIXTURE.replace('<staticText>', '<barChart><chart><reportElement x="0" y="0" width="100" height="40"/></chart></barChart><staticText>');

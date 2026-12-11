@@ -32,7 +32,7 @@ _TOKEN_RE = re.compile(
      |(?P<str>"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')
      |(?P<num>\d+\.\d*(?:[eE][+-]?\d+)?[dDfF]?|\.\d+[dDfF]?|\d+[lL]?)
      |(?P<name>[A-Za-z_][A-Za-z0-9_]*)
-     |(?P<op>\|\||&&|==|!=|<=|>=|[-+*/%<>!?:(),.\[\]])
+     |(?P<op>->|\|\||&&|==|!=|<=|>=|[-+*/%<>!?:(),.\[\]])
     )""",
     re.X,
 )
@@ -89,10 +89,15 @@ def _tokenize(text: str) -> list[tuple[str, Any]]:
 _STATIC_CLASSES = {"Double", "Integer", "Long", "String", "Math", "Boolean", "BigDecimal", "Float", "Short",
                    # java.time (Java 8+): parse / now / format with DateTimeFormatter.ofPattern
                    "Base64",                     # a picture kept as base64 text: Base64.decodeBase64(x) / Base64.getDecoder().decode(x)
-                   "OffsetDateTime", "LocalDateTime", "LocalDate", "ZonedDateTime", "Instant", "DateTimeFormatter"}
+                   "OffsetDateTime", "LocalDateTime", "LocalDate", "ZonedDateTime", "Instant", "DateTimeFormatter",
+                   # lists: Arrays.asList(text.split(",")).stream().map(c -> "x" + c).collect(Collectors.joining(","))
+                   "Arrays", "List", "Collections", "Collectors"}
+# (java.util.Collection) value: the type in brackets changes nothing here
+_CAST_CLASSES = {"Object", "String", "Integer", "Long", "Short", "Double", "Float", "Number", "BigDecimal", "Boolean", "Date",
+                 "Collection", "List", "ArrayList", "Iterable", "Map"}
 _TIME_CLASSES = {"OffsetDateTime", "LocalDateTime", "LocalDate", "ZonedDateTime", "Instant"}
 _NEW_CLASSES = {"Date", "DecimalFormat", "SimpleDateFormat", "Double", "Integer", "Long", "String", "BigDecimal", "Float", "GregorianCalendar",
-                "ByteArrayInputStream"}
+                "ByteArrayInputStream", "ArrayList"}
 _PACKAGE_PREFIXES = ("java", "lang", "util", "text", "math", "sql", "io", "org", "apache", "commons", "codec", "binary")
 
 
@@ -195,17 +200,55 @@ class _Parser:
                 return ("neg", self.unary())
             if self.accept("op", "+"):
                 return self.unary()
+            if self._cast():
+                return self.unary()
             return self.postfix(self.primary())
         finally:
             self.depth -= 1
+
+    def _cast(self) -> bool:
+        """Step over a Java cast, e.g. (java.util.Collection) or (List<String>); False when the bracket is not one."""
+        start = self.pos
+        if self.accept("op", "(") and self.peek()[0] == "name" and self.peek()[1] not in self.local_names:
+            name = self._dotted()[-1]
+            self._generic()
+            if name in _CAST_CLASSES and self.accept("op", ")"):
+                kind, value = self.peek()
+                if kind in ("ref", "str", "num", "name") or (kind, value) == ("op", "("):
+                    return True
+        self.pos = start
+        return False
+
+    def _generic(self) -> None:
+        """Step over <> or <String>."""
+        if self.accept("op", "<"):
+            if self.peek()[0] == "name":
+                self._dotted()
+            self.expect("op", ">")
+
+    def argument(self):
+        """A value, or a lambda with one input: c -> "x" + c."""
+        brackets = 1 if self.peek() == ("op", "(") and self.peek(1)[0] == "name" and self.peek(2) == ("op", ")") else 0
+        kind, name = self.peek(brackets)
+        if kind != "name" or self.peek(1 + 2 * brackets) != ("op", "->"):
+            return self.ternary()
+        if not PARAM_NAME_RE.fullmatch(name) or name in ("true", "false", "null", "new"):
+            raise JExprError(f"{name} cannot be the name before ->")
+        self.pos += 2 + 2 * brackets
+        outer = self.local_names
+        self.local_names = outer | {name}
+        try:
+            return ("lambda", name, self.ternary())
+        finally:
+            self.local_names = outer
 
     def args(self) -> list:
         self.expect("op", "(")
         values = []
         if not self.accept("op", ")"):
-            values.append(self.ternary())
+            values.append(self.argument())
             while self.accept("op", ","):
-                values.append(self.ternary())
+                values.append(self.argument())
             self.expect("op", ")")
         return values
 
@@ -249,6 +292,7 @@ class _Parser:
                 cls = parts[-1]
                 if cls not in _NEW_CLASSES:
                     raise JExprError(f"new {cls} is not supported")
+                self._generic()
                 return ("new", cls, self.args())
             if value in self.local_names:
                 return ("local", value)
@@ -332,6 +376,8 @@ def java_str(value: Any) -> str:
         return repr(value)
     if isinstance(value, (datetime, date)):
         return value.strftime("%a %b %d %H:%M:%S UTC %Y")
+    if isinstance(value, (list, tuple)):
+        return "[" + ", ".join(java_str(item) for item in value) + "]"
     return str(value)
 
 
@@ -887,6 +933,91 @@ def called_functions(text: str) -> set[str]:
     return found
 
 
+class Lambda:
+    """c -> expression: one input, run by the list methods (map, filter) below."""
+
+    def __init__(self, evaluator: "Evaluator", name: str, body: Any):
+        self.evaluator, self.name, self.body = evaluator, name, body
+
+    def __call__(self, value: Any) -> Any:
+        outer = self.evaluator.local_values
+        self.evaluator.local_values = {**outer, self.name: value}
+        try:
+            return self.evaluator.run(self.body)          # its steps count towards the same limit
+        finally:
+            self.evaluator.local_values = outer
+
+
+class Collector:
+    """Collectors.joining(...) (parts is its text) or Collectors.toList() (parts is None)."""
+
+    def __init__(self, parts: list[str] | None):
+        self.parts = parts
+
+
+class Cursor:
+    """list.iterator()"""
+
+    def __init__(self, items: list):
+        self.items, self.at = items, 0
+
+    def hasNext(self) -> bool:  # noqa: N802 - the Java name
+        return self.at < len(self.items)
+
+    def next(self) -> Any:
+        if not self.hasNext():
+            raise JExprError("the list is empty (nothing was chosen)")
+        self.at += 1
+        return self.items[self.at - 1]
+
+
+class Stream:
+    """java.util.stream.Stream over a list: the steps reports use to build text from a list of codes."""
+
+    def __init__(self, items: list):
+        self.items = items
+
+    def call(self, method: str, args: list) -> Any:
+        items = self.items
+        if method in ("map", "filter") and len(args) == 1 and isinstance(args[0], Lambda):
+            work = args[0]
+            return Stream([work(item) for item in items] if method == "map" else [item for item in items if _truthy(work(item))])
+        if method in ("skip", "limit") and len(args) == 1:
+            count = int(to_number(args[0]))
+            if count < 0:
+                raise JExprError(f"{method}() needs 0 or more")
+            return Stream(items[count:] if method == "skip" else items[:count])
+        if method == "distinct" and not args:
+            return Stream([item for index, item in enumerate(items) if item not in items[:index]])
+        if method == "sorted" and not args:
+            return Stream(sorted(items, key=java_str))
+        if method == "count" and not args:
+            return len(items)
+        if method == "toList" and not args:
+            return list(items)
+        if method == "collect" and len(args) == 1 and isinstance(args[0], Collector):
+            if args[0].parts is None:
+                return list(items)
+            between, before, after = (args[0].parts + ["", "", ""])[:3]
+            return _cap(before + between.join(java_str(item) for item in items) + after)
+        raise JExprError(f".stream().{method}() is not supported")
+
+
+def fixed_text(text: str) -> str:
+    """The text an expression always has in its result: "Edith-" + … + "-Workflows" gives Edith-Workflows
+    ("" when that is not known). Used to see that a computed collection name keeps a fixed shape."""
+    def walk(node: Any) -> str:
+        if node[0] == "lit" and isinstance(node[1], str):
+            return node[1]
+        if node[0] == "bin" and node[1] == "+":
+            return walk(node[2]) + walk(node[3])
+        return ""
+    try:
+        return walk(compile_expression(text))
+    except (JExprError, RecursionError):
+        return ""
+
+
 class Evaluator:
     def __init__(self, resolve: Callable[[str, str], Any], local_values: dict[str, Any] | None = None, depth: int = 0):
         self.resolve = resolve
@@ -953,6 +1084,8 @@ class Evaluator:
             if not isinstance(items, (list, tuple)):
                 raise JExprError(".length is only supported on a list (a text needs .length())")
             return len(items)
+        if kind == "lambda":
+            return Lambda(self, node[1], node[2])
         if kind == "local":
             return self.local_values.get(node[1])
         if kind == "fn":
@@ -978,6 +1111,8 @@ class Evaluator:
             return int(to_number(args[0]))
         if cls == "String":
             return java_str(args[0]) if args else ""
+        if cls == "ArrayList" and len(args) <= 1:
+            return list(args[0]) if args and isinstance(args[0], (list, tuple)) else []
         if cls == "ByteArrayInputStream" and len(args) == 1:
             return args[0]                               # the bytes themselves (an image reads them)
         raise JExprError(f"new {cls} is not supported")
@@ -992,6 +1127,16 @@ class Evaluator:
             return int(number)
         if cls == "String" and method == "valueOf":
             return java_str(args[0])
+        if cls == "String" and method == "join" and args:
+            parts = args[1] if len(args) == 2 and isinstance(args[1], (list, tuple)) else args[1:]
+            return _cap(java_str(args[0]).join(java_str(part) for part in parts))
+        if (cls, method) in (("Arrays", "asList"), ("Arrays", "stream"), ("List", "of")):
+            items = list(args[0]) if len(args) == 1 and isinstance(args[0], (list, tuple)) else args
+            return Stream(items) if method == "stream" else items
+        if cls == "Collections" and method in ("emptyList", "singletonList"):
+            return list(args)
+        if cls == "Collectors" and method in ("joining", "toList"):
+            return Collector([java_str(arg) for arg in args] if method == "joining" else None)
         if cls == "Base64" and method in ("getDecoder", "getMimeDecoder", "getUrlDecoder") and not args:
             return Base64Decoder()
         if cls == "Base64" and method == "decodeBase64" and len(args) == 1:
@@ -1063,8 +1208,16 @@ class Evaluator:
                 if not _is_num(index) or int(index) != index or not 0 <= int(index) < len(target):
                     raise JExprError("List.get(): index out of range")
                 return target[int(index)]
+            if method == "stream" and not args:
+                return Stream(list(target))
+            if method == "iterator" and not args:
+                return Cursor(list(target))
             if method in _LIST_METHODS:
                 return _LIST_METHODS[method](target, *args)
+        if isinstance(target, Stream):
+            return target.call(method, args)
+        if isinstance(target, Cursor) and method in ("next", "hasNext") and not args:
+            return getattr(target, method)()
         if isinstance(target, dict) and method in _MAP_METHODS:
             return _MAP_METHODS[method](target, *args)
         if _is_num(target) and method in ("intValue", "longValue", "shortValue"):

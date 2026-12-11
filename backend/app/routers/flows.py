@@ -23,7 +23,7 @@ from fastapi.responses import JSONResponse
 from backend.app import events, flows
 from backend.app.constants import BOOTSTRAP_USERNAME
 from backend.app.db import model
-from backend.app.security import api_keys
+from backend.app.security import api_keys, webhooks
 
 NAME_PATTERN = re.compile(r"^[\w .@()-]{2,64}$")
 ID_PATTERN = re.compile(r"^fl_[a-f0-9]{12}$")
@@ -31,6 +31,7 @@ ID_PATTERN = re.compile(r"^fl_[a-f0-9]{12}$")
 
 def view(item: dict[str, Any]) -> dict[str, Any]:
     out = {name: item.get(name) for name in ("id", "name", "trigger", "steps", "createdBy", "lastStatus")}
+    out["steps"] = [{**step, "url": webhooks.shown_url(step["url"])} if step.get("url") else step for step in item.get("steps") or []]
     out.update({"enabled": bool(item.get("enabled")), "createdAt": model.iso(item.get("createdAt")),
                 "updatedAt": model.iso(item.get("updatedAt")), "lastRunAt": model.iso(item.get("lastRunAt")),
                 "nextRunAt": model.iso(item.get("nextRunAt"))})
@@ -55,6 +56,11 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
             raise HTTPException(status_code=422, detail="Name: 2-64 letters, numbers, spaces, dot, @, _, ( ) or - (e.g. Daily sales mail)")
         if any(f["id"] != (current or {}).get("id") and str(f.get("name", "")).casefold() == name.casefold() for f in flows.load()):
             raise HTTPException(status_code=409, detail="A flow with this name already exists")
+        # the page sends back the addresses it was shown (webhooks.shown_url): those are unchanged
+        known = {webhooks.shown_url(step["url"]): step["url"] for step in (current or {}).get("steps") or [] if step.get("url")}
+        if isinstance(merged.get("steps"), list):
+            merged["steps"] = [{**step, "url": known.get(step.get("url"), step.get("url"))} if isinstance(step, dict) and step.get("url") else step
+                               for step in merged["steps"]]
         try:
             trigger = flows.clean_trigger(merged.get("trigger"))
             steps = flows.clean_steps(merged.get("steps"))

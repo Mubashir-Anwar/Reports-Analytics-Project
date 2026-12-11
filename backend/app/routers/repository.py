@@ -125,7 +125,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
             saved = save_report_payload(
                 definition_payload,
                 expected_id=definition.report_id if existing is not None else None,
-                previous=existing,
+                previous=existing, user=request.state.actor,
             )
         except HTTPException:
             raise
@@ -138,7 +138,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
             payload = await request.json()
         except Exception:
             raise HTTPException(status_code=400, detail="Send a valid JSON body") from None
-        return {"report": admin_report_payload(save_report_payload(payload))}
+        return {"report": admin_report_payload(save_report_payload(payload, user=request.state.actor))}
 
     @app.put("/api/admin/reports/{report_id}")
     async def admin_update_report(report_id: str, request: Request) -> dict[str, Any]:
@@ -153,7 +153,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         if previous is None and isinstance(payload, dict):
             target = clean_folder(payload.get("folder")) or "General"
             previous = dict.get(reports_by_id, f"{target}/{report_id}") or reports_by_id.find(report_id)
-        return {"report": admin_report_payload(save_report_payload(payload, report_id, previous=previous))}
+        return {"report": admin_report_payload(save_report_payload(payload, report_id, previous=previous, user=request.state.actor))}
 
     @app.delete("/api/admin/reports/{report_id}")
     def admin_delete_report(report_id: str, request: Request) -> dict[str, str]:

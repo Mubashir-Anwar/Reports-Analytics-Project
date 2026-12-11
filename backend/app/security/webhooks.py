@@ -31,10 +31,20 @@ from backend.app.logs import LOG
 from backend.app.security import outbound
 from backend.app.security.outbound import check_url
 
-__all__ = ["check_url", "deliver", "deliver_later", "new_secret", "signature", "urlparse"]
+__all__ = ["check_url", "deliver", "deliver_later", "new_secret", "shown_url", "signature", "urlparse"]
 
 TIMEOUT_SECONDS = 5
 RETRY_SECONDS = 10
+
+
+def shown_url(url: str) -> str:
+    """The address as people may see it again: the rest of a webhook's address is often its password (whoever knows it
+    can send), so only the host is shown, with six letters that tell two addresses apart."""
+    parsed = urlparse(str(url or ""))
+    if parsed.path in ("", "/") and not parsed.query and not parsed.fragment:
+        return url
+    host = parsed.netloc.rpartition("@")[2]
+    return f"{parsed.scheme}://{host}/…{hashlib.sha256(url.encode('utf-8')).hexdigest()[:6]}"
 
 
 def new_secret() -> str:

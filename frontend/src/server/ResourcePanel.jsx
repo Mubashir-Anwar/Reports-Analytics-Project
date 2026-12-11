@@ -64,6 +64,10 @@ function OverviewTab({ info, onSave }) {
         <dt>ID</dt><dd><code>{info.id}</code></dd>
         <dt>Location</dt><dd>/{info.folder}</dd>
         <dt>File</dt><dd>{info.file.name}{info.file.size ? ` · ${(info.file.size / 1024).toFixed(1)} KB` : ''} · changed {formatWhen(info.file.modifiedAt)}</dd>
+        <dt>Last modified by</dt><dd>{info.modifiedBy || 'not known'}</dd>
+        <dt>Last modified date</dt><dd>{info.modifiedAt ? formatWhen(info.modifiedAt) : 'not known'}</dd>
+        <dt>Deployed by</dt><dd>{info.deployedBy || 'not known'}</dd>
+        <dt>Deployed date</dt><dd>{info.deployedAt ? formatWhen(info.deployedAt) : 'not known'}</dd>
         <dt>Data source</dt><dd>{info.connection.name} <code>{info.connection.id}</code>{info.connection.missing ? ' (missing!)' : ''}</dd>
         <dt>Fields</dt><dd>{info.columns.join(', ') || '—'}</dd>
         <dt>Design</dt><dd>{d.bands.length ? `${d.bands.length} bands, ${d.elements} elements` : 'simple table layout (no band design)'}{Object.keys(d.components || {}).filter((k) => ['table', 'crosstab', 'list', 'chart', 'subreport', 'image'].includes(k)).map((k) => ` · ${d.components[k]} ${k}`).join('')}</dd>

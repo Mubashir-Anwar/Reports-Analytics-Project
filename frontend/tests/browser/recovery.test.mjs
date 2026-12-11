@@ -2,13 +2,12 @@
 // password on the sign-in page (Forgot password → I am a super admin).
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
-import { launch } from './chrome.mjs';
-import { signIn, startService, withPage } from './harness.mjs';
+import { signIn, startAll, stopAll, withPage } from './harness.mjs';
 
 let service;
 let browser;
-before(async () => { [service, browser] = await Promise.all([startService(), launch()]); });
-after(async () => { await browser?.close(); await service?.stop(); });
+before(async () => { [service, browser] = await startAll(); });
+after(async () => { await stopAll(service, browser); });
 
 describe('recovery codes', () => {
   it('a super admin makes 10 codes, and one sets a new password once', () => withPage(browser, 'recovery-codes', async (page) => {

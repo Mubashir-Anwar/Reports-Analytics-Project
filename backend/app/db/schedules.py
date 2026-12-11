@@ -64,6 +64,19 @@ class _Links:
         return self._users.get(str(username or "").casefold())
 
 
+def _sealed(job: dict[str, Any], stored: dict[str, Any] | None) -> dict[str, Any]:
+    """The values the report runs with; the sensitive ones (job["sensitive"], jobs/runner.py) encrypted. One that did not
+    change keeps its stored text (encrypting again gives another text, and the row would be written for nothing)."""
+    from backend.app.security.secrets import seal, unseal  # noqa: PLC0415
+    values = dict(job.get("parameters") or {})
+    before = (stored or {}).get("parameters") or {}
+    for name in job.get("sensitive") or ():
+        if isinstance(values.get(name), str):
+            kept = before.get(name)
+            values[name] = kept if isinstance(kept, str) and kept != values[name] and unseal(kept) == values[name] else seal(values[name])
+    return values
+
+
 def _schedule_row(job: dict[str, Any], links: _Links) -> dict[str, Any]:
     recurrence = dict(job.get("recurrence") or {})
     last = job.get("lastRun") if isinstance(job.get("lastRun"), dict) else None
@@ -124,7 +137,11 @@ def load_schedules() -> list[dict[str, Any]]:
     targets: dict[str, list[dict[str, Any]]] = {}
     for target in db.find(ent.SCHEDULE_TARGETS):
         targets.setdefault(target["scheduleId"], []).append(target)
-    return [_job(row, targets.get(row["scheduleId"], [])) for row in db.find(ent.SCHEDULES)]
+    from backend.app.security.secrets import unseal  # noqa: PLC0415
+    jobs = [_job(row, targets.get(row["scheduleId"], [])) for row in db.find(ent.SCHEDULES)]
+    for job in jobs:
+        job["parameters"] = {name: unseal(value) for name, value in job["parameters"].items()}
+    return jobs
 
 
 def save_schedules(items: list[dict[str, Any]]) -> None:
@@ -136,7 +153,7 @@ def save_schedules(items: list[dict[str, Any]]) -> None:
     current_targets = {(row["scheduleId"], row["targetId"]): row for row in db.find(ent.SCHEDULE_TARGETS)}
     wanted_targets: set[tuple[str, str]] = set()
     for job in items:
-        row = _schedule_row(job, links)
+        row = {**_schedule_row(job, links), "parameters": _sealed(job, current.get(job["id"]))}
         if not _same(ent.SCHEDULES, current.get(job["id"]), row):
             db.put(ent.SCHEDULES, row)
         for target in _target_rows(job):

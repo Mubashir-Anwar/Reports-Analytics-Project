@@ -224,7 +224,7 @@ The Server holds the published reports and dashboards in folders. Each person se
 
 ### 3.1 Tabs
 
-- **Repository**: folders, reports and dashboards. Chips filter the list: All, Reports, Dashboards, Scheduled, Failed. A *Running now* strip shows reports being made.
+- **Repository**: folders, reports and dashboards. Chips filter the list: All, Reports, Dashboards, Scheduled, Failed. A *Running now* strip shows reports being made. Two columns say who **last modified** each item and who **deployed** it (published, uploaded or copied it to the Server), and when; the same is in a report's *Overview*. Moving an item changes neither.
 - **Data sources**: the data sources of the Server part.
 - **Schedules**: every schedule in one list.
 - **Runs**: every run with its status, who ran it, how long it took, and the output file.

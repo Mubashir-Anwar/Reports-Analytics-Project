@@ -3,8 +3,7 @@ import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { createServer } from 'node:http';
 import { after, before, describe, it } from 'node:test';
-import { launch } from './chrome.mjs';
-import { signIn, startService, withPage } from './harness.mjs';
+import { signIn, startAll, stopAll, withPage } from './harness.mjs';
 
 let service;
 let browser;
@@ -18,9 +17,9 @@ before(async () => {
     req.on('end', () => { calls.push({ headers: req.headers, body }); res.writeHead(200); res.end('ok'); });
   });
   await new Promise((done) => receiver.listen(0, '127.0.0.1', done));
-  [service, browser] = await Promise.all([startService(), launch()]);
+  [service, browser] = await startAll();
 });
-after(async () => { await browser?.close(); await service?.stop(); receiver?.close(); delete process.env.REPORTING_WEBHOOK_ALLOW_PRIVATE; });
+after(async () => { await stopAll(service, browser); receiver?.close(); delete process.env.REPORTING_WEBHOOK_ALLOW_PRIVATE; });
 
 const settle = (page) => page.waitFor(`document.readyState === 'complete' && !document.body.innerText.includes('Loading…')`, { what: 'the page to finish loading' });
 

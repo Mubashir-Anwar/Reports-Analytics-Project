@@ -144,6 +144,8 @@ def check_url(url: str) -> str:
         raise ValueError("The webhook URL must start with https:// (or http://) and name a host")
     if parsed.username or parsed.password:
         raise ValueError("Put no user name or password in the webhook URL; the call is signed instead")
+    if "/…" in str(url):
+        raise ValueError("This is only the beginning of the address: paste the whole webhook URL again")
     if len(url) > MAX_URL:
         raise ValueError("The webhook URL is too long")
     port = port or (443 if parsed.scheme == "https" else 80)
