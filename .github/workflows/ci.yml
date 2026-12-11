@@ -56,7 +56,7 @@ jobs:
       MYSQL_TEST_URL: mysql://reporting_test:reporting_test@127.0.0.1:3306/reporting_test
       MONGO_TEST_URL: mongodb://127.0.0.1:27017
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0  # the whole history, for the key scan below
       - uses: actions/setup-python@v6
@@ -124,7 +124,7 @@ jobs:
       MSSQL_TEST_URL: sqlserver://sa:Reporting_Test_123@127.0.0.1:1433/master
       ORACLE_TEST_URL: oracle://reporting_test:reporting_test@127.0.0.1:1521/?service_name=FREEPDB1
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
@@ -159,7 +159,7 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v5
         with:
           node-version: "22"
@@ -173,7 +173,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15     # takes about 2
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
@@ -210,7 +210,7 @@ jobs:
     timeout-minutes: 30
     needs: [backend, frontend, system-db, browser]
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Build the image (not pushed; release.yml publishes it)
         run: docker build --build-arg REVISION="$GITHUB_SHA" -t analysis:ci .
       - name: Start it and wait for an HTTP answer
@@ -242,7 +242,7 @@ jobs:
     timeout-minutes: 30
     needs: [backend, frontend, system-db, browser]
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: The manifests render (tests/test_kubernetes_manifests.py checks the rules)
         run: |
           kubectl kustomize deploy/kubernetes > /tmp/analysis-k8s.yaml
