@@ -228,34 +228,35 @@ function Chart({ tile, result, selected, onPick, onHover }) {
     return words ? { ...sized(drawing, words.size), ...(words.font ? { textStyle: { fontFamily: words.font } } : {}) } : drawing;
   }, [tile, result, dark, look, palette, words, fonts]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const drawn = useRef(false);
   const [ready, setReady] = useState(false);     // the chart library arrives on the first chart (echartsLoader.js)
-  const withMaps = useRef(needsMaps(option));
+  // once a map or heatmap was shown: the chart is made again after their parts arrive, because a chart made earlier
+  // never uses them (a heatmap in it would be all one colour)
+  const mapped = useRef(false);
+  if (needsMaps(option)) mapped.current = true;
+  const withMaps = mapped.current;
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let gone = false;
     let observer = null;
-    loadEcharts({ withMaps: withMaps.current }).then((echarts) => {
+    loadEcharts({ withMaps }).then((echarts) => {
       if (gone || !box.current) return;
       chart.current = echarts.init(box.current, null, { renderer: 'canvas' });
       observer = new ResizeObserver(() => chart.current?.resize());
       observer.observe(box.current);
       setReady(true);
     }).catch(() => { if (!gone) setFailed(true); });
-    return () => { gone = true; observer?.disconnect(); chart.current?.dispose(); chart.current = null; };
-  }, []);
+    return () => { gone = true; observer?.disconnect(); chart.current?.dispose(); chart.current = null; drawn.current = false; setReady(false); };
+  }, [withMaps]);
   // the first time a full draw (with the grow-in); after that the old chart morphs into the new one
-  const drawn = useRef(false);
+  // (a map and a model's result always start afresh: a forecast's legend and colours must not stay behind in the
+  // correlation after it, nor the groups that are gone)
+  const afresh = tile.type === 'map' || tile.type === 'ml';
   useEffect(() => {
     if (!chart.current) return undefined;
-    let gone = false;
-    const draw = () => {
-      if (gone || !chart.current) return;
-      chart.current.setOption(option, { notMerge: !drawn.current || tile.type === 'map', lazyUpdate: false });
-      drawn.current = true;
-    };
-    if (needsMaps(option)) loadEcharts({ withMaps: true }).then(draw).catch(() => setFailed(true));   // e.g. changed into a heatmap
-    else draw();
-    return () => { gone = true; };
+    chart.current.setOption(option, { notMerge: !drawn.current || afresh, lazyUpdate: false });
+    drawn.current = true;
+    return undefined;
   }, [option, ready]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const instance = chart.current;
