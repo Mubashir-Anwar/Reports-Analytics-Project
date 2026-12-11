@@ -118,7 +118,7 @@ def workspace_folders(ctx: SimpleNamespace, entries: list[tuple[str, dict[str, A
     return sorted(found, key=lambda item: (item.casefold(), item))
 
 
-def sync_workspace_copy(ctx: SimpleNamespace, definition: Any, update: Any) -> None:
+def sync_workspace_copy(ctx: SimpleNamespace, definition: Any, update: Any, by: str = "") -> None:
     """A change made on the server is also made in the designer's workspace copy (same folder and ID), so the next
     publish keeps it."""
     entry = ctx.find_workspace_entry(definition.report_id, definition.folder)
@@ -129,5 +129,7 @@ def sync_workspace_copy(ctx: SimpleNamespace, definition: Any, update: Any) -> N
     meta = dict(data.get(WORKSPACE_META) or {})
     stamp = ctx.now_iso()
     meta.update({"updatedAt": stamp, "publishedAt": stamp, "publishedFolder": data.get("folder", "General")})
+    if by:
+        meta["updatedBy"] = by
     data[WORKSPACE_META] = meta
     get_store().write_json(path, data)

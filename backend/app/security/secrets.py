@@ -15,6 +15,7 @@ import os
 import secrets
 from typing import Any
 
+from backend.app import who
 from backend.app.constants import PROJECT_ROOT
 from backend.app.logs import LOG
 from backend.app.storage.store import get_store
@@ -37,6 +38,33 @@ def _cipher():
         if len(raw) < 32:
             raise RuntimeError("REPORTING_SECRETS_KEY must be a Fernet key or a passphrase of at least 32 characters") from None
         return Fernet(base64.urlsafe_b64encode(hashlib.sha256(raw.encode("utf-8")).digest()))
+
+
+SEALED = "sealed:fernet-v1:"
+
+
+def seal(text: str) -> str:
+    """A sensitive value inside an ordinary row (a schedule's CNIC, the address of a flow's webhook): encrypted with
+    REPORTING_SECRETS_KEY when it is set, like the secrets table; without the key it stays as it is."""
+    cipher = _cipher()
+    if cipher is None or not text or str(text).startswith(SEALED):
+        return text
+    return SEALED + cipher.encrypt(str(text).encode("utf-8")).decode("ascii")
+
+
+def unseal(text: Any) -> Any:
+    """The value again. One that cannot be opened (another key) becomes empty, so one row never stops the others."""
+    if not isinstance(text, str) or not text.startswith(SEALED):
+        return text
+    cipher = _cipher()
+    from cryptography.fernet import InvalidToken
+    try:
+        if cipher is None:
+            raise InvalidToken
+        return cipher.decrypt(text[len(SEALED):].encode("utf-8")).decode("utf-8")
+    except (InvalidToken, ValueError):
+        LOG.error("A sealed value cannot be opened: is REPORTING_SECRETS_KEY the key it was saved with?")
+        return ""
 
 
 SYSTEM, SERVICE = "system", "service"
@@ -181,14 +209,36 @@ def _save_private_secrets(payload: dict[str, Any], *, by: str = "") -> None:
         stored = cipher.encrypt(json.dumps(value, ensure_ascii=False).encode("utf-8")).decode("ascii") if cipher else value
         db.put(ent.SECRETS, {"secretId": secret_id, "ownerType": owner_type, "ownerId": owner_id[:120], "secretName": name[:120],
                              "encryptedValue": stored, "keyVersion": ENCRYPTED_FORMAT if cipher else "plain",
-                             "updatedBy": by or None, "updatedAt": model.now()})
+                             "updatedBy": by or who.now(), "updatedAt": model.now()})
     for secret_id in set(current) - keep:
         db.delete(ent.SECRETS, secret_id)
     store = get_store()
     old_document = store.read_json("private_secrets.json")
     if old_document is not None:                                # the older document: kept aside, no longer read
-        store.write_json("migrated/private_secrets.json", old_document, private=True)
+        store.write_json(OLD_DOCUMENT, _closed(old_document), private=True)
         store.delete("private_secrets.json")
+
+
+OLD_DOCUMENT = "migrated/private_secrets.json"
+
+
+def _closed(document: Any) -> Any:
+    """The older document as it is put aside: encrypted too, or its passwords would stay readable for ever."""
+    cipher = _cipher()
+    if cipher is None or (isinstance(document, dict) and document.get("format") == ENCRYPTED_FORMAT):
+        return document
+    return {"format": ENCRYPTED_FORMAT, "data": cipher.encrypt(json.dumps(document, ensure_ascii=False).encode("utf-8")).decode("ascii")}
+
+
+def close_old_document() -> bool:
+    """At start-up: an older document that was put aside readable (before a key was set) is encrypted now."""
+    store = get_store()
+    document = store.read_json(OLD_DOCUMENT)
+    if document is None or _closed(document) == document:
+        return False
+    store.write_json(OLD_DOCUMENT, _closed(document), private=True)
+    LOG.info("The older secrets document that was put aside is now encrypted")
+    return True
 
 
 def upgrade_secrets() -> int:

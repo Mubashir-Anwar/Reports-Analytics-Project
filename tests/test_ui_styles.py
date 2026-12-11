@@ -1,6 +1,9 @@
 """Page styles (Unikrew, PixelFX, Studio, Bold): each user's own choice on the server, and the admin's default for everyone else."""
+import re
 import sys
 from pathlib import Path
+
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -58,3 +61,18 @@ def test_deleting_a_user_removes_their_style(client):
     client.cookies.clear()
     assert client.delete("/api/admin/users/temp", headers=ADMIN_HEADERS).status_code == 200
     assert not ent.get_entities().find(ent.USER_SETTINGS)
+
+
+@pytest.mark.parametrize("page", ["admin", "analytics", "embed", "home", "index", "query", "server"])
+def test_the_theme_is_read_before_the_page_is_drawn(page):
+    """theme.js stays an ordinary script in <head>, before the page's own module: as a module it would run after the first
+    paint and the page would flash in the wrong colours."""
+    root = Path(__file__).resolve().parent.parent
+    for place in (root / "frontend" / f"{page}.html", next((root / "ui" / "app").rglob(f"{page}.html"))):
+        html = place.read_text(encoding="utf-8")
+        head = html[:html.index("</head>")]
+        theme = re.search(r"<script\b([^>]*)\bsrc=\"/assets/brand/theme\.js\"([^>]*)>", head)
+        assert theme, place
+        assert not re.search(r"module|defer|async", theme[1] + theme[2]), place
+        module = re.search(r"<script\b[^>]*type=\"module\"", html)
+        assert module and theme.start() < module.start(), place

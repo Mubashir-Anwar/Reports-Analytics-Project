@@ -14,6 +14,7 @@ from typing import Any
 
 from fastapi import HTTPException, Request
 
+from backend.app import who
 from backend.app.constants import (
     MIN_ACCESS_SECRET_LENGTH,
     RIGHT_LABELS,
@@ -213,12 +214,14 @@ def require_admin(ctx: SimpleNamespace, request: Request, role: str = "admin") -
         expected = os.getenv("REPORTING_ADMIN_TOKEN", "")
         if expected and secrets.compare_digest(provided, expected):
             request.state.actor = "admin token"
+            who.note(request.state.actor)
             request.state.session = None
             return "admin"
         designer_token = os.getenv("REPORTING_DESIGNER_TOKEN", "").strip()
         if len(designer_token) >= ROLE_TOKEN_MIN_LENGTH and secrets.compare_digest(provided, designer_token):
             if role in ("designer", "query", "sources"):
                 request.state.actor = "designer token"
+                who.note(request.state.actor)
                 request.state.session = None
                 return "designer"
             raise HTTPException(status_code=403, detail="This action needs the admin token; the designer token cannot change data sources, delete items or read logs")
@@ -238,6 +241,7 @@ def require_admin(ctx: SimpleNamespace, request: Request, role: str = "admin") -
     if request.method not in ("GET", "HEAD"):
         ctx.require_json_request(request)
     request.state.actor = session["username"]
+    who.note(request.state.actor)
     request.state.session = session
     return "admin" if "admin" in rights else "designer"
 

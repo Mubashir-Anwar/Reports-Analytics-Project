@@ -67,6 +67,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from backend.app import deployed
 from backend.app.analytics import (
     bundle,
     engine,
@@ -251,6 +252,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         for record in result.pop("newDatasets"):
             refresher.request(record, "upload", session["username"])
         board = result["dashboard"]
+        deployed.write("dashboard", board["id"], deployed.changed(None, "uploaded", session["username"]))
         audit(request, session, "analytics.dashboard.uploaded", board["id"],
               {"name": board["name"], "folder": folder, "datasetsCreated": result["created"], "replaced": result["replaced"]})
         return {**result, "dashboard": dashboard_view(board, session)}
@@ -708,6 +710,8 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         except (ValueError, TypeError) as exc:
             raise bad(exc) from None
         add_saved_folder(folder)
+        for board in result["dashboards"]:
+            deployed.write("dashboard", board["id"], deployed.changed(None, "uploaded", session["username"]))
         for record in result.pop("newDatasets"):
             refresher.request(record, "upload", session["username"])
         audit(request, session, "analytics.powerbi.imported", ",".join(board["id"] for board in result["dashboards"]),

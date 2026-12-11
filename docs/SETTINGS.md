@@ -212,8 +212,8 @@ REPORTING_INSTANCES=1
 # ------------------------------------------------------------------ web address, cookies and sessions
 # The address people use, for links in e-mails (password links). Empty = no such links are sent.
 REPORTING_PUBLIC_URL=
-# The "Source code" link at the bottom of every page (the AGPL asks for it). A changed version: the address of its own
-# source (https). off = no link (commercial licence only).
+# Empty = no "Source code" link. An address (https) shows one at the bottom of every page; the AGPL asks for it when you run
+# a changed version: the address of that version's source.
 REPORTING_SOURCE_URL=
 # true behind HTTPS: cookies only over HTTPS, and the HSTS header.
 REPORTING_SECURE_COOKIES=false
@@ -299,12 +299,12 @@ deleted like any other one. New installations should not use them.
 | `STORAGE_DB_PASSWORD` | yes | Password of the PostgreSQL system database |
 | `REPORTING_ADMIN_TOKEN` | yes | Long random value, for automation (the same in every instance) |
 | `REPORTING_SESSION_SECRET` | yes | Long random value: signs the sign-ins |
-| `REPORTING_SECRETS_KEY` | yes | Long random value: encrypts data source passwords |
+| `REPORTING_SECRETS_KEY` | yes | Long random value: encrypts data source passwords, webhook addresses and the sensitive values of schedules |
 | `REPORTING_ACCESS_SECRET` | no | Signed report links of a website |
 | `REPORTING_PUBLIC_URL` | no | The address people use, e.g. `https://reports.example.com` |
 | `REPORTING_TIMEZONE` | no | e.g. `Asia/Karachi` |
 | `ANALYSIS_IMAGE` | no | The published image to run instead of building one, e.g. `ghcr.io/mubashir-anwar/analysis:0.3.0` |
-| `REPORTING_SOURCE_URL` | no | Where the **Source code** link of every page goes (a changed version: your own source, as the AGPL asks); `off` = no link |
+| `REPORTING_SOURCE_URL` | no | An https address shows a **Source code** link to it at the bottom of every page (a changed version under the AGPL: your own source); empty = no link |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | no | E-mail for scheduled reports |
 
 Random values: `python -c "import secrets; print(secrets.token_urlsafe(48))"`

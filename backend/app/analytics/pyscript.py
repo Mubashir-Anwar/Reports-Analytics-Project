@@ -35,13 +35,13 @@ import shutil
 import signal
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from pathlib import Path
 from typing import Any, Callable
 
 from backend.app.analytics import settings
+from backend.app.connectors import tempfiles
 from backend.app.logs import LOG
 
 SANDBOX = Path(__file__).with_name("pysandbox.py")
@@ -400,7 +400,7 @@ def run(script: str, inputs: list[dict[str, Any]], *, output: Path | None = None
     if missing:
         raise ValueError(missing)
     started = time.monotonic()
-    work = Path(tempfile.mkdtemp(prefix="rs-py-"))
+    work = Path(tempfiles.make_folder("rs-py-"))
     try:
         frames = [{"name": str(item.get("name") or item["id"]), "id": item["id"], "frame": _load_frame(item, max_rows())}
                   for item in inputs]

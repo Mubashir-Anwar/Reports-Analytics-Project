@@ -279,6 +279,24 @@ class JobRunner:
         return removed
 
     # ------------------------------------------------------------- scheduling
+    def seal_schedules(self) -> int:
+        """At start-up: schedules saved before their sensitive values were kept encrypted. Returns how many changed."""
+        changed = 0
+        with store.LOCK:
+            schedules = store.load_schedules()
+            for job in schedules:
+                try:
+                    definition = self.ctx.reports_by_id.find(job["reportId"], job.get("folder") or None)
+                except AmbiguousReport:
+                    definition = None
+                names = sorted(self.ctx.sensitive_parameters(definition) & set(job["parameters"])) if definition else job.get("sensitive") or []
+                if names != (job.get("sensitive") or []):
+                    job["sensitive"] = names
+                    changed += 1
+            if changed:
+                store.save_schedules(schedules)
+        return changed
+
     def tick(self, now: datetime | None = None) -> list[dict[str, Any]]:
         """Start every enabled schedule whose time has come and move it to its next time. Returns the runs."""
         now = now or _now()
@@ -406,10 +424,12 @@ class JobRunner:
         except HTTPException as exc:
             run.update({"status": "failed", "error": str(exc.detail)})
             audit["errorCode"] = str(exc.status_code)
+            audit["errorMessage"] = run["error"][:500]
         except Exception as exc:  # noqa: BLE001 - every failure is recorded on the run
             LOG.warning("Job run %s (%s) failed: %s", run["id"], run["reportId"], exc)
             run.update({"status": "failed", "error": str(exc)[:500] or exc.__class__.__name__})
             audit["errorCode"] = "job_error"
+            audit["errorMessage"] = run["error"]
         finally:
             run["finishedAt"] = _iso(_now())
             audit["durationMs"] = int((time.monotonic() - started) * 1000)

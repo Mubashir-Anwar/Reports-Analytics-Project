@@ -2,45 +2,92 @@
 // launch() starts Chrome; browser.page() opens a page in its own context (own cookies); a page can goto, wait for a
 // condition, click and type like a person (real mouse and keyboard events), and collects the page's JavaScript errors.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
+import { makeFolder, removeFolder, sleep, stopProcess, track } from './processes.mjs';
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const HELP = 'The browser tests need Google Chrome, Chromium or Microsoft Edge on this machine (nothing is downloaded). '
+  + 'Install one, or set CHROME_PATH to its program file. docs/TESTING.md, "Browser tests", has the rest.';
 
 export function findChrome() {
-  if (process.env.CHROME_PATH) return process.env.CHROME_PATH;
+  const own = process.env.CHROME_PATH;
+  if (own) {
+    if (!existsSync(own)) throw new Error(`CHROME_PATH points to a file that does not exist: ${own}\n${HELP}`);
+    return own;
+  }
   const fixed = [
     'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
     'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   ];
   const onPath = ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'microsoft-edge']
-    .flatMap((name) => (process.env.PATH || '').split(delimiter).map((dir) => join(dir, name)));
+    .flatMap((name) => (process.env.PATH || '').split(delimiter).filter(Boolean).map((dir) => join(dir, name)));
   const found = [...fixed, ...onPath].find((file) => existsSync(file));
-  if (!found) throw new Error('No Chrome or Edge found: set CHROME_PATH');
+  if (!found) throw new Error(`No Chrome or Edge was found.\n${HELP}`);
   return found;
 }
 
-export async function launch() {
-  const profile = mkdtempSync(join(tmpdir(), 'rs-chrome-'));
-  const args = ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-extensions',
+/** Why Chrome did not start, with what is needed to find out: the program, its profile folder, its own last words. */
+function notStarted(what, file, profile, words) {
+  const said = words.join('').trim().slice(-1500);
+  return new Error(`Chrome did not start: ${what}\n  program: ${file}\n  profile: ${profile}\n`
+    + `  it said: ${said || '(nothing)'}\n`
+    + 'A security program, a sandbox or a policy may keep it from starting, or from writing to the temporary folder.\n'
+    + `Try it by hand: "${file}" --headless=new --user-data-dir="${profile}-try" --dump-dom about:blank\n${HELP}`);
+}
+
+/** Starts headless Chrome. `before`: arguments ahead of Chrome's own (the driver's tests start other programs with it). */
+export async function launch({ file = findChrome(), before = [], timeout = 30000 } = {}) {
+  const profile = makeFolder('rs-chrome-');
+  const args = [...before, '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-extensions',
     '--disable-background-networking', '--disable-sync', '--password-store=basic', '--remote-debugging-port=0',
     `--user-data-dir=${profile}`, '--window-size=1366,900', ...(process.platform === 'linux' ? ['--no-sandbox'] : []), 'about:blank'];
-  const proc = spawn(findChrome(), args, { stdio: 'ignore' });
-  const portFile = join(profile, 'DevToolsActivePort');
-  for (let i = 0; i < 300 && !existsSync(portFile); i += 1) await sleep(50);
-  if (!existsSync(portFile)) { proc.kill(); throw new Error('Chrome did not start'); }
-  let lines = [];
-  for (let i = 0; i < 50 && lines.length < 2; i += 1) { lines = readFileSync(portFile, 'utf8').trim().split('\n'); if (lines.length < 2) await sleep(50); }
-  const socket = new WebSocket(`ws://127.0.0.1:${lines[0]}${lines[1]}`);
-  await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = () => reject(new Error('DevTools did not answer')); });
-  return new Browser(socket, proc, profile);
+  const words = [];
+  let proc;
+  let failed = '';
+  try {
+    try {
+      proc = track(spawn(file, args, { stdio: ['ignore', 'ignore', 'pipe'] }));
+    } catch (error) {                                    // Windows refuses some files at once
+      throw notStarted(`it could not be run (${error.code || error.message})`, file, profile, words);
+    }
+    proc.on('error', (error) => { failed = `it could not be run (${error.code || error.message})`; });
+    proc.on('exit', (code, signal) => { failed ||= `it ended at once (${signal || `exit code ${code}`})`; });
+    proc.stderr?.on('data', (chunk) => { words.push(String(chunk)); if (words.length > 50) words.shift(); });
+    const portFile = join(profile, 'DevToolsActivePort');
+    const end = Date.now() + timeout;
+    let lines = [];
+    while (lines.length < 2) {
+      if (failed) throw notStarted(failed, file, profile, words);
+      if (Date.now() > end) throw notStarted(`it gave no DevTools port in ${timeout / 1000} s`, file, profile, words);
+      try { lines = readFileSync(portFile, 'utf8').trim().split('\n'); } catch { lines = []; }
+      if (lines.length < 2) await sleep(50);
+    }
+    const socket = new WebSocket(`ws://127.0.0.1:${lines[0]}${lines[1]}`);
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(notStarted('its DevTools port did not answer in 10 s', file, profile, words)), 10000);
+      socket.onopen = () => { clearTimeout(timer); resolve(); };
+      socket.onerror = () => { clearTimeout(timer); reject(notStarted('its DevTools port refused the connection', file, profile, words)); };
+    });
+    return new Browser(socket, proc, profile);
+  } catch (error) {
+    if (proc) await stopProcess(proc);
+    await removeFolder(profile, { tries: 10 });
+    throw error;
+  }
 }
+
+const ANSWER_MS = 60000;         // the longest one command may take
 
 class Browser {
   constructor(socket, proc, profile) {
     Object.assign(this, { socket, proc, profile, next: 1, waiting: new Map(), listeners: new Set() });
+    // Chrome that ends (or is ended) must fail the test that waits for it, not leave it waiting
+    socket.onclose = () => {
+      this.closed = true;
+      for (const { reject, method } of this.waiting.values()) reject(new Error(`${method}: Chrome has ended`));
+      this.waiting.clear();
+    };
     socket.onmessage = (event) => {
       const message = JSON.parse(event.data);
       if (message.id && this.waiting.has(message.id)) {
@@ -54,9 +101,14 @@ class Browser {
   }
 
   send(method, params = {}, sessionId = undefined) {
+    if (this.closed) return Promise.reject(new Error(`${method}: Chrome has ended`));
     const id = this.next++;
-    this.socket.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
-    return new Promise((resolve, reject) => this.waiting.set(id, { resolve, reject, method }));
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { this.waiting.delete(id); reject(new Error(`${method}: Chrome did not answer in ${ANSWER_MS / 1000} s`)); }, ANSWER_MS);
+      const done = (end) => (value) => { clearTimeout(timer); end(value); };
+      this.waiting.set(id, { resolve: done(resolve), reject: done(reject), method });
+      this.socket.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+    });
   }
 
   /** A new page in a context of its own: its own cookies and storage, like a new private window. */
@@ -75,10 +127,9 @@ class Browser {
 
   async close() {
     try { await Promise.race([this.send('Browser.close'), sleep(3000)]); } catch { /* already gone */ }
-    this.proc.kill();
-    for (let i = 0; i < 20; i += 1) {          // Windows keeps the profile locked for a moment
-      try { rmSync(this.profile, { recursive: true, force: true }); break; } catch { await sleep(200); }
-    }
+    try { this.socket.close(); } catch { /* already closed */ }
+    await stopProcess(this.proc);
+    await removeFolder(this.profile);
   }
 }
 

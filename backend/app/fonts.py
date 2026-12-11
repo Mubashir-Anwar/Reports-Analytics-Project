@@ -223,8 +223,9 @@ def _system_rtl() -> tuple[str, str, str, str] | None:
             _SYSTEM["sys-rtl"] = None
             windows = os.path.join(os.environ.get("WINDIR", "C:/Windows"), "Fonts").replace("\\", "/")
             own = os.environ.get("REPORT_RTL_FONT_PATH", "").strip()
-            for regular, bold in ((own, ""), *_SYSTEM_FILES):
-                regular, bold = regular.format(windows=windows), bold.format(windows=windows)
+            # only our own patterns have a {windows} to fill in: a path someone set may hold any character, braces too
+            places = [(own, ""), *((a.format(windows=windows), b.format(windows=windows)) for a, b in _SYSTEM_FILES)]
+            for regular, bold in places:
                 if not regular or not os.path.isfile(regular):
                     continue
                 try:

@@ -24,9 +24,10 @@ import os
 import re
 import shutil
 import subprocess
-import tempfile
 from statistics import median
 from typing import Any
+
+from backend.app.connectors import tempfiles
 
 MAX_FILE_BYTES = 15 * 1024 * 1024
 MAX_ELEMENTS = 380                       # the design allows 400; room for the user's own fields
@@ -109,7 +110,7 @@ def _word_to_pdf(raw: bytes, name: str) -> bytes:
     suffix = os.path.splitext(name)[1].lower() or ".docx"
     if suffix not in (".docx", ".doc", ".docm", ".dotx", ".dot", ".odt", ".rtf"):
         suffix = ".docx"
-    with tempfile.TemporaryDirectory(prefix="design-import-") as folder:
+    with tempfiles.folder("design-import-") as folder:
         source = os.path.join(folder, "document" + suffix)
         target = os.path.join(folder, "document.pdf")
         with open(source, "wb") as handle:

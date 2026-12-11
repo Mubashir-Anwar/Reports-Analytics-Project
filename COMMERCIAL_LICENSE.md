@@ -37,9 +37,9 @@ Analysis is built with open-source packages that keep their own licenses, under 
 
 ## The link to the source
 
-Every page has a **Source code** link at the bottom, so people who use Analysis over a network can get its source, as the
-AGPL asks. If you run a changed version under the AGPL, set `REPORTING_SOURCE_URL` to the source of *your* version. Under a
-commercial agreement, `REPORTING_SOURCE_URL=off` removes the link.
+The pages show no link to the source unless `REPORTING_SOURCE_URL` is set: then every page has a **Source code** link at the
+bottom. If you run a changed version under the AGPL, set it to the source of *your* version, so people who use it over a
+network can get that source, as the AGPL asks. Under a commercial agreement no link is needed.
 
 ## Contributions
 

@@ -101,6 +101,9 @@ Rights (`backend/app/constants.py`, `USER_RIGHTS`): `admin`, `designer`, `query`
   allow); later, **Use in…** in the list copies it to another part. Saved adapters have **Edit** in Designer, Query
   and Analytics. The MongoDB URL field is a plain text field (no show/hide eye), and the wizard's Back / Next /
   Cancel stay visible while its middle scrolls.
+- **Sensitive values:** a parameter ticked *sensitive*, or whose name says so (CNIC, IBAN, card number), is masked in
+  the run log; a password, PIN or token is not written at all. A schedule that needs the real value keeps it encrypted.
+  `python -m backend.app.data_check` reads the whole system database and names what looks wrong, without showing a value.
 - **Secrets:** they are kept encrypted (`REPORTING_SECRETS_KEY`) in the secrets table. A page only ever sees
   "URL saved".
 - **More kinds:** [MORE_DATA_SOURCES.md](MORE_DATA_SOURCES.md). **Several sources in one place:**
@@ -138,7 +141,9 @@ as PDF, Excel or CSV.
   - `routers/designer.py` and `workspace.py` (drafts, `/api/admin/workspace…`, `/api/admin/drafts…`);
   - `repository.py` (publish into folders);
   - `report_layouts.py` (the layout gallery and team layouts);
-  - `importers/` (`.jrxml` in) and `exporters/jrxml_export.py` (`.jrxml` out).
+  - `importers/` (`.jrxml` in) and `exporters/jrxml_export.py` (`.jrxml` out). In a MongoDB query `$P!{X}` may stand where
+    a whole stage (or a `$switch` branch) stands when `X` is a computed parameter: its text becomes none, one or several
+    stages, checked like any other stage. What a reader types for it may hold only plain text (`SAFE_TYPED`).
 - **Report engine** (`backend/app/rendering/`):
   - the fill engine walks the bands over the query rows;
   - `pdf.py` draws the PDF, with right-to-left and text shaping (`rtl.py`, `shaping.py`);

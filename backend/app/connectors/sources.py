@@ -22,14 +22,16 @@ import hashlib
 import io
 import json
 import re
-import tempfile
+import shutil
 import threading
 import time
+import uuid
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, unquote, urlencode, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
+from backend.app.connectors import tempfiles
 from backend.app.connectors.errors import ConnectorQueryError
 
 PARAM = re.compile(r"%\((\w+)\)s")
@@ -89,7 +91,7 @@ def _rows_to_parquet(con, header: list[str], rows: list[list[Any]]) -> bytes:
         kinds = {type(v).__name__ for v in frame[column].dropna().head(5000)}
         if len(kinds - {"int", "float"}) > 0 and len(kinds) > 1:
             frame[column] = frame[column].map(lambda v: None if v is None or v != v else str(v))
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfiles.folder() as tmp:
         target = Path(tmp) / "t.parquet"
         con.register("sheet_rows", frame)
         con.execute(f"COPY (SELECT * FROM sheet_rows) TO '{_sql_path(target)}' (FORMAT parquet, COMPRESSION zstd)")
@@ -159,7 +161,7 @@ def _file_tables(con, filename: str, data: bytes, taken: set[str]) -> list[dict[
         single = len(sheets) == 1
         return [{"name": _plain_name(stem if single else f"{stem}_{title}", taken), "file": filename, "sheet": title,
                  "data": _rows_to_parquet(con, header, body)} for title, header, body in sheets]
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfiles.folder() as tmp:
         source = Path(tmp) / f"in{Path(filename).suffix.lower()}"
         source.write_bytes(data)
         target = Path(tmp) / "t.parquet"
@@ -180,7 +182,7 @@ def _write_tables(source_id: str, tables: list[dict[str, Any]], extra: dict[str,
     listed = []
     con = duckdb.connect()
     try:
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfiles.folder() as tmp:
             for table in tables:
                 store().write_bytes(f"{key}/tables/{table['name']}.parquet", table["data"])
                 path = Path(tmp) / f"{table['name']}.parquet"
@@ -262,6 +264,7 @@ def put_database_file(source_id: str, kind: str, filename: str, content_b64: str
 def remove_source(source_id: str) -> None:
     try:
         store().remove_dir(source_key(source_id), recursive=True)
+        shutil.rmtree(_cache_dir(source_id), ignore_errors=True)      # its copies in the temporary folder go too
     except (ConnectorQueryError, OSError):
         pass
 
@@ -275,20 +278,29 @@ def _local_copy(store_key: str, cache: Path) -> Path | None:
         data = store().read_bytes(store_key)
         if data is None:
             return None
-        cache.mkdir(parents=True, exist_ok=True)
+        try:
+            cache.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise tempfiles.problem(exc) from None
         for old in cache.glob(f"{Path(store_key).name}.*"):
             try:
                 old.unlink(missing_ok=True)
             except OSError:            # a running query still reads it (Windows): removed another time
                 pass
-        part = target.with_suffix(".part")
-        part.write_bytes(data)
-        part.replace(target)
+        part = cache / f".{uuid.uuid4().hex}.part"         # a name of its own: two requests may copy the same file at once
+        try:
+            part.write_bytes(data)
+            part.replace(target)
+        except OSError as exc:
+            part.unlink(missing_ok=True)
+            if target.exists():        # the other request was first, and (Windows) already reads its copy
+                return target
+            raise tempfiles.problem(exc) from None
     return target
 
 
 def _cache_dir(source_id: str) -> Path:
-    return Path(tempfile.gettempdir()) / "reporting-sources" / source_id
+    return tempfiles.cache_root("reporting-sources") / source_id
 
 
 # ------------------------------------------------------------------ Google Sheets
@@ -436,7 +448,7 @@ def open_database_file(kind: str, url: str, timeout_ms: int):
         duck.lock()
         return duck
     import sqlite3
-    connection = sqlite3.connect(f"file:{local.as_posix()}?mode=ro", uri=True, timeout=5, check_same_thread=False)
+    connection = sqlite3.connect(f"file:{quote(local.as_posix(), safe='/:')}?mode=ro", uri=True, timeout=5, check_same_thread=False)
     connection.execute("PRAGMA query_only = 1")
     deadline = time.monotonic() + timeout_ms / 1000
     connection.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, 20_000)

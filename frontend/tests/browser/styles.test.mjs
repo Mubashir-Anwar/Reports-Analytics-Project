@@ -3,13 +3,12 @@
 // page, by day and by night; an admin sets the default for everyone else, which the sign-in page shows too.
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
-import { launch } from './chrome.mjs';
-import { signIn, startService, withPage } from './harness.mjs';
+import { signIn, startAll, stopAll, withPage } from './harness.mjs';
 
 let service;
 let browser;
-before(async () => { [service, browser] = await Promise.all([startService(), launch()]); });
-after(async () => { await browser?.close(); await service?.stop(); });
+before(async () => { [service, browser] = await startAll(); });
+after(async () => { await stopAll(service, browser); });
 
 const style = (page) => page.eval(`document.documentElement.dataset.style || ''`);
 const token = (page, name) => page.eval(`getComputedStyle(document.documentElement).getPropertyValue(${JSON.stringify(name)}).trim()`);
@@ -73,6 +72,35 @@ describe('page styles', () => {
     assert.equal(await token(page, '--accent'), '#e6005c');
     assert.deepEqual(page.errors, [], 'JavaScript errors');
     assert.deepEqual(page.failedRequests, [], 'server errors');
+  }));
+
+  it('the theme is there before anything is drawn: sign-in, every page and an embedded dashboard', () => withPage(browser, 'styles-theme-first', async (page) => {
+    // The whole page's script (type="module") runs after the HTML was read; the theme must be there earlier, in <head>
+    const look = (path) => page.waitFor(`(() => {
+      const scripts = [...document.scripts].map((s) => ({ src: s.src, module: s.type === 'module', head: !!s.closest('head') }));
+      const theme = scripts.findIndex((s) => s.src.endsWith('/assets/brand/theme.js'));
+      const got = performance.getEntriesByName(location.origin + '/assets/brand/theme.js')[0];
+      return document.readyState === 'complete' && !!window.ReportingLook && !!document.documentElement.dataset.theme
+        && theme >= 0 && scripts[theme].head && !scripts[theme].module && theme < scripts.findIndex((s) => s.module)
+        && !!got && got.responseStatus === 200;
+    })()`, { what: `${path} with its theme loaded first` });
+    await page.goto(`${service.url}/login`);
+    await look('/login');
+    await signIn(page, service, service.accounts.boss, '/home');
+    for (const path of ['/home', '/designer', '/server', '/analytics', '/query', '/admin']) {
+      await page.goto(`${service.url}${path}`);
+      await look(path);
+    }
+    const made = await page.eval(`fetch('/api/analytics/dashboards', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Embedded', folder: 'Shown', tiles: [] }) }).then((r) => r.json())`);
+    const key = await service.api('POST', '/api/admin/api-keys', { name: 'Portal', folders: ['Shown'] });
+    await service.api('PUT', `/api/admin/api-keys/${key.key.id}`, { embedOrigins: ['https://portal.example.com'] });
+    const issued = await fetch(`${service.url}/api/v1/embed-tokens`, { method: 'POST',
+      headers: { 'X-API-Key': key.secret, 'Content-Type': 'application/json' }, body: JSON.stringify({ dashboard: made.dashboard.id }) });
+    assert.equal(issued.status, 200);
+    await page.goto(service.url + (await issued.json()).viewUrl);
+    await look('the embedded dashboard');
+    assert.deepEqual(page.errors, [], 'JavaScript errors');
   }));
 
   it('an admin sets the default style; people without their own and the sign-in page show it', () => withPage(browser, 'styles-default', async (page) => {

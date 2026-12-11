@@ -7,6 +7,8 @@ The backend has about 1,400 tests in `tests/`, in two groups:
 | **unit** | Python only, no database server | ~10 min | `pytest -m "not integration"` |
 | **integration** | the database servers below | ~5 min | `pytest -m integration` |
 
+Every situation the tests cover, with the file that covers it, is listed in [TEST_SCENARIOS.md](TEST_SCENARIOS.md).
+
 There are also browser tests in `frontend/tests/browser` (Chrome; see the end of this page).
 
 A test belongs to the **integration** group when its file talks to a real database server through a `*_TEST_URL`.
@@ -105,7 +107,19 @@ npm run build
 REPORTING_SKIP_ENV_FILE=1 npm run test:browser
 ```
 
-They start their own service on throwaway storage and use the Chrome already installed on the machine. If a test
+They start their own service on throwaway storage and use the Chrome already installed on the machine. When Chrome
+is somewhere unusual, or is not found, set `CHROME_PATH` to the program itself:
+
+```bash
+CHROME_PATH=/usr/bin/chromium npm run test:browser
+```
+
+The tests need a temporary folder they may write to (`TEMP` and `TMP` on Windows, `TMPDIR` elsewhere): it holds the
+throwaway data and Chrome's profile. When Chrome or the service cannot start, the test fails at once with the reason
+and stops the other one, so a run never hangs. A new browser test starts and stops both with `startAll()` and
+`stopAll()` of `harness.mjs`.
+
+If a test
 fails, its screenshot is saved in `frontend/tests/browser/output/`.
 
 A test that only fails when the whole suite runs on a busy machine is a timing problem in the page or in the test,

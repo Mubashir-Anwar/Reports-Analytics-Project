@@ -15,7 +15,7 @@ import { RunsList, SchedulesList } from './Schedules.jsx';
 import LogsView from './LogsView.jsx';
 import UploadDialog from './UploadDialog.jsx';
 import ExportDialog from './ExportDialog.jsx';
-import { DashboardCard, ItemRow, KIND_FILTERS, KindChips, ReportCard, RunningStrip, SORTS, matches, moveInList, reportFacts, sortItems, useActivity } from './ReportCard.jsx';
+import { DashboardCard, ItemRow, KIND_FILTERS, KindChips, ListHead, ReportCard, RunningStrip, SORTS, matches, moveInList, reportFacts, sortItems, useActivity } from './ReportCard.jsx';
 
 const DashboardViewer = lazy(() => import('./DashboardViewer.jsx'));     // charts load only when a dashboard is opened
 import { safeNext } from '../shared/session.js';
@@ -704,6 +704,7 @@ function Repository({ user, onUser }) {
                 )}
               </div>
             )}
+            {look.view === 'list' && shownItems.length > 0 && <ListHead />}
             {look.view === 'list' && shownItems.map((item) => (item.kind === 'report' ? (
               <ItemRow key={item.r.ref} item={item} needle={search} showFolder={!folder || Boolean(search.trim())} selected={item.r.ref === selectedId}
                 cut={clipboard?.mode === 'cut' && clipboard.id === item.r.ref}

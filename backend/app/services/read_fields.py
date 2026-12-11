@@ -55,7 +55,10 @@ def _named_collection(raw: dict[str, Any], values: dict[str, Any]) -> dict[str, 
     draft = {key: value for key, value in raw.items() if key != "design"}
     named = None if draft.get("queryLanguage") == "python" else mq.split_jasper_query(draft.get("querySource"))
     collection = str(draft.get("collection") or "").strip() or (named[0].strip() if named else "")
+    computed = {str(item.get("name")) for item in draft.get("parameters") or [] if isinstance(item, dict) and item.get("prompt") is False}
     for name in PARAMETER.findall(collection):
+        if name in computed:
+            continue                                   # worked out from the test values when the query runs
         value = str(values.get(name) or "").strip()
         if not value:
             raise HTTPException(status_code=422, detail=f"The collection name comes from {name}: type a test value for {name}, then read the fields again")
@@ -74,6 +77,9 @@ def _uses_parameter(node: Any) -> bool:
 def _without_filters(pipeline: list[dict[str, Any]], values: dict[str, Any]) -> list[dict[str, Any]]:
     """The pipeline over a small part of the collection, without the $match stages that use parameters."""
     names = {name: values.get(name) for name in mq.pipeline_parameter_names(pipeline)}
+    for name in mq.pasted_parameter_names(pipeline):
+        if not isinstance(names.get(name), mq.PastedText):
+            names[name] = None                         # its stages are not known without test values
     kept = [stage for stage in pipeline if not ("$match" in stage and _uses_parameter(stage))]
     return mq._resolve_pipeline_parameters([{"$limit": SAMPLE_RECORDS}, *kept, {"$limit": READ_RECORDS}], names)
 
@@ -138,7 +144,9 @@ def _read(ctx: SimpleNamespace, definition: ReportDefinition, raw: dict[str, Any
         if not rows:
             pipeline = mq.parse_query_source(definition.query_language, raw.get("querySource") or "")
             client, database = ctx.get_connection(connection_id)
-            collection = client[database][definition.collection]
+            if "$P{" in definition.collection and hint:    # its name is calculated from the missing test value
+                raise ValueError(hint)
+            collection = client[database][mq.resolve_collection(definition.collection, values)]
             limit = ctx.settings.max_time_ms
             rows = mongodb._execute_report_pipeline(collection, _without_filters(pipeline, values), max_time_ms=limit,
                                                     allow_disk_use=ctx.settings.allow_disk_use, max_rows=READ_RECORDS)

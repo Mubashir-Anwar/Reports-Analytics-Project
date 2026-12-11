@@ -21,12 +21,11 @@ import hashlib
 import os
 import re
 import shutil
-import tempfile
 import threading
 from typing import Any
 from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
-from backend.app.connectors import tunnel
+from backend.app.connectors import tempfiles, tunnel
 from backend.app.connectors.errors import ConnectorQueryError
 
 MAX_FILE_BYTES = 64 * 1024
@@ -53,7 +52,7 @@ def _folder() -> str:
     global _FOLDER
     with _FOLDER_LOCK:
         if _FOLDER is None or not os.path.isdir(_FOLDER):
-            _FOLDER = tempfile.mkdtemp(prefix="rs-tls-")   # 0700, only this process's user can read it
+            _FOLDER = tempfiles.make_folder("rs-tls-")   # 0700, only this process's user can read it
             atexit.register(shutil.rmtree, _FOLDER, True)
         return _FOLDER
 

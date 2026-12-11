@@ -87,6 +87,9 @@ def translate_expression(expression: str, aliases: dict[str, tuple[str, str]], w
     source = (expression or "").strip()
     if not source:
         return "", ""
+    if "$V{COLUMN_COUNT}" in source:                     # the row's number; here it does not start again on every page
+        source = source.replace("$V{COLUMN_COUNT}", "$V{REPORT_COUNT}")
+        warnings.append("The row number ($V{COLUMN_COUNT}) counts through the whole report ($V{REPORT_COUNT})")
 
     def alias_token(match: re.Match) -> str:
         kind, name = match.group(1), match.group(2)
@@ -509,6 +512,37 @@ def _collection_template(expr: str) -> str:
     return "".join(out) if any("$P{" in p for p in out) or out else ""
 
 
+def _fixed_default(expr: str, kind: str) -> Any:
+    """A parameter's default value when it is a plain one ("MMBLFC", 5, true); else None."""
+    try:
+        node = jexpr.compile_expression(expr) if expr.strip() else ()
+    except (jexpr.JExprError, RecursionError):
+        return None
+    if len(node) != 2 or node[0] != "lit":
+        return None
+    value = node[1]
+    fits = {"string": str, "integer": int, "number": (int, float), "boolean": bool}.get(kind, ())
+    if value == "" or not isinstance(value, fits) or (kind != "boolean" and isinstance(value, bool)):
+        return None
+    return None if isinstance(value, str) and len(value) > 200 else value
+
+
+def _require_inputs(name: str, parameters: list[dict[str, Any]]) -> None:
+    """Make the asked text parameters that the computed parameter `name` is made from required."""
+    by_name = {item["name"]: item for item in parameters}
+    seen: set[str] = set()
+    waiting = [name]
+    while waiting:
+        item = by_name.get(waiting.pop())
+        if item is None or item["name"] in seen:
+            continue
+        seen.add(item["name"])
+        if item.get("prompt") is False:
+            waiting += [ref for kind, ref in TOKEN.findall(item["expression"]) if kind == "P"]
+        else:
+            item["required"] = True
+
+
 def _balanced_object(text: str, start: int) -> str:
     """Return the balanced {...} (or a bare number) starting at `start`; '' if none."""
     number = re.match(r"\s*(\d+)", text[start:])
@@ -632,7 +666,11 @@ def import_jrxml(xml_text: str, resources: dict[str, str] | None = None) -> dict
             else:
                 warnings.append(f"Parameter {name}: the default expression could not be translated (it stays empty if the query uses it)")
             continue
-        user_params.append({"name": name, "type": JAVA_TYPES.get(param.get("class", ""), "string"), "label": name, "required": False})
+        item = {"name": name, "type": JAVA_TYPES.get(param.get("class", ""), "string"), "label": name, "required": False}
+        default = _fixed_default(expr, item["type"])
+        if default is not None:
+            item["default"] = default
+        user_params.append(item)
     date_bases = {base for kind, base in aliases.values() if kind in ("start", "end")}
     filter_bases = {base for kind, base in aliases.values() if kind == "in"}
     for item in user_params:
@@ -668,8 +706,13 @@ def import_jrxml(xml_text: str, resources: dict[str, str] | None = None) -> dict
     if query_node.get("language", "MongoDbQuery") not in ("MongoDbQuery", "mongodb", ""):
         warnings.append(f"The query language '{query_node.get('language')}' is not MongoDB; the import may fail")
     collection, literal = _extract_query(_text(query_node))
+    collection = collection.replace("$P!{", "$P{")
     placeholder = re.fullmatch(r"\$P\{(\w+)\}", collection)
-    if placeholder:
+    computed = {p["name"]: p for p in user_params if p.get("prompt") is False}
+    if placeholder and placeholder.group(1) in computed and len(re.sub(
+            r"[^A-Za-z0-9]", "", jexpr.fixed_text(computed[placeholder.group(1)]["expression"]))) >= 3:
+        _require_inputs(placeholder.group(1), user_params)   # the collection cannot be found without them
+    elif placeholder:
         collection = collection_templates.get(placeholder.group(1), "")
         if not collection:
             warnings.append("The collection name comes from a parameter that could not be translated; fill it in on the Setup tab")
@@ -702,6 +745,8 @@ def import_jrxml(xml_text: str, resources: dict[str, str] | None = None) -> dict
         warnings.append("The collection name was not found in the query; fill it in on the Setup tab")
     shaped = len(re.sub(r"[^A-Za-z0-9]", "", re.sub(r"\$P\{\w+\}", "", collection))) >= 3
     for name in re.findall(r"\$P\{([A-Za-z_]\w*)\}", collection):
+        if name in computed:
+            continue
         for item in user_params:
             if item["name"] == name:
                 item["required"] = True                    # the collection cannot be found without it

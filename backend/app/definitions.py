@@ -28,13 +28,16 @@ from backend.app.expressions import jexpr
 from backend.app.jobs.schedule import RELATIVE_RE, resolve_relative
 from backend.app.logs import LOG
 from backend.app.queries.mongo_query import (
+    SAFE_TYPED,
     DayValue,
+    PastedText,
     _date_boundary,
     _infer_pipeline_columns,
     _resolve_pipeline_parameters,
     _validate_pipeline_parameter_names,
     _validate_read_only_pipeline,
     parse_query_source,
+    pasted_parameter_names,
     split_jasper_query,
 )
 from backend.app.queries.sql_query import prepare_sql
@@ -80,6 +83,7 @@ class ReportDefinition:
     editor_config: dict[str, Any] | None = None
     query_language: str = "mongosh"  # "sql" = a SQL data adapter runs `sql` instead of the pipeline
     sql: Any = None  # queries.sql_query.PreparedSql for SQL reports
+    pasted: frozenset[str] = frozenset()  # computed parameters the query pastes as whole stages ($P!{X})
 
     @property
     def folder(self) -> str:
@@ -288,7 +292,11 @@ def _dynamic_report(payload: dict[str, Any], source_path: Path | None = None) ->
         if spec is None:
             raise ValueError(f"Define the collection parameter {collection_parameter} in the report questions")
         if not spec.prompt:
-            raise ValueError(f"The collection-name parameter {collection_parameter} cannot be computed; ask the user and give allowedValues")
+            # computed is fine when its formula always gives fixed text ("Edith-" + … + "-Workflows"), like the name itself
+            if not shaped and len(re.sub(r"[^A-Za-z0-9]", "", jexpr.fixed_text(spec.expression))) < 3:
+                raise ValueError(f"The collection-name parameter {collection_parameter} is computed: its formula needs fixed text "
+                                 'in the name (e.g. "Orders-" + $P{Branch}), or ask the user and give allowedValues')
+            continue
         if not spec.allowed_values and not shaped:
             raise ValueError(
                 f"The collection name is built from the parameter {collection_parameter}; this parameter must have allowedValues "
@@ -525,6 +533,7 @@ def _dynamic_report(payload: dict[str, Any], source_path: Path | None = None) ->
         editor_config=normalized,
         query_language=query_language,
         sql=prepared_sql,
+        pasted=frozenset(pasted_parameter_names(pipeline)),
     )
 
 
@@ -719,7 +728,32 @@ def validate_parameters(definition: ReportDefinition, query_pairs: list[tuple[st
         raise ValueError("The end date cannot be before the start date (the same day is fine)")
     for spec in computed:
         values[spec.name] = _compute_parameter(spec, values)
+        if spec.name in definition.pasted:
+            values[spec.name] = _pasted_text(spec, definition.parameters, values)
     return values, metadata
+
+
+def _pasted_text(spec: ParameterSpec, parameters: tuple[ParameterSpec, ...], values: dict[str, Any]) -> Any:
+    """A computed text the query pastes as stages: allowed (PastedText) when everything typed for it is plain text."""
+    text = values[spec.name]
+    if not isinstance(text, str):
+        return text
+    specs = {item.name: item for item in parameters}
+    used, waiting = set(), [spec.name]
+    while waiting:
+        name = waiting.pop()
+        if name not in used and name in specs:
+            used.add(name)
+            waiting += [ref for kind, ref in designer_render.tokens_in(specs[name].expression) if kind == "P"]
+    typed = {name: values[name] for name in sorted(used)
+             if specs[name].prompt and not specs[name].allowed_values and isinstance(values.get(name), str)}
+    for name, value in typed.items():
+        if not SAFE_TYPED.fullmatch(value):
+            raise ValueError(f"{specs[name].label or name} may contain only letters, numbers, spaces and , . _ / - "
+                             "(no quotes): the report's query is made from it")
+    pasted = PastedText(text)
+    pasted.typed = tuple(typed.values())
+    return pasted
 
 
 def _order_computed(parameters: list[ParameterSpec]) -> list[ParameterSpec]:
@@ -772,6 +806,10 @@ def _compute_parameter(spec: ParameterSpec, values: dict[str, Any]) -> Any:
             if not isinstance(result, bool):
                 raise jexpr.JExprError("true/false expected")
             return result
+        if isinstance(result, list):
+            if len(result) > 1000:
+                raise jexpr.JExprError("at most 1000 values")
+            return [item if isinstance(item, (int, float)) else jexpr.java_str(item) for item in result]
         return jexpr.java_str(result)
     except (jexpr.JExprError, ValueError, OverflowError) as error:
         raise ValueError(f"The value of parameter {spec.name} is not a valid {spec.kind}: {error}") from None

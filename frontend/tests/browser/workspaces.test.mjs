@@ -2,13 +2,12 @@
 // Query, Analytics, Admin (Users, Monitoring) and the home page.
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
-import { launch } from './chrome.mjs';
-import { signIn, startService, withPage } from './harness.mjs';
+import { signIn, startAll, stopAll, withPage } from './harness.mjs';
 
 let service;
 let browser;
-before(async () => { [service, browser] = await Promise.all([startService(), launch()]); });
-after(async () => { await browser?.close(); await service?.stop(); });
+before(async () => { [service, browser] = await startAll(); });
+after(async () => { await stopAll(service, browser); });
 
 const settle = (page) => page.waitFor(`document.readyState === 'complete' && !document.body.innerText.includes('Loading…')`, { what: 'the page to finish loading' });
 
@@ -28,6 +27,20 @@ describe('every part opens without errors', () => {
 });
 
 describe('Report Server', () => {
+  it('says who deployed a report and who changed it last, and shows no link to the source code', () => withPage(browser, 'server-deployed', async (page) => {
+    await signIn(page, service, service.accounts.sam, '/server');
+    await page.waitForText('Sales by customer');
+    const row = await page.eval(`(() => { const el = [...document.querySelectorAll('button.srv-row')].find((b) => b.innerText.includes('Sales by customer'));
+      return { title: el.title, who: [...el.querySelectorAll('.srv-who b')].map((b) => b.innerText) }; })()`);
+    assert.match(row.title, /Last modified by .+ on .+\nDeployed by .+ on .+/);
+    assert.equal(row.who.length, 2);
+    assert.equal(await page.count('footer a', 'Source code'), 0);
+    await page.click('button.report-card', 'Sales by customer');
+    await page.click('button', 'Overview');
+    for (const label of ['Last modified by', 'Last modified date', 'Deployed by', 'Deployed date']) await page.waitForText(label);
+    assert.deepEqual(page.errors, []);
+  }));
+
   it('lists the published report and runs it as a PDF', () => withPage(browser, 'server-run', async (page) => {
     await signIn(page, service, service.accounts.sam, '/server');
     await page.waitForText('Sales by customer');

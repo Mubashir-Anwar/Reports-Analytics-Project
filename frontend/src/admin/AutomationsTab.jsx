@@ -156,7 +156,7 @@ Content-Type: application/json
       <form className="card stack" onSubmit={submit}>
         <div><p className="eyebrow">{editing ? 'Change' : 'Add'}</p><h2>{editing ? 'Edit automation' : 'New automation'}</h2></div>
         <label className="field"><span>Name</span><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} maxLength={64} placeholder="e.g. n8n failed reports" required /></label>
-        <label className="field"><span>Webhook URL (from n8n, Zapier, Make…)</span><input value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} maxLength={500} placeholder="https://n8n.example.com/webhook/…" required /></label>
+        <label className="field"><span>Webhook URL (from n8n, Zapier, Make…)</span><input value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} maxLength={500} placeholder="https://n8n.example.com/webhook/…" required />{editing && form.url.includes('/…') && <small className="muted">The rest is kept secret. Leave it to keep this address, or paste a new one.</small>}</label>
         <fieldset className="au-pick">
           <legend>Events</legend>
           {events.map((e) => (

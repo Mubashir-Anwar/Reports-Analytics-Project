@@ -21,6 +21,7 @@ ID_PATTERN = re.compile(r"^au_[a-f0-9]{12}$")
 def view(item: dict[str, Any]) -> dict[str, Any]:
     """What the Admin page shows (never the secret)."""
     out = {name: item.get(name) for name in ("id", "name", "url", "events", "folders", "createdBy", "lastStatus", "lastResult")}
+    out["url"] = webhooks.shown_url(item.get("url") or "")          # the rest of it works like a password: never shown again
     out.update({"enabled": bool(item.get("enabled")), "createdAt": model.iso(item.get("createdAt")),
                 "updatedAt": model.iso(item.get("updatedAt")), "lastSentAt": model.iso(item.get("lastSentAt")),
                 "folders": list(item.get("folders") or [])})
@@ -33,6 +34,8 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
 
     def clean(payload: dict[str, Any], current: dict[str, Any] | None = None) -> dict[str, Any]:
         merged = {**(current or {}), **payload}
+        if current and merged.get("url") == webhooks.shown_url(current["url"]):
+            merged["url"] = current["url"]                      # the page sends back what it was shown: unchanged
         name = str(merged.get("name") or "").strip()
         if not NAME_PATTERN.fullmatch(name):
             raise HTTPException(status_code=422, detail="Name: 2-64 letters, numbers, spaces, dot, @, _, ( ) or - (e.g. n8n invoices)")

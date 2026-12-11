@@ -58,6 +58,64 @@ def test_a_font_path_that_is_not_a_font_is_skipped(monkeypatch, tmp_path):
     assert fonts.right_to_left_family() is None
 
 
+@pytest.mark.parametrize("name", ["{Brand}.ttf", "{0}.ttf", "{windows}.ttf", "{.ttf", "}.ttf", "{a.b[c]!r}.ttf"])
+def test_a_font_path_may_hold_braces(monkeypatch, tmp_path, name):
+    """Only the service's own places are patterns: a set path is a path, whatever letters it holds."""
+    from backend.app import fonts
+    broken = tmp_path / name
+    broken.write_bytes(b"no font")
+    monkeypatch.setattr(fonts, "list_fonts", lambda: [])
+    monkeypatch.setattr(fonts, "_SYSTEM", {})
+    monkeypatch.setattr(fonts, "_SYSTEM_FILES", ())
+    for path in (broken, tmp_path / "missing" / name):
+        fonts._SYSTEM.clear()
+        monkeypatch.setenv("REPORT_RTL_FONT_PATH", str(path))
+        assert fonts.right_to_left_family() is None
+
+
+class UrduFont:
+    """Stands in for ReportLab's TTFont: which file was opened, with Urdu letters inside."""
+    opened: list = []
+
+    def __init__(self, name, path):
+        self.fontName = name
+        self.face = type("Face", (), {"charToGlyph": {0x0628: 1, 0x0679: 2, 0x06D2: 3}})()
+        UrduFont.opened.append(path)
+
+
+def _fake_fonts(monkeypatch):
+    from reportlab.pdfbase import pdfmetrics, ttfonts
+
+    from backend.app import fonts
+    UrduFont.opened = []
+    monkeypatch.setattr(ttfonts, "TTFont", UrduFont)
+    monkeypatch.setattr(pdfmetrics, "registerFont", lambda font: None)
+    monkeypatch.setattr(fonts, "list_fonts", lambda: [])
+    monkeypatch.setattr(fonts, "_SYSTEM", {})
+    return fonts
+
+
+def test_the_windows_font_places_are_filled_in(monkeypatch, tmp_path):
+    fonts = _fake_fonts(monkeypatch)
+    (tmp_path / "Fonts").mkdir()
+    for name in ("arial.ttf", "arialbd.ttf"):
+        (tmp_path / "Fonts" / name).write_bytes(b"x")
+    monkeypatch.delenv("REPORT_RTL_FONT_PATH", raising=False)
+    monkeypatch.setenv("WINDIR", str(tmp_path))
+    assert fonts.right_to_left_family() == fonts.SYSTEM_RTL
+    assert [Path(path).name for path in UrduFont.opened] == ["arial.ttf", "arialbd.ttf"]
+    assert all(Path(path).parent == tmp_path / "Fonts" for path in UrduFont.opened)
+
+
+def test_a_set_font_path_comes_first_even_with_braces(monkeypatch, tmp_path):
+    fonts = _fake_fonts(monkeypatch)
+    own = tmp_path / "{Brand} Naskh.ttf"
+    own.write_bytes(b"x")
+    monkeypatch.setenv("REPORT_RTL_FONT_PATH", str(own))
+    assert fonts.pdf_family(fonts.SYSTEM_RTL) == ("sys-rtl",) * 4
+    assert UrduFont.opened == [str(own)]
+
+
 def test_no_env_file_is_committed_and_gitignore_covers_it():
     """.env holds the secrets of one installation: never in git (setup makes a new one on every computer)."""
     import shutil

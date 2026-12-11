@@ -2,13 +2,12 @@
 // saves a note, and the Markdown download holds the note but never the admin token.
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
-import { launch } from './chrome.mjs';
-import { signIn, startService, withPage } from './harness.mjs';
+import { signIn, startAll, stopAll, withPage } from './harness.mjs';
 
 let service;
 let browser;
-before(async () => { [service, browser] = await Promise.all([startService(), launch()]); });
-after(async () => { await browser?.close(); await service?.stop(); });
+before(async () => { [service, browser] = await startAll(); });
+after(async () => { await stopAll(service, browser); });
 
 describe('deployment record', () => {
   it('a super admin reads the record and keeps a note with it', () => withPage(browser, 'deploy-record', async (page) => {

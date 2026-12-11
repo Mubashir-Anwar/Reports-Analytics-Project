@@ -415,7 +415,7 @@ Content-Type: application/json
                   )}
                   {step.type === 'webhook' && (
                     <>
-                      <label className="field"><span>Webhook URL</span><input value={step.url} maxLength={500} onChange={(e) => setStep(picked, { url: e.target.value })} placeholder="https://n8n.example.com/webhook/…" /></label>
+                      <label className="field"><span>Webhook URL</span><input value={step.url} maxLength={500} onChange={(e) => setStep(picked, { url: e.target.value })} placeholder="https://n8n.example.com/webhook/…" />{step.url.includes('/…') && <small className="muted">The rest is kept secret. Leave it to keep this address, or paste a new one.</small>}</label>
                       <label className="field"><span>Message</span><textarea rows={3} value={step.message} onFocus={focus(picked, 'message')} onChange={(e) => setStep(picked, { message: e.target.value })} /></label>
                       <p className="muted small">Sent as event <code>flow.step</code>, signed with this flow's secret like an automation call.{saved && <> <button type="button" className="linkish" onClick={() => newSecret(saved)}>New secret</button></>}</p>
                     </>

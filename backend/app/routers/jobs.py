@@ -12,6 +12,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 
+from backend.app.db.model import masked_parameters
 from backend.app.definitions import AmbiguousReport, clean_folder, validate_parameters
 from backend.app.jobs import delivery, mailer, schedule, store
 from backend.app.jobs.runner import JobRunner
@@ -39,8 +40,19 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
             definition = runner.report(job["reportId"], job.get("folder"))
         except AmbiguousReport:
             definition = None
-        return {**job, "describe": schedule.describe(job["recurrence"]), "title": definition.title if definition else job["reportId"],
+        hidden = set(job.get("sensitive") or ()) | (ctx.sensitive_parameters(definition) if definition else set())
+        return {**{k: v for k, v in job.items() if k != "sensitive"}, "parameters": masked_parameters(job.get("parameters") or {}, hidden),
+                "describe": schedule.describe(job["recurrence"]), "title": definition.title if definition else job["reportId"],
                 "published": definition is not None, "deliver": delivery.public_view(job.get("deliver") or [], job.get("id", ""))}
+
+    def with_kept_values(payload: dict[str, Any], previous: dict[str, Any] | None) -> dict[str, Any]:
+        """A sensitive value the page sends back the way it was shown (42*********71) is unchanged."""
+        saved = (previous or {}).get("parameters") or {}
+        sent = payload.get("parameters")
+        if not isinstance(sent, dict) or not saved:
+            return payload
+        shown = masked_parameters(saved, set(saved))
+        return {**payload, "parameters": {k: saved[k] if k in saved and v == shown[k] and "*" in str(v) else v for k, v in sent.items()}}
 
     def find_job(job_id: str, session: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         items = store.load_schedules()
@@ -58,6 +70,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
     def checked(payload: dict[str, Any], session: dict[str, Any], previous: dict[str, Any] | None = None) -> dict[str, Any]:
         """The schedule as it will be saved; its new delivery secrets are in job["_secrets"] (saved apart, never in it)."""
         try:
+            payload = with_kept_values(payload, previous)
             may_run = lambda d: d.editor_config is not None and ctx.report_level(session, d) >= permissions.RUN  # noqa: E731
             job = schedule.clean_job(payload, report_ids={d.report_id for d in reports_by_id.values() if may_run(d)},
                                      allow_email=role_at_least(session["role"], "designer"))
@@ -66,6 +79,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
             if definition is None:
                 raise ValueError("Choose a report that is published on the server")
             job["folder"] = definition.folder
+            job["sensitive"] = sorted(ctx.sensitive_parameters(definition) & set(job["parameters"]))     # kept encrypted
             # parameter values are checked now (relative dates as of today), so mistakes show up when saving
             prompted = {spec.name for spec in definition.parameters if spec.prompt}
             today = datetime.now(schedule.zone(job["timezone"])).date()

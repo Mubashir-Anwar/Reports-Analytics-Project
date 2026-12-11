@@ -19,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import secrets
 import time
 from datetime import datetime, timezone
@@ -220,8 +221,38 @@ def mask(value: Any) -> Any:
     return text[:2] + "*" * (len(text) - 4) + text[-2:]
 
 
+_SECRET_WORDS = {"password", "passwd", "pwd", "passcode", "passphrase", "secret", "token", "otp", "pin", "cvv", "cvc", "apikey"}
+_PRIVATE_WORDS = {"cnic", "nic", "nicop", "ssn", "iban"}
+
+
+def _words(name: str) -> list[str]:
+    return [word.lower() for word in re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+", str(name))]
+
+
+def secret_name(name: str) -> bool:
+    """A parameter whose name says it is a password, a PIN, a token …: its value is never written down, not even in part."""
+    words = _words(name)
+    return bool(_SECRET_WORDS & set(words)) or ("api", "key") in zip(words, words[1:])
+
+
+def private_name(name: str) -> bool:
+    """… or a number that identifies a person or an account: sensitive, also when nobody ticked it in the report."""
+    words = _words(name)
+    pairs = set(zip(words, words[1:]))
+    return secret_name(name) or bool(_PRIVATE_WORDS & set(words)) or bool(
+        pairs & {(a, b) for a in ("card", "account", "passport") for b in ("no", "number", "num")})
+
+
 def masked_parameters(values: dict[str, Any], sensitive: set[str]) -> dict[str, Any]:
-    return {name: (mask(value) if name in sensitive else value) for name, value in (values or {}).items()}
+    """What may be written down of the values a report was run with: secrets not at all, sensitive ones in part."""
+    out: dict[str, Any] = {}
+    for name, value in (values or {}).items():
+        if secret_name(name):
+            value = "********" if value not in (None, "") else value
+        elif name in sensitive or private_name(name):
+            value = mask(value)
+        out[name] = value
+    return out
 
 
 def event_hash(event: dict[str, Any]) -> str:

@@ -63,6 +63,7 @@ DOCS = [
     ("docs/SETTINGS.md", "Settings", "Every setting and its default"),
     ("TESTING.md", "Testing by hand", "Testing the product step by step"),
     ("docs/TESTING.md", "Running the tests", "The automated tests: unit, database, browser, and how to run them"),
+    ("docs/TEST_SCENARIOS.md", "Test scenarios", "Every situation the product must handle, what has to happen, and what checks it"),
     ("docs/SECURITY_TESTING.md", "Security testing", "How the security of the service is checked"),
     ("docs/MULTI_SOURCE.md", "Several data sources", "Reports and dashboards over more than one data source"),
     ("docs/MORE_DATA_SOURCES.md", "More data sources", "The other kinds of data source and how to add them"),

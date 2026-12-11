@@ -121,7 +121,7 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
                     "code": "changed-by-someone-else", "versionNo": current["versionNo"], "savedBy": who,
                     "savedAt": (existing[1].get(WORKSPACE_META) or {}).get("updatedAt", ""),
                     "message": f"{who} saved this report after you opened it. Reload it to see their changes, or save yours as a copy"})
-        meta = dict((existing[1].get(WORKSPACE_META) or {}) if existing else {"createdAt": now_iso()})
+        meta = dict((existing[1].get(WORKSPACE_META) or {}) if existing else {"createdAt": now_iso(), "createdBy": actor(request)})
         meta["updatedAt"] = now_iso()
         meta["updatedBy"] = actor(request)
         clean = strip_workspace_meta(payload)
@@ -306,8 +306,10 @@ def register(app: FastAPI, ctx: SimpleNamespace) -> None:
         if existing is not None and options.get("replace") is not True:
             raise HTTPException(status_code=409, detail=f"{report_id} is already published in /{target}; confirm that the server copy should be replaced")
         server_connections(payload, options.get("connections"))
+        draft_meta = data.get(WORKSPACE_META) or {}
         saved = save_report_payload(payload, expected_id=report_id if existing is not None else None, previous=existing,
-                                    action="published", user=request.state.actor or f"designer ({role})")
+                                    action="published", user=request.state.actor or f"designer ({role})",
+                                    modified=(str(draft_meta.get("updatedBy") or ""), str(draft_meta.get("updatedAt") or "")))
         folder = saved.editor_config.get("folder", "General") if saved.editor_config else payload.get("folder", "General")
         add_saved_folder(folder)
         meta = dict(data.get(WORKSPACE_META) or {})

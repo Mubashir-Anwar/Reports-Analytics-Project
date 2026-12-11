@@ -323,20 +323,29 @@ def run_definition_file(ctx: SimpleNamespace, definition: ReportDefinition, payl
                         headers={"Content-Disposition": f'attachment; filename="{definition.report_id}.{output_format}"'})
     except HTTPException as exc:
         audit["errorCode"] = str(exc.status_code)
+        audit["errorMessage"] = str(exc.detail)[:300]
         raise
     except ValueError as exc:
         audit["errorCode"] = "validation_error"
+        audit["errorMessage"] = str(exc)[:300]
         raise HTTPException(status_code=422, detail=str(exc)) from None
     except ConnectorQueryError as exc:
         audit["errorCode"] = "sql_error"
+        audit["errorMessage"] = str(exc)[:300]
         raise HTTPException(status_code=503, detail=f"{exc} (data adapter '{connection_id}')") from None
     except MongoReadAccessError as exc:
         audit["errorCode"] = "mongodb_read_access_unavailable"
+        audit["errorMessage"] = str(exc)[:300]
         raise HTTPException(status_code=503, detail=ctx.access_error_detail(exc, connection_id)) from None
-    except PyMongoError:
+    except PyMongoError as exc:
         audit["errorCode"] = "mongodb_error"
+        audit["errorMessage"] = type(exc).__name__
         LOG.exception("Admin report run failed")
         raise HTTPException(status_code=503, detail="The MongoDB report query failed; see the service log (Logs tab)") from None
+    except Exception as exc:
+        audit["errorCode"] = "internal_error"
+        audit["errorMessage"] = type(exc).__name__
+        raise
     finally:
         audit["durationMs"] = int((time.monotonic() - started) * 1000)
         actor, actor_type = (user, "user") if user else ctx.caller_identity(request)

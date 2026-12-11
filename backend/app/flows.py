@@ -30,10 +30,11 @@ import socket
 import threading
 import time
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Callable
 
 from backend.app import background
 from backend.app.logs import LOG
+from backend.app.security.secrets import seal, unseal
 
 TRIGGERS = ("manual", "schedule", "event", "webhook")
 STEP_TYPES = ("run_report", "condition", "email", "webhook")
@@ -94,18 +95,42 @@ def _entities() -> Any:
 
 def load() -> list[dict[str, Any]]:
     ent = _entities()
-    return sorted(ent.get_entities().find(ent.FLOWS), key=lambda item: str(item.get("createdAt") or ""))
+    return [_with(item, unseal) for item in
+            sorted(ent.get_entities().find(ent.FLOWS), key=lambda item: str(item.get("createdAt") or ""))]
 
 
 def get(flow_id: str) -> dict[str, Any] | None:
     ent = _entities()
-    return ent.get_entities().get(ent.FLOWS, flow_id)
+    found = ent.get_entities().get(ent.FLOWS, flow_id)
+    return _with(found, unseal) if found else None
 
 
 def save(record: dict[str, Any]) -> None:
     ent = _entities()
-    ent.get_entities().put(ent.FLOWS, record)
+    ent.get_entities().put(ent.FLOWS, _with(record, seal))
     forget_cache()
+
+
+def _with(flow: dict[str, Any], change: Callable[[str], str]) -> dict[str, Any]:
+    """The flow with `change` (seal / unseal) done to what its steps hold that is like a password: webhook addresses,
+    and the values a report runs with."""
+    steps = []
+    for step in flow.get("steps") or []:
+        if step.get("url"):
+            step = {**step, "url": change(step["url"])}
+        if isinstance(step.get("parameters"), dict):
+            step = {**step, "parameters": {k: change(v) if isinstance(v, str) else v for k, v in step["parameters"].items()}}
+        steps.append(step)
+    return {**flow, "steps": steps}
+
+
+def hide_addresses() -> int:
+    """At start-up: flows saved before their addresses were sealed (or before there was a key). Returns how many."""
+    ent = _entities()
+    old = [item for item in ent.get_entities().find(ent.FLOWS) if _with(item, seal) != item]
+    for item in old:
+        save(item)
+    return len(old)
 
 
 def delete(flow_id: str) -> None:

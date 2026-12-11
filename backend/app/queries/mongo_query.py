@@ -70,6 +70,107 @@ def _raw_filter(name: str, text: str) -> Any:
     return parsed
 
 
+class PastedText(str):
+    """The text of a computed parameter that may be pasted into a query as whole stages ($P!{X} where a stage stands).
+
+    Only made when everything a person typed for it is plain (SAFE_TYPED), so a typed value stays inside the quotes the
+    report's own formula puts around it: the shape of the query is the report designer's, never the reader's."""
+    typed: tuple[str, ...] = ()
+
+
+SAFE_TYPED = re.compile(r"[\w .,/-]*")
+MAX_PASTED_CHARS, MAX_PASTED_PARTS = 50_000, 200
+
+
+def _pasted_parts(name: str, value: Any) -> list[dict[str, Any]]:
+    """The stages (or $switch branches) a computed parameter's text holds: {…} {…}, {…}; no text = none."""
+    if value is None or (isinstance(value, str) and not value.strip(" ,\r\n\t")):
+        return []
+    if not isinstance(value, PastedText):
+        raise ValueError(f"$P!{{{name}}} builds a part of the query: it must be calculated by the report, and what is typed "
+                         "for it may contain only letters, numbers, spaces and , . _ / -")
+    text = value.strip(" ,\r\n\t")
+    if len(text) > MAX_PASTED_CHARS:
+        raise ValueError(f"$P!{{{name}}}: its text is longer than {MAX_PASTED_CHARS:,} characters")
+    if not text.startswith("{"):
+        raise ValueError(f"$P!{{{name}}} must give stages like {{ \"$match\": … }}")
+    for _attempt in range(MAX_PASTED_PARTS + 1):
+        try:
+            parts = _parse_mongosh_literal(f"[{text}]")
+            break
+        except QuerySyntaxError as exc:             # {…}{…}: the comma between two stages may be missing
+            if not exc.insert or exc.insert[1] != ",":
+                raise ValueError(f"$P!{{{name}}} could not be read: {exc}") from None
+            at = exc.insert[0] - 1
+            text = text[:at] + "," + text[at:]
+    else:
+        raise ValueError(f"$P!{{{name}}} could not be read: too many commas are missing")
+    if len(parts) > MAX_PASTED_PARTS or not all(isinstance(part, dict) for part in parts):
+        raise ValueError(f"$P!{{{name}}} must give at most {MAX_PASTED_PARTS} stages like {{ \"$match\": … }}")
+    if pipeline_parameter_names(parts):
+        raise ValueError(f"$P!{{{name}}}: parameters inside the pasted text are not allowed")
+    _validate_read_only_pipeline(parts)
+    _check_typed_collections(name, parts, value.typed)
+    return _resolve_pipeline_parameters(parts, {})
+
+
+def _check_typed_collections(name: str, node: Any, typed: tuple[str, ...]) -> None:
+    """A collection another stage reads must keep fixed text around what was typed (Edith-…-Workflows), like the
+    report's own collection: a reader must not be able to name any collection of the database."""
+    if isinstance(node, list):
+        for item in node:
+            _check_typed_collections(name, item, typed)
+    elif isinstance(node, dict):
+        for key, value in node.items():
+            if key in COLLECTION_STAGES:
+                target = value if isinstance(value, str) else value.get(COLLECTION_STAGES[key]) if isinstance(value, dict) else None
+                rest = str(target or "").casefold()
+                used = False
+                for piece in sorted({part.strip().casefold() for text in typed for part in text.split(",")}, key=len, reverse=True):
+                    if piece and piece in rest:
+                        rest, used = rest.replace(piece, ""), True
+                if used and len(re.sub(r"[^a-z0-9]", "", rest)) < 3:
+                    raise ValueError(f"$P!{{{name}}}: the collection name in {key} needs fixed text around the typed value "
+                                     "(e.g. Orders-…), or the parameter needs allowedValues")
+            _check_typed_collections(name, value, typed)
+
+
+def _mark_pasted_parts(stages: Any) -> None:
+    """$P!{X} where a whole stage stands (or a branch of $switch) may become none, one or several of them."""
+    for item in stages if isinstance(stages, list) else ():
+        if isinstance(item, dict) and "$param" in item:
+            if item.get("raw"):
+                item["part"] = True
+        else:
+            _mark_inside(item)
+
+
+def _mark_inside(node: Any) -> None:
+    if isinstance(node, list):
+        for item in node:
+            _mark_inside(item)
+    elif isinstance(node, dict):
+        for key, value in node.items():
+            if key in ("pipeline", "branches"):
+                _mark_pasted_parts(value)
+            elif key == "$facet" and isinstance(value, dict):
+                for stages in value.values():
+                    _mark_pasted_parts(stages)
+            else:
+                _mark_inside(value)
+
+
+def pasted_parameter_names(pipeline: Any) -> set[str]:
+    """The parameters of a parsed pipeline whose text is pasted as whole stages."""
+    if isinstance(pipeline, list):
+        return set().union(*(pasted_parameter_names(item) for item in pipeline)) if pipeline else set()
+    if isinstance(pipeline, dict):
+        if pipeline.get("part") and "$param" in pipeline:
+            return {str(pipeline["$param"])}
+        return pasted_parameter_names(list(pipeline.values()))
+    return set()
+
+
 def _resolve_pipeline_parameters(node: Any, params: dict[str, Any]) -> Any:
     if isinstance(node, dict):
         if set(node) == {"$literalDate"}:
@@ -104,7 +205,7 @@ def _resolve_pipeline_parameters(node: Any, params: dict[str, Any]) -> Any:
             if len(items) > 200 or any(len(item) > 120 for item in items):
                 raise ValueError(f"{node['$paramIn']}: at most 200 values (each up to 120 characters)")
             return {"$in": items} if items else {"$nin": []}
-        if "$param" in node and set(node).issubset({"$param", "boundary", "raw"}):
+        if "$param" in node and set(node).issubset({"$param", "boundary", "raw", "part"}):
             name = str(node["$param"])
             if name not in params:
                 raise ValueError(f"Pipeline parameter is not defined: {name}")
@@ -119,7 +220,16 @@ def _resolve_pipeline_parameters(node: Any, params: dict[str, Any]) -> Any:
             return value
         return {key: _resolve_pipeline_parameters(value, params) for key, value in node.items()}
     if isinstance(node, list):
-        return [_resolve_pipeline_parameters(item, params) for item in node]
+        resolved: list[Any] = []
+        for item in node:
+            if isinstance(item, dict) and item.get("part") is True and "$param" in item:
+                name = str(item["$param"])
+                if name not in params:
+                    raise ValueError(f"Pipeline parameter is not defined: {name}")
+                resolved.extend(_pasted_parts(name, params[name]))
+            else:
+                resolved.append(_resolve_pipeline_parameters(item, params))
+        return resolved
     return node
 
 
@@ -286,6 +396,8 @@ def _parse_mongosh_literal(source: str, first_line: int = 1) -> Any:
                     take(",")
                     if peek("]"):
                         break
+                elif tokens[cursor - 1][1].startswith("$P!{") and peek("{") or cursor < len(tokens) and tokens[cursor][1].startswith("$P!{"):
+                    pass                       # the pasted text brings its own comma, or is empty
                 elif not peek("]"):
                     fail("A comma is missing between two values of a list [ … ]: add , at the end of the value before", after_previous(), (after_previous(), ","))
             take("]")
@@ -409,7 +521,7 @@ def split_jasper_query(source: Any) -> tuple[str, str] | None:
     pipeline = _JASPER_PIPELINE.search(text)
     if aggregate and pipeline:
         literal, _end = _extract_literal_array(text, pipeline.end() - 1)  # other keys (cursor, allowDiskUse) are not needed
-        return aggregate.group(1) or aggregate.group(2) or aggregate.group(3), literal
+        return (aggregate.group(1) or aggregate.group(2) or aggregate.group(3)).replace("$P!{", "$P{"), literal
     if _JASPER_FIND.search(text):
         from backend.app.importers import jrxml as jrxml_import
         return jrxml_import._extract_query(text)
@@ -526,6 +638,7 @@ def parse_query_source(language: str, source: str) -> list[dict[str, Any]]:
     if not isinstance(pipeline, list) or not pipeline or not all(isinstance(stage, dict) for stage in pipeline):
         raise ValueError("The pipeline must be a non-empty array of stage objects")
     _infer_parameter_date_boundaries(pipeline)
+    _mark_pasted_parts(pipeline)
     return pipeline
 
 
@@ -546,7 +659,7 @@ def _validate_pipeline_parameter_names(pipeline: Any, allowed_names: set[str]) -
             if str(pipeline["$paramIn"]) not in allowed_names:
                 raise ValueError(f"Define the query parameter {pipeline['$paramIn']} in the report questions first")
             return
-        if "$param" in pipeline and set(pipeline).issubset({"$param", "boundary", "raw"}):
+        if "$param" in pipeline and set(pipeline).issubset({"$param", "boundary", "raw", "part"}):
             name = str(pipeline["$param"])
             if name not in allowed_names:
                 raise ValueError(f"Define the query parameter {name} in the report questions first")

@@ -20,7 +20,8 @@ An administrator adds an automation with:
 
 When the automation is added, its **signing secret** (`whsec_…`) is shown **once**. **New secret** makes another
 one, and the old one stops working at once. The secret is kept in the secrets table, encrypted when
-`REPORTING_SECRETS_KEY` is set.
+`REPORTING_SECRETS_KEY` is set. So is the webhook's address, because whoever knows it can send to it: afterwards only its
+host and six letters are shown. To change the automation leave it as it is; to change the address paste the whole new one.
 
 ### Events
 
