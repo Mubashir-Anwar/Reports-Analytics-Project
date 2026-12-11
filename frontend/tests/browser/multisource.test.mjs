@@ -86,4 +86,33 @@ describe('sample dashboards and data sources', () => {
     assert.deepEqual(page.errors, [], 'JavaScript errors');
     assert.deepEqual(page.failedRequests, [], 'server errors');
   }));
+
+  it('ML lab: the correlation after a forecast is drawn afresh, in shades of its own', () => withPage(browser, 'mlcharts', async (page) => {
+    await signIn(page, service, service.accounts.boss, '/analytics');
+    await settle(page);
+    // the samples: from the tests before this one, or (run alone) added now
+    const samples = `[...document.querySelectorAll('.bi-sample a')].length === 4`;
+    const addAll = `[...document.querySelectorAll('button')].some((b) => b.innerText.trim() === 'Add all')`;
+    await page.waitFor(`${samples} || ${addAll}`, { what: 'the sample dashboards', timeout: 30000 });
+    if (!await page.eval(samples)) await page.click('button', 'Add all');
+    await page.waitFor(samples, { what: 'the four samples', timeout: 30000 });
+    await page.goto('about:blank');
+    await page.goto(`${service.url}/analytics#ml`);
+    const pick = (label, text) => page.eval(`(() => { const el = [...document.querySelectorAll('label.field')].find((l) => l.querySelector('span')?.innerText === ${JSON.stringify(label)}).querySelector('select');
+      const value = [...el.options].find((o) => o.text.startsWith(${JSON.stringify(text)})).value;
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(el, value); el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await page.waitFor(`[...document.querySelectorAll('label.field span')].some((s) => s.innerText === 'Analysis')`, { what: 'the ML lab', timeout: 30000 });
+    await pick('Dataset', 'Orders');
+    await pick('Analysis', 'Forecast');
+    await page.waitFor(`document.querySelector('.ml-chart .viz-chart[aria-busy="false"] canvas')`, { what: 'the forecast', timeout: 30000 });
+    await pick('Analysis', 'Correlation');
+    await page.waitForText('Strongest:', { timeout: 30000 });
+    // the middle of the two cells of the first row, a little off the numbers: 1.00 and something else are two colours
+    // (the chart may be several canvases over each other)
+    await page.waitFor(`(() => { const all = [...document.querySelectorAll('.ml-chart canvas')]; if (!all.length) return false;
+      const flat = document.createElement('canvas'); flat.width = all[0].width; flat.height = all[0].height;
+      const ink = flat.getContext('2d'); all.forEach((c) => ink.drawImage(c, 0, 0));
+      const at = (x, y) => [...ink.getImageData(Math.round(flat.width * x), Math.round(flat.height * y), 1, 1).data].slice(0, 3).join();
+      return at(0.2, 0.15) === at(0.2, 0.35) && at(0.2, 0.15) !== at(0.85, 0.15); })()`, { what: 'two shades in the correlation', timeout: 10000 });
+  }));
 });

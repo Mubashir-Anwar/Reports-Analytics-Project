@@ -95,3 +95,15 @@ describe('the zoom bar', () => {
     assert.deepEqual(page.errors, [], 'JavaScript errors');
   }));
 });
+
+describe('the ribbon', () => {
+  it('never makes the page wider than the window: Publish stays in view, a long tab scrolls inside itself', () => withPage(browser, 'ribbonwidth', async (page) => {
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await designerWithPage(page);
+    await page.click('.rb-tabs button', 'Insert');
+    await page.waitFor(`document.querySelector('.rb-body').scrollWidth > document.querySelector('.rb-body').clientWidth`, { what: 'the Insert tab to be longer than the window' });
+    const found = await page.eval(`({ page: document.documentElement.scrollWidth, app: document.querySelector('.app').scrollWidth, window: innerWidth, publish: document.querySelector('.rb-publish').getBoundingClientRect().right })`);
+    assert.ok(found.page <= found.window && found.app <= found.window, JSON.stringify(found));
+    assert.ok(found.publish <= found.window, `Publish is cut off: ${JSON.stringify(found)}`);
+  }));
+});

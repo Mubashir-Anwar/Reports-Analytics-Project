@@ -22,7 +22,8 @@ small, .muted { color: var(--muted); }
 .icon:hover { color: var(--accent); }
 .row, .inline { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 
-.app { display: grid; grid-template-rows: auto auto minmax(0, 1fr) 26px; height: 100%; }
+/* one column as wide as the window: a long ribbon scrolls inside itself, it never widens the page */
+.app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) 26px; height: 100%; }
 .toolbar { display: flex; align-items: center; gap: 8px; padding: 0 12px; background: var(--panel); color: var(--text); border-bottom: 1px solid var(--line); box-shadow: var(--shadow-sm); position: relative; z-index: 30; }
 .toolbar .tb-sep { width: 1px; height: 22px; background: var(--line); flex: none; }
 .toolbar .btn { background: transparent; color: var(--text); border-color: transparent; }
