@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - run: python3 tools/release_version.py "$GITHUB_REF"
 
   checks:
@@ -51,7 +51,7 @@ jobs:
       MONGO_TEST_URL: mongodb://127.0.0.1:27017
       PG_TEST_URL: postgresql://reporting_test:reporting_test@127.0.0.1:5432/reporting_test
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
@@ -74,7 +74,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
@@ -106,7 +106,7 @@ jobs:
       contents: write         # the GitHub release
       packages: write         # the image on ghcr.io
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Names
         id: names
         run: |
