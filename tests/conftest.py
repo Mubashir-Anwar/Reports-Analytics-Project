@@ -34,10 +34,10 @@ import threading  # noqa: E402
 
 import pytest  # noqa: E402
 
-# Tests that talk to a real database server (MongoDB, PostgreSQL, MySQL, SQL Server, Oracle) through *_TEST_URL.
+# Tests that talk to a real database server (MongoDB, PostgreSQL, MySQL, SQL Server, Oracle, Redis) through *_TEST_URL.
 # They are the "integration" group; everything else is the "unit" group and needs no service (docs/TESTING.md).
 INTEGRATION_MODULES = {"test_migration_recovery", "test_query_views", "test_query_workspace", "test_sql_dialects",
-                       "test_sql_reports", "test_storage", "test_system_db", "test_regression_upgrade"}
+                       "test_sql_reports", "test_storage", "test_redis_server", "test_system_db", "test_regression_upgrade"}
 
 # The longest one test may take (seconds) before every thread's stack is printed and the run stops: a test that
 # hangs shows where it hangs instead of stalling the run until CI gives up. 0 = no limit.

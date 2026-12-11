@@ -15,7 +15,7 @@ server cases and still run the rest.
 
 ## 1. Set up once
 
-- **Python 3.12.** CI and the Docker image use 3.12; 3.11 and 3.13 work too.
+- **Python 3.13.** CI tests with 3.13; 3.11 and 3.12 work too.
 - **A virtual environment** with the exact versions the image ships:
 
 ```bash
@@ -43,6 +43,7 @@ schemas and collections.
 | PostgreSQL 16 | `PG_TEST_URL` | `postgresql://reporting_test:reporting_test@127.0.0.1:5432/reporting_test` |
 | MySQL 8.4 | `MYSQL_TEST_URL` | `mysql://reporting_test:reporting_test@127.0.0.1:3306/reporting_test` |
 | MongoDB 8 | `MONGO_TEST_URL` | `mongodb://127.0.0.1:27017` |
+| Redis 7 | `REDIS_TEST_URL` | `redis://127.0.0.1:6379/0` |
 | SQL Server 2022 | `MSSQL_TEST_URL` | `sqlserver://sa:<password>@127.0.0.1:1433/master` |
 | Oracle 23 Free | `ORACLE_TEST_URL` | `oracle://reporting_test:reporting_test@127.0.0.1:1521/?service_name=FREEPDB1` |
 
@@ -52,13 +53,14 @@ The quickest way to get them is Docker, using the same images as `.github/workfl
 docker run -d --name t-pg    -p 5432:5432  -e POSTGRES_USER=reporting_test -e POSTGRES_PASSWORD=reporting_test -e POSTGRES_DB=reporting_test postgres:16
 docker run -d --name t-mysql -p 3306:3306  -e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE=reporting_test -e MYSQL_USER=reporting_test -e MYSQL_PASSWORD=reporting_test mysql:8.4
 docker run -d --name t-mongo -p 27017:27017 mongo:8.0
+docker run -d --name t-redis -p 6379:6379   redis:7-alpine
 ```
 
 Then run:
 
 ```bash
-export PG_TEST_URL=... MYSQL_TEST_URL=... MONGO_TEST_URL=mongodb://127.0.0.1:27017
-REPORTING_REQUIRE_TEST_DBS=PG,MYSQL,MONGO pytest -m integration
+export PG_TEST_URL=... MYSQL_TEST_URL=... MONGO_TEST_URL=mongodb://127.0.0.1:27017 REDIS_TEST_URL=redis://127.0.0.1:6379/0
+REPORTING_REQUIRE_TEST_DBS=PG,MYSQL,MONGO,REDIS pytest -m integration
 ```
 
 ## 4. Settings that make a run trustworthy

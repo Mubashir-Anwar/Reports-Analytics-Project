@@ -45,7 +45,13 @@ jobs:
         ports: ["27017:27017"]
         options: >-
           --health-cmd "mongosh --quiet --eval 'db.runCommand({ping:1}).ok'" --health-interval 5s --health-timeout 5s --health-retries 20
+      redis:  # real Redis for tests/test_redis_server.py (API key limits, Redis data sources)
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
     env:
+      REDIS_TEST_URL: redis://127.0.0.1:6379/0
       PG_TEST_URL: postgresql://reporting_test:reporting_test@127.0.0.1:5432/reporting_test
       MYSQL_TEST_URL: mysql://reporting_test:reporting_test@127.0.0.1:3306/reporting_test
       MONGO_TEST_URL: mongodb://127.0.0.1:27017
@@ -55,7 +61,7 @@ jobs:
           fetch-depth: 0  # the whole history, for the key scan below
       - uses: actions/setup-python@v6
         with:
-          python-version: "3.12"
+          python-version: "3.13"
           cache: pip
           cache-dependency-path: |
             requirements-dev.txt
@@ -75,13 +81,13 @@ jobs:
         env:
           REPORTING_TEST_TIMEOUT: "300"
         run: python tools/ci_pytest.py unit -m "not integration"
-      - name: Integration tests (PostgreSQL, MySQL, MongoDB)
+      - name: Integration tests (PostgreSQL, MySQL, MongoDB, Redis)
         if: success() || failure()
         timeout-minutes: 20
         shell: bash
         env:
           REPORTING_TEST_TIMEOUT: "300"
-          REPORTING_REQUIRE_TEST_DBS: PG,MYSQL,MONGO
+          REPORTING_REQUIRE_TEST_DBS: PG,MYSQL,MONGO,REDIS
         run: python tools/ci_pytest.py integration -m integration
       - name: Test reports
         if: always()
@@ -121,7 +127,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
-          python-version: "3.12"
+          python-version: "3.13"
           cache: pip
           cache-dependency-path: |
             requirements-dev.txt
@@ -170,7 +176,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
-          python-version: "3.12"
+          python-version: "3.13"
           cache: pip
           cache-dependency-path: |
             requirements.txt

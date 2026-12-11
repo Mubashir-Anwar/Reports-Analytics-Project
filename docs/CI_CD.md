@@ -12,7 +12,7 @@ Everything runs on GitHub Actions, from three files in `.github/workflows/`.
 
 | Job | What it checks | Usual time | Stopped after |
 |---|---|---|---|
-| Backend (lint + tests) | a secret scan of the whole history, `ruff`, the unit tests, and the integration tests on PostgreSQL, MySQL and MongoDB | 10 min | 55 min |
+| Backend (lint + tests) | a secret scan of the whole history, `ruff`, the unit tests, and the integration tests on PostgreSQL, MySQL, MongoDB and Redis | 10 min | 55 min |
 | System database on SQL Server and Oracle | the service's own tables and upgrades on both | 4 min | 35 min |
 | Frontend build | the pages build | under 1 min | 10 min |
 | Frontend behaviour (browser tests) | people's steps in a real Chrome | 2 min | 15 min |
