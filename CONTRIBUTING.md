@@ -15,7 +15,7 @@ through [SECURITY.md](SECURITY.md), not a public issue.
 
 ## Set up
 
-Follow the [Quick start](README.md#quick-start) in the README. You need Python 3.11+ (CI uses 3.12), Node 22 and, for the
+Follow the [Quick start](README.md#quick-start) in the README. You need Python 3.11+ (CI uses 3.13), Node 22 and, for the
 integration tests, the database servers in [docs/TESTING.md](docs/TESTING.md).
 
 ## Make a change
