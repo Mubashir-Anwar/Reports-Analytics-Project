@@ -91,7 +91,7 @@ jobs:
         run: python tools/ci_pytest.py integration -m integration
       - name: Test reports
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: backend-test-reports
           path: test-reports/
@@ -145,7 +145,7 @@ jobs:
           tests/test_regression_upgrade.py -k "sqlserver or oracle"
       - name: Test reports
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: system-db-test-reports
           path: test-reports/
@@ -198,7 +198,7 @@ jobs:
           npm run test:browser
       - name: Screenshots of failed browser tests
         if: failure()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: browser-test-screenshots
           path: frontend/tests/browser/output/

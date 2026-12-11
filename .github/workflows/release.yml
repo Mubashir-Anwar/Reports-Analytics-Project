@@ -89,7 +89,7 @@ jobs:
       - name: Results on the run page
         if: always()
         run: cat perf-results/perf-quick.md >> "$GITHUB_STEP_SUMMARY" || true
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: performance-baseline
